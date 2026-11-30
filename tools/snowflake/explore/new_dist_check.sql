@@ -19,8 +19,10 @@ use schema lr_strategy;
 --  5 CHANNEL CASE    rows whose CHANNEL is not what 01's CASE gives from NEW_DIST (01:1220-1221), exact text: a total row, EXPECTED 0,
 --                    and one row per SOURCE x NEW_DIST x CHANNEL that differs.
 --Keys.  The union's CBD_ID holds the CRD and FIRM the broker name in 01's layout (owner, 2026-11-01) but the company ID in
---October's, so a CRD key matches CBD_ID or FIRM_CRD, and a company key matches CBD_ID (October's layout) or the CRD x broker name
---the market metrics feed gives that company with 01 statement 2's rule (as crd_cbd_map.sql).  A row counts once per override.
+--October's, so a CRD key matches CBD_ID or FIRM_CRD, and a company key matches the CRD x broker name the market metrics feed
+--gives that company with 01 statement 2's rule (as crd_cbd_map.sql), and CBD_ID itself only on a row of October's layout: ROW_ORIGIN
+--is not null (25_union_opp.sql fills it on every row, 'union', 'union + opp file' or 'opp file', archive/snowflake-2026-10:tools/snowflake/25_union_opp.sql:288;
+--01's build leaves it null), so a CRD that equals a company ID is not read as the company.  A row counts once per override.
 --Left out of the overrides' rows: firm 1 rows whose DIST_CH is IMO, IFA/IMO or FI/IMO, which statement 12 sets to that label
 --before the firm's (01:443, 01:756).
 --What the table cannot say.  The sale's own firm name is not a column: the Raymond James rule (01:554, a sale whose sales-table
@@ -28,7 +30,9 @@ use schema lr_strategy;
 --back through Q39 (01:102-105: FP is IFA, BD is WH, BK is FI), so a Raymond James sale booked on another firm is not seen.
 --The five pure IMO sellers (01:536-540) are found in the sales tables, not the union: each one's ZIP x product pairs in 2025 (the
 --rows as 01 statement 10 and 11 read them, no amount read) must have a row with NEW_DIST IMO, on the firm statement 8 gives it
---(01:470-471) or on no firm, one row per pair in N_ROWS.
+--(01:470-471) or on no firm, one row per pair in N_ROWS.  A pair passes only on rows that carry a sale: the rows of that ZIP x product
+--on that firm (or no firm) with a sale, under every label, must all be IMO and there must be one (a zero-sale IMO row does not make a
+--pair pass, a pair whose sale rows hold IMO and another label is (AMBIGUOUS), one with no IMO sale row is (NO IMO SALE ROW)).
 
 SET union_tbl = 'ssdb_integration.lr_strategy.sales_opp_2026_11_9';
 SET mm_tbl    = 'life_prod.lif_murkylake.wc_market_metrics_opportunity';
@@ -124,8 +128,9 @@ tp AS (SELECT DISTINCT 'S1' AS lbl, NULLIF(CAST(CAST(s.consol_brkr_dlr_id AS DEC
 ix AS (SELECT DISTINCT im.item, im.expected, CASE im.lbl WHEN 'S1' THEN $s1_source ELSE $s2_source END AS source, tp.zip, tp.prod, im.crd
        FROM im JOIN tp ON tp.lbl = im.lbl AND tp.sales_firm = im.sales_firm AND tp.raw_channel = im.raw_channel
                       AND tp.sales_firm_id IS NOT DISTINCT FROM im.sales_firm_id AND (im.mga IS NULL OR tp.mga = im.mga)),
-ih AS (SELECT DISTINCT source, zip_code, UPPER(TRIM(product_v2)) AS prod, cb, cr FROM c WHERE nd = 'IMO'),
-iv AS (SELECT ix.item, ix.expected, ix.source, COUNT(ih.source) AS n_hit
+ih AS (SELECT source, zip_code, UPPER(TRIM(product_v2)) AS prod, cb, cr, nd FROM c WHERE n_sale > 0),
+iv AS (SELECT ix.item, ix.expected, ix.source, COUNT(CASE WHEN ih.nd = 'IMO' THEN 1 END) AS n_imo,
+              COUNT(CASE WHEN ih.source IS NOT NULL AND ih.nd IS DISTINCT FROM 'IMO' THEN 1 END) AS n_other
        FROM ix LEFT JOIN ih ON ih.source = ix.source AND ih.zip_code IS NOT DISTINCT FROM ix.zip AND ih.prod = ix.prod
                            AND ((ix.crd IS NULL AND ih.cb IS NULL AND ih.cr IS NULL)
                                 OR (ix.crd IS NOT NULL AND (ih.cb = ix.crd OR ih.cr = ix.crd)))
@@ -134,7 +139,7 @@ iv AS (SELECT ix.item, ix.expected, ix.source, COUNT(ih.source) AS n_hit
 mt AS (
   SELECT * FROM (
             SELECT k.item, k.expected, c.source, c.nd AS actual, c.h, c.n_rows, c.n_sale, c.opp
-            FROM ck k JOIN c ON c.cb = k.company_id WHERE NOT c.imo_lbl
+            FROM ck k JOIN c ON c.cb = k.company_id WHERE c.row_origin IS NOT NULL AND NOT c.imo_lbl
   UNION     SELECT k.item, k.expected, c.source, c.nd, c.h, c.n_rows, c.n_sale, c.opp
             FROM ck k JOIN fd ON fd.company_id = k.company_id JOIN c ON c.fn = fd.broker_name AND c.cb = fd.firm_crd
             WHERE NOT c.imo_lbl
@@ -147,7 +152,8 @@ mt AS (
             FROM wn JOIN c ON c.fn = wn.broker_name WHERE NOT c.imo_lbl
   UNION ALL SELECT rj.item, rj.expected, c.source, c.nd, c.h, c.n_sale, c.n_sale, CAST(NULL AS DOUBLE)
             FROM rj JOIN c ON c.source = $s2_source AND c.dc = rj.dc AND c.fn LIKE '%RAYMOND JAMES%' AND c.n_sale > 0
-  UNION ALL SELECT item, expected, source, CASE WHEN n_hit > 0 THEN 'IMO' ELSE '(NO IMO ROW)' END, NULL, 1, 1, CAST(NULL AS DOUBLE)
+  UNION ALL SELECT item, expected, source, CASE WHEN n_imo > 0 AND n_other = 0 THEN 'IMO' WHEN n_imo > 0 THEN '(AMBIGUOUS)'
+                                                  ELSE '(NO IMO SALE ROW)' END, NULL, 1, 1, CAST(NULL AS DOUBLE)
             FROM iv),
 ev AS (SELECT item, expected, source, actual, SUM(n_rows) AS n_rows, SUM(n_sale) AS n_sale, SUM(opp) AS opp
        FROM mt GROUP BY item, expected, source, actual),

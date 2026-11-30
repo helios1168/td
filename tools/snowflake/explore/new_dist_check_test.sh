@@ -1,8 +1,9 @@
 #!/bin/sh
 # Runs new_dist_check.sql in DuckDB on made-up tables with the real column names (the union, the market metrics feed, the two
 # sales tables, INFORMATION_SCHEMA.TABLES) and checks every section against answers worked out by hand from the rows below,
-# then breaks the script 13 ways (a key dropped from an override, the CASE flipped, a filter or a dedupe off, a cell's opportunity
-# summed) and requires each broken script to fail a check.  Prints "new_dist_check_test: ok" or stops at the first failure.
+# then runs four changed fixtures (CRD 57 with no company 57, a zero-sale IMO row, an IMO and an UNMAPPED sale on one pair, a seller
+# with no sales rows) and breaks the script 16 ways (a key dropped from an override, the CASE flipped, a filter or a dedupe off, a cell's
+# opportunity summed) and requires each broken script to fail a check.  Prints "new_dist_check_test: ok" or stops at the first failure.
 # Run from anywhere: sh new_dist_check_test.sh
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -115,6 +116,7 @@ UPDATE ssdb_integration.lr_strategy.union_t SET firm_override = TRUE, row_origin
 UPDATE ssdb_integration.lr_strategy.union_t SET row_origin = 'opp file', file_new_dist = 'National (Chase)',
   channel_rule = 'firm_1 NEW_DIST', crd_rule = 'file' WHERE source = 'EQH' AND cbd_id = '900';
 UPDATE ssdb_integration.lr_strategy.union_t SET row_origin = 'opp file', crd_rule = 'file', opp_override = 'added' WHERE cbd_id = '901';
+UPDATE ssdb_integration.lr_strategy.union_t SET row_origin = 'union' WHERE cbd_id = '1967';
 SQL
 }
 
@@ -130,7 +132,7 @@ script() {
       -e 's/^WITH$/CREATE TABLE full_result AS WITH/' "$1"
 }
 
-checks() {
+macros() {
 cat <<'SQL'
 CREATE MACRO chk(name, got, want) AS CASE WHEN got IS NOT DISTINCT FROM want THEN 'ok'
   ELSE error(name || ': got ' || COALESCE(CAST(got AS VARCHAR), 'NULL') || ', want ' || CAST(want AS VARCHAR)) END;
@@ -139,6 +141,17 @@ CREATE MACRO sec(s) AS (SELECT string_agg(concat_ws('#', item, COALESCE(source, 
     COALESCE(CAST(n_rows AS VARCHAR), '-'), COALESCE(CAST(CAST(mm_opp AS BIGINT) AS VARCHAR), '-'),
     COALESCE(CAST(n_sales_rows AS VARCHAR), '-'), COALESCE(CAST(pass AS VARCHAR), '-')), ' / ' ORDER BY item, source NULLS FIRST, value)
   FROM full_result WHERE section = s);
+-- the one item's section 4 rows as PASS:VALUE
+CREATE MACRO itm(i) AS (SELECT string_agg(COALESCE(CAST(pass AS VARCHAR), '-') || ':' || value, ' ' ORDER BY source NULLS FIRST, value)
+  FROM full_result WHERE section = '4 OVERRIDES' AND item = i);
+-- a PASS 1 on a key with no row anywhere in the file
+CREATE MACRO empty_pass() AS (SELECT COUNT(*) FROM full_result WHERE section = '4 OVERRIDES' AND pass = 1 AND COALESCE(n_rows, 0) = 0);
+SQL
+}
+
+checks() {
+macros
+cat <<'SQL'
 SELECT
  chk('columns', (SELECT string_agg(column_name, ',' ORDER BY column_index) FROM duckdb_columns() WHERE table_name = 'full_result'),
      'section,source,item,value,expected,n_rows,mm_opp,n_sales_rows,pass'),
@@ -151,7 +164,7 @@ SELECT
      'ALL ROWS#CRBG#-#-#20#158#5#- / ALL ROWS#EQH#-#-#18#132#9#- / CHANNEL_RULE#EQH#firm_1 NEW_DIST#-#1#8#0#-'
      || ' / CRD_RULE#CRBG#company has one CRD#-#1#9#0#- / CRD_RULE#CRBG#file#-#1#12#0#- / CRD_RULE#EQH#company has one CRD#-#1#3#0#-'
      || ' / CRD_RULE#EQH#file#-#1#8#0#- / FIRM_OVERRIDE#CRBG#true#-#1#9#0#- / FIRM_OVERRIDE#EQH#true#-#1#3#0#-'
-     || ' / OPP_OVERRIDE#CRBG#added#-#1#12#0#- / ROW_ORIGIN#CRBG#opp file#-#1#12#0#- / ROW_ORIGIN#CRBG#union#-#1#9#0#-'
+     || ' / OPP_OVERRIDE#CRBG#added#-#1#12#0#- / ROW_ORIGIN#CRBG#opp file#-#1#12#0#- / ROW_ORIGIN#CRBG#union#-#2#13#0#-'
      || ' / ROW_ORIGIN#EQH#opp file#-#1#8#0#- / ROW_ORIGIN#EQH#union#-#1#3#0#-'),
  chk('3: the whole map, DIST_CH x NEW_DIST x CHANNEL per source, opportunity once per cell', sec('3 NEW_DIST BY CHANNEL'),
      'DIST_CH FI > NEW_DIST FI#CRBG#CHANNEL FI#-#5#38#1#- / DIST_CH FI > NEW_DIST FI#EQH#CHANNEL FI#-#2#3#1#-'
@@ -179,7 +192,7 @@ SELECT
      || ' / OCTOBER FIRM OVERRIDE | COMPANY 46#-#ALL ROWS ON THE KEY#FI#4#34#0#1'
      || ' / OWNER ROUTE | CRD 13572 CETERA WEALTH SERVICES, LLC#-#ALL ROWS ON THE KEY#FI#2#25#0#1'
      || ' / OWNER ROUTE | CRD 15340 EVERY NAME#-#ALL ROWS ON THE KEY#FI#2#21#0#0 / OWNER ROUTE | CRD 15340 EVERY NAME#EQH#IFA#FI#1#5#0#0'
-     || ' / PURE IMO | DPL FINANCIAL PARTNERS,LLC OID#-#ALL ROWS ON THE KEY#IMO#2#-#2#0 / PURE IMO | DPL FINANCIAL PARTNERS,LLC OID#EQH#(NO IMO ROW)#IMO#1#-#1#0'
+     || ' / PURE IMO | DPL FINANCIAL PARTNERS,LLC OID#-#ALL ROWS ON THE KEY#IMO#2#-#2#0 / PURE IMO | DPL FINANCIAL PARTNERS,LLC OID#EQH#(NO IMO SALE ROW)#IMO#1#-#1#0'
      || ' / PURE IMO | FIDX MARKETS LLC - OID#-#ALL ROWS ON THE KEY#IMO#1#-#1#1'
      || ' / PURE IMO | FLOURISH FINANCIAL - OID#-#ALL ROWS ON THE KEY#IMO#1#-#1#1'
      || ' / PURE IMO | GOLD COAST SECURITIES, INC.#-#ALL ROWS ON THE KEY#IMO#2#-#2#1'
@@ -198,6 +211,7 @@ SELECT
         (SELECT source, SUM(n_rows) AS n, CAST(SUM(mm_opp) AS BIGINT) AS o, SUM(n_sales_rows) AS s FROM full_result
          WHERE section = '3 NEW_DIST BY CHANNEL' GROUP BY source)),
      'CRBG:20:158:5 EQH:18:132:9'),
+ chk('no PASS 1 on a key with zero rows', empty_pass(), 0),
  chk('no wholesaler name in the result, and no sales dollar column',
      (SELECT COUNT(*) FROM full_result f WHERE regexp_matches(CAST(f AS VARCHAR), 'wholesaler|zed|yan', 'i')), 0);
 SELECT 'new_dist_check_test: result ok';
@@ -208,10 +222,37 @@ run() { { fixture; script "$1"; checks; } | duckdb -bail -noheader -list; }
 
 run "$here/new_dist_check.sql"
 
+# changed fixtures: $1 SQL run on the fixture, $2 the checks (macros chk, itm, empty_pass), against the script $3
+probe() { { fixture; echo "$1"; script "${3:-$here/new_dist_check.sql}"; macros; echo "SELECT $2; SELECT 'ok';"; } | duckdb -bail -noheader -list; }
+# CRD 57 (a row of 01's layout, no lineage) and no company 57 rows: the company key is not found
+P1="DELETE FROM ssdb_integration.lr_strategy.union_t WHERE cbd_id = '900';
+INSERT INTO ssdb_integration.lr_strategy.union_t (fiscal_yr, source, zip_code, cbd_id, firm, product_v2, dist_ch, new_dist, channel, mm_opp,
+  actual_sales_amount) VALUES (2025,'CRBG','02134','57','SOME OTHER FIRM','VARIABLE','FI','National (Chase)','National',3,0);"
+P1C="chk('CRD 57 is not company 57', itm('NEW LABEL | COMPANY 57'), '0:NO ROWS ON THE KEY'), chk('no pass on no rows', empty_pass(), 0)"
+# an unrelated IMO row with no sale at the UNMAPPED DPL sale's ZIP x product
+P2="INSERT INTO ssdb_integration.lr_strategy.union_t (fiscal_yr, source, zip_code, product_v2, dist_ch, new_dist, channel, mm_opp,
+  actual_sales_amount) VALUES (2025,'EQH','02135','VARIABLE','IFA','IMO','IMO',5,0);"
+P2C="chk('a zero-sale IMO row is not a sale', itm('PURE IMO | DPL FINANCIAL PARTNERS,LLC OID'), '0:ALL ROWS ON THE KEY 0:(NO IMO SALE ROW)'),
+ chk('the other sellers stay', itm('PURE IMO | FIDX MARKETS LLC - OID'), '1:ALL ROWS ON THE KEY')"
+# FIDx's pair also has a sale row under another label (firm-less): ambiguous
+P3="INSERT INTO ssdb_integration.lr_strategy.union_t (fiscal_yr, source, zip_code, product_v2, dist_ch, new_dist, channel, mm_opp,
+  actual_sales_amount) VALUES (2025,'EQH','02134','INDEX','IFA','UNMAPPED','UNMAPPED',0,1);"
+P3C="chk('IMO and UNMAPPED sale rows on one pair', itm('PURE IMO | FIDX MARKETS LLC - OID'), '0:ALL ROWS ON THE KEY 0:(AMBIGUOUS)')"
+# the Pinnacle seller has no sales rows: its key is empty
+P4="DELETE FROM ssdb_integration.lr_strategy.eqh_sales_t WHERE firm LIKE 'The Pinnacle%';"
+P4C="chk('no sales rows', itm('PURE IMO | THE PINNACLE GROUP - OID'), '0:NO ROWS ON THE KEY'), chk('no pass on no rows', empty_pass(), 0)"
+probe "$P1" "$P1C"; probe "$P2" "$P2C"; probe "$P3" "$P3C"; probe "$P4" "$P4C"
+
 # mutations: each broken script must fail a check ("got ... want"), not a syntax error
 mut() { sed -e "$2" "$here/new_dist_check.sql" > "$tmp/$1.sql"
   cmp -s "$tmp/$1.sql" "$here/new_dist_check.sql" && { echo "new_dist_check_test: mutation $1 changed nothing"; exit 1; }
   if run "$tmp/$1.sql" > "$tmp/out" 2>&1; then echo "new_dist_check_test: mutation $1 was not flagged"; exit 1; fi
+  grep -q ': got ' "$tmp/out" || { echo "new_dist_check_test: mutation $1 failed for another reason:"; cat "$tmp/out"; exit 1; }
+  echo "new_dist_check_test: mutation $1 flagged"; }
+# the same, flagged by a changed fixture ($2 its SQL, $3 its checks)
+pmut() { sed -e "$2" "$here/new_dist_check.sql" > "$tmp/$1.sql"
+  cmp -s "$tmp/$1.sql" "$here/new_dist_check.sql" && { echo "new_dist_check_test: mutation $1 changed nothing"; exit 1; }
+  if probe "$3" "$4" "$tmp/$1.sql" > "$tmp/out" 2>&1; then echo "new_dist_check_test: mutation $1 was not flagged"; exit 1; fi
   grep -q ': got ' "$tmp/out" || { echo "new_dist_check_test: mutation $1 failed for another reason:"; cat "$tmp/out"; exit 1; }
   echo "new_dist_check_test: mutation $1 flagged"; }
 mut key_label "/^         ('1967', 'National (Chase)'),\$/d"
@@ -227,4 +268,7 @@ mut feed_year "s/FROM IDENTIFIER(\$mm_tbl) WHERE fiscal_yr = '2025')/FROM IDENTI
 mut sales_year "s/WHERE s.year = 2025 AND/WHERE 1 = 1 AND/"
 mut mga "s/(im.mga IS NULL OR tp.mga = im.mga)/(1 = 1)/"
 mut cell_sum "s/MAX(CASE WHEN mm_opp > 0 THEN mm_opp END)/SUM(mm_opp)/"
+pmut key_collision "s/c.row_origin IS NOT NULL AND //" "$P1" "$P1C"
+pmut imo_zero_sale "s/FROM c WHERE n_sale > 0)/FROM c)/" "$P2" "$P2C"
+pmut imo_ambiguous "s/ AND n_other = 0//" "$P3" "$P3C"
 echo "new_dist_check_test: ok"
