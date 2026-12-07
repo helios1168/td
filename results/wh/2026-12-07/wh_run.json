@@ -1,0 +1,414 @@
+{
+ "delta_star_whole_rest_k5": {
+  "k": 5,
+  "status": "converged",
+  "delta": 0.35424819029210797,
+  "lower": 0.3541844821853419
+ },
+ "a11": {
+  "rest": {
+   "delta_asked": 0.15,
+   "k": 4,
+   "tau": 1070334646.7075,
+   "band": [
+    909784449.701375,
+    1230884843.713625
+   ],
+   "free": [
+    "CA",
+    "FL"
+   ],
+   "status": "optimal",
+   "seconds": 9.3,
+   "allocation": [
+    3,
+    1
+   ],
+   "max_size": 8,
+   "max_dist_km": 3500.0,
+   "delta": 0.15,
+   "supports": {
+    "AL+FL+MS#1": [
+     "AL",
+     "FL",
+     "MS"
+    ],
+    "CA+ID+NV+OR+UT+WA#1": [
+     "CA",
+     "ID",
+     "NV",
+     "OR",
+     "UT",
+     "WA"
+    ],
+    "IA+IL+MN+ND+NE+SD+WI#1": [
+     "IA",
+     "IL",
+     "MN",
+     "ND",
+     "NE",
+     "SD",
+     "WI"
+    ],
+    "AZ+CA+CO+KS+MO+MT+NM+WY#1": [
+     "AZ",
+     "CA",
+     "CO",
+     "KS",
+     "MO",
+     "MT",
+     "NM",
+     "WY"
+    ]
+   },
+   "method": "td core on the whole rest, K=4, uniform band",
+   "plan_band": {
+    "NEW-3": "0.910-1.231",
+    "NEW-2": "0.910-1.231",
+    "NEW-1": "0.910-1.231",
+    "NEW-4": "0.910-1.231"
+   }
+  },
+  "ne": {
+   "reason": {
+    "seed": 2384,
+    "grown": 3719
+   },
+   "pinned": 69,
+   "seeds": {
+    "R68": 360,
+    "R131": 178,
+    "R72": 1846
+   },
+   "greedy": {
+    "R68": 1253963881.5299997,
+    "R131": 991651978.1099999,
+    "R72": 752104496.3900005
+   },
+   "repaired": 1,
+   "bridge": [
+    [
+     69,
+     6,
+     0.0,
+     true
+    ]
+   ],
+   "repaired_usd": {
+    "R68": 1509254154.4999995,
+    "R131": 736361705.1399999,
+    "R72": 752104496.3900005
+   },
+   "swap_needed": true,
+   "after": {
+    "R68": 1494631006.4999995,
+    "R131": 750984853.1399999,
+    "R72": 752104496.3900005
+   }
+  },
+  "ne_swaps": 2,
+  "seconds": 0.2
+ },
+ "a12": {
+  "rest": {
+   "delta_asked": 0.15,
+   "delta_star": 0.1817881507024004,
+   "delta_star_lower": 0.1817367135653415,
+   "k": 5,
+   "tau": 796412234.2175,
+   "band": [
+    645093909.716175,
+    947730558.718825
+   ],
+   "free": [
+    "CA",
+    "CO",
+    "IL",
+    "MN"
+   ],
+   "status": "optimal",
+   "seconds": 318.0,
+   "allocation": [
+    4
+   ],
+   "max_size": 8,
+   "max_dist_km": 3500.0,
+   "delta": 0.19,
+   "supports": {
+    "CA#1": [
+     "CA"
+    ],
+    "AZ+CA+NV+OR+UT+WA#1": [
+     "AZ",
+     "CA",
+     "NV",
+     "OR",
+     "UT",
+     "WA"
+    ],
+    "IA+IL+KS+MO+NE+SD#1": [
+     "IA",
+     "IL",
+     "KS",
+     "MO",
+     "NE",
+     "SD"
+    ],
+    "CO+ID+MN+MT+ND+NM+WI+WY#1": [
+     "CO",
+     "ID",
+     "MN",
+     "MT",
+     "ND",
+     "NM",
+     "WI",
+     "WY"
+    ]
+   },
+   "method": "island FL AL MS as one territory (no solve) + td core on the 20-state main component, K=4, band widened to the core's smallest feasible delta",
+   "island_usd": 1095689649.96,
+   "plan_band": {
+    "NEW-4": "0.645-0.948",
+    "NEW-2": "0.645-0.948",
+    "NEW-1": "0.645-0.948",
+    "NEW-5": "island, no solve",
+    "NEW-3": "0.645-0.948"
+   }
+  },
+  "ne": {
+   "reason": {
+    "seed": 2384,
+    "grown": 3719
+   },
+   "pinned": 69,
+   "seeds": {
+    "R68": 360,
+    "R131": 178,
+    "R72": 1846
+   },
+   "greedy": {
+    "R68": 1253963881.5299997,
+    "R131": 991651978.1099999,
+    "R72": 752104496.3900005
+   },
+   "repaired": 1,
+   "bridge": [
+    [
+     69,
+     6,
+     0.0,
+     true
+    ]
+   ],
+   "repaired_usd": {
+    "R68": 1509254154.4999995,
+    "R131": 736361705.1399999,
+    "R72": 752104496.3900005
+   },
+   "swap_needed": true,
+   "after": {
+    "R68": 1494631006.4999995,
+    "R131": 750984853.1399999,
+    "R72": 752104496.3900005
+   }
+  },
+  "ne_swaps": 2,
+  "seconds": 0.2
+ },
+ "b11": {
+  "rest": {
+   "delta_asked": 0.15,
+   "k": 4,
+   "tau": 1070334646.7075,
+   "band": [
+    909784449.701375,
+    1230884843.713625
+   ],
+   "free": [
+    "CA",
+    "FL"
+   ],
+   "status": "optimal",
+   "seconds": 9.3,
+   "allocation": [
+    3,
+    1
+   ],
+   "max_size": 8,
+   "max_dist_km": 3500.0,
+   "delta": 0.15,
+   "supports": {
+    "AL+FL+MS#1": [
+     "AL",
+     "FL",
+     "MS"
+    ],
+    "CA+ID+NV+OR+UT+WA#1": [
+     "CA",
+     "ID",
+     "NV",
+     "OR",
+     "UT",
+     "WA"
+    ],
+    "IA+IL+MN+ND+NE+SD+WI#1": [
+     "IA",
+     "IL",
+     "MN",
+     "ND",
+     "NE",
+     "SD",
+     "WI"
+    ],
+    "AZ+CA+CO+KS+MO+MT+NM+WY#1": [
+     "AZ",
+     "CA",
+     "CO",
+     "KS",
+     "MO",
+     "MT",
+     "NM",
+     "WY"
+    ]
+   },
+   "method": "td core on the whole rest, K=4, uniform band",
+   "plan_band": {
+    "NEW-3": "0.910-1.231",
+    "NEW-2": "0.910-1.231",
+    "NEW-1": "0.910-1.231",
+    "NEW-4": "0.910-1.231"
+   }
+  },
+  "ne": {
+   "reason": {
+    "seed": 2384,
+    "grown": 3719
+   },
+   "pinned": 69,
+   "seeds": {
+    "R68": 291,
+    "R131": 247,
+    "R72": 1846
+   },
+   "greedy": {
+    "R68": 1153549989.5100002,
+    "R131": 925243162.7200003,
+    "R72": 918927203.8000005
+   },
+   "repaired": 0,
+   "bridge": [],
+   "repaired_usd": {
+    "R68": 1153549989.5100002,
+    "R131": 925243162.7200003,
+    "R72": 918927203.8000005
+   },
+   "swap_needed": true,
+   "after": {
+    "R68": 1149512572.7800002,
+    "R131": 929280579.4500003,
+    "R72": 918927203.8000005
+   }
+  },
+  "ne_swaps": 2,
+  "seconds": 0.2
+ },
+ "b12": {
+  "rest": {
+   "delta_asked": 0.15,
+   "delta_star": 0.1817881507024004,
+   "delta_star_lower": 0.1817367135653415,
+   "k": 5,
+   "tau": 796412234.2175,
+   "band": [
+    645093909.716175,
+    947730558.718825
+   ],
+   "free": [
+    "CA",
+    "CO",
+    "IL",
+    "MN"
+   ],
+   "status": "optimal",
+   "seconds": 318.0,
+   "allocation": [
+    4
+   ],
+   "max_size": 8,
+   "max_dist_km": 3500.0,
+   "delta": 0.19,
+   "supports": {
+    "CA#1": [
+     "CA"
+    ],
+    "AZ+CA+NV+OR+UT+WA#1": [
+     "AZ",
+     "CA",
+     "NV",
+     "OR",
+     "UT",
+     "WA"
+    ],
+    "IA+IL+KS+MO+NE+SD#1": [
+     "IA",
+     "IL",
+     "KS",
+     "MO",
+     "NE",
+     "SD"
+    ],
+    "CO+ID+MN+MT+ND+NM+WI+WY#1": [
+     "CO",
+     "ID",
+     "MN",
+     "MT",
+     "ND",
+     "NM",
+     "WI",
+     "WY"
+    ]
+   },
+   "method": "island FL AL MS as one territory (no solve) + td core on the 20-state main component, K=4, band widened to the core's smallest feasible delta",
+   "island_usd": 1095689649.96,
+   "plan_band": {
+    "NEW-4": "0.645-0.948",
+    "NEW-2": "0.645-0.948",
+    "NEW-1": "0.645-0.948",
+    "NEW-5": "island, no solve",
+    "NEW-3": "0.645-0.948"
+   }
+  },
+  "ne": {
+   "reason": {
+    "seed": 2384,
+    "grown": 3719
+   },
+   "pinned": 69,
+   "seeds": {
+    "R68": 291,
+    "R131": 247,
+    "R72": 1846
+   },
+   "greedy": {
+    "R68": 1153549989.5100002,
+    "R131": 925243162.7200003,
+    "R72": 918927203.8000005
+   },
+   "repaired": 0,
+   "bridge": [],
+   "repaired_usd": {
+    "R68": 1153549989.5100002,
+    "R131": 925243162.7200003,
+    "R72": 918927203.8000005
+   },
+   "swap_needed": true,
+   "after": {
+    "R68": 1149512572.7800002,
+    "R131": 929280579.4500003,
+    "R72": 918927203.8000005
+   }
+  },
+  "ne_swaps": 2,
+  "seconds": 0.2
+ }
+}

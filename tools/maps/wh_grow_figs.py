@@ -20,7 +20,7 @@ from matplotlib.figure import Figure  # noqa: E402
 from matplotlib.patches import Rectangle  # noqa: E402
 from shapely.ops import polylabel  # noqa: E402
 
-NEW_COLOURS = ["#4F00CA", "#999999", "#E0E0FB", "#902BF8", "#333333"]      # Violet, 40% black, Light Violet, Dark Orchid, 80% black (pm docs/brand.md)
+NEW_COLOURS = ["#4F00CA", "#999999", "#A77FE4", "#902BF8", "#333333"]      # Violet, 40% black, Violet 50%, Dark Orchid, 80% black (pm docs/brand.md)
 BAND = (0.85e9, 1.15e9)
 CRAMPED = {"R18": (2.15e6, 1.78e6), "R131": (2.24e6, 2.03e6)}               # labels set in the Atlantic, with a leader to the territory
 TWO_LINES = {"R18", "R68", "R131", "R72"}                                  # the Northeast's labels: two lines, to fit
@@ -104,7 +104,8 @@ def draw_variant(graph, res, adj, out, date):
         at, to = label_point(outlines[t]), None
         if t in CRAMPED:
             at, to = CRAMPED[t], at
-        text = f"{t} · ${b(rows[t]['CRBG_USD'])}B · load {rows[t]['LOAD']:.2f}"
+        at = (min(max(at[0], wm.BOX[0] + 0.45e6), wm.BOX[2] - 0.45e6), at[1])
+        text = f"{t} · ${b(rows[t]['CRBG_USD'])}B" + ("" if t.startswith("NEW") else f" · load {rows[t]['LOAD']:.2f}")
         labels.append(wm.callout(ax, text.replace(" · load", "\nload") if t in TWO_LINES else text, at, to, colour=col[t], fs=10))
     wm.codes(ax, geo, labels)
     # the Northeast, and the New York City box zoomed
@@ -155,8 +156,10 @@ def draw_variant(graph, res, adj, out, date):
     else:
         notes.append(f"Core band: tau ${i['tau'] / 1e9:.3f}B x (1 +- {i['delta']:g}) = ${i['band'][0] / 1e9:.3f}B-${i['band'][1] / 1e9:.3f}B; support size cap {i['max_size']}, "
                      f"distance cap {i['max_dist_km']:g} km (raised from 6 and 900).")
+    outside = f" ${b(res['outside']['CRBG'])}B has no anchor and is in none." if res["outside"]["CRBG"] >= 5e6 else ""
     wm.foot(fig, " ".join(notes) + "  Red outline: a detached M1 piece.  WH $ = the opportunity of NewCo's WH channel (Wells WH is not counted); "
-            f"${b(sum(r[5] for r in res['rows']))}B is in the territories, ${b(res['outside']['CRBG'])}B has no CONUS state and is in none.")
+            f"${b(sum(r[5] for r in res['rows']))}B is in the territories, {len(res['strays'])} ZIPs (${b(res['stray_usd'])}B) that are no ZCTA are drawn with their anchor "
+            f"ZCTA's territory (the ZCTA with most $ among those with their first three digits, else their state).{outside}")
     path = os.path.abspath(os.path.join(out, f"{date}_wh_{name}.png"))
     os.makedirs(out, exist_ok=True)
     fig.savefig(path, dpi=wm.DPI)
@@ -170,11 +173,12 @@ def draw_compare(results, out, date):
     names = list(results)
     terr = order({t for r in results.values() for t in r["pieces"]})
     n = len(terr) + 4
-    fig = Figure(figsize=(14, 1.2 + 0.42 * n), dpi=wm.DPI, facecolor="white")
+    fig = Figure(figsize=(12.5, 1.5 + 0.27 * n), dpi=wm.DPI, facecolor="white")
     FigureCanvasAgg(fig)
-    fig.text(0.015, 0.965, "WH territories: the four variants side by side", fontsize=19, fontweight="bold", color=wm.DARK, va="center")
-    fig.text(0.015, 0.925, "CRBG WH $B (load against $1.0B); shaded: outside the settled $0.85B-$1.15B band; FAIL: more than one M1 piece", fontsize=11.5, color=wm.VIOLET, va="center")
-    ax = fig.add_axes((0.015, 0.02, 0.97, 0.85))
+    top = 1 - 0.45 / fig.get_figheight()
+    fig.text(0.015, top, "WH territories: the four variants side by side", fontsize=19, fontweight="bold", color=wm.DARK, va="center")
+    fig.text(0.015, top - 0.33 / fig.get_figheight(), "CRBG WH $B (load against $1.0B); shaded: outside the settled $0.85B-$1.15B band; FAIL: more than one M1 piece", fontsize=11.5, color=wm.VIOLET, va="center")
+    ax = fig.add_axes((0.015, 0.01, 0.97, 1 - 1.0 / fig.get_figheight()))
     ax.axis("off")
     cells, shade = [], []
     for t in terr:
@@ -196,7 +200,7 @@ def draw_compare(results, out, date):
     cells += foot_rows
     shade += [["#E0E0FB"] * (len(names) + 1)] * 3
     tbl = ax.table(cellText=cells, colLabels=["territory"] + [f"{nm} ({len(results[nm]['rows'])})" for nm in names], loc="upper left", cellLoc="center",
-                   colWidths=[0.2] + [0.2] * len(names), cellColours=shade, colColours=["#E0E0FB"] * (len(names) + 1))
+                   colWidths=[0.2] + [0.19] * len(names), cellColours=shade, colColours=["#E0E0FB"] * (len(names) + 1))
     tbl.auto_set_font_size(False)
     tbl.set_fontsize(11)
     tbl.scale(1, 1.55)
@@ -205,6 +209,8 @@ def draw_compare(results, out, date):
         c.get_text().set_color(wm.DARK)
         if i == 0 or j == 0:
             c.get_text().set_fontweight("bold")
+    fig.text(0.015, 0.012, "NEW-k is numbered west to east inside each variant: it is not the same territory in the 11- and the 12-territory variants.  Grey: no such territory.",
+             fontsize=9.5, color=wm.DARK, va="bottom")
     path = os.path.abspath(os.path.join(out, f"{date}_wh_compare.png"))
     os.makedirs(out, exist_ok=True)
     fig.savefig(path, dpi=wm.DPI)

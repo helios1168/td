@@ -8,7 +8,7 @@ though b has more edges into it; R1 is then at $6, R2 at $2 takes b.
 GRID: 4 rows x 9 columns, the columns 0-2 in NJ, 3-5 NY, 6-8 MA, one ZIP per cell (id 0, row, state, column, 0), $0.4B on the cells of row 0 and $0.1B elsewhere; R68 today holds
 a NJ cell (3, 0) and the NY cell (3, 4) (pinned), R131 the NY cell (0, 3), R72 the MA cell (0, 8).
 WHOLE: the GRID plus MD (two ZIPs, R18's whole state), CA and WA (the rest, K_new = 2 by the greedy fallback), a ZIP with $ that is no ZCTA (its first
-three digits as the NY ZCTAs of row 0: it goes with their main owner) and a ZIP with $ and no CONUS state (in no territory, counted in `outside`)."""
+three digits as the NY ZCTAs of row 0: it goes with their heaviest, the lowest id on a tie) and a ZIP with $, no state and no ZCTA with its first three digits (HI: in no territory, counted in `outside`)."""
 import collections
 import csv
 import gzip
@@ -140,17 +140,18 @@ def whole():
     d = types.SimpleNamespace(usd=collections.Counter(usd), eqh=collections.Counter({z: v * 1.1 for z, v in usd.items()}), state=dict(graph_state),
                               today=collections.defaultdict(set, {"R68": {zips[3, 0], "00099"}, "R18": {"20000"}}))
     d.usd["00199"], d.state["00199"] = 0.3 * B, "NY"            # a ZIP with $ that is no ZCTA, the first three digits of NY row 0
-    d.usd["96813"], d.state["96813"] = 0.2 * B, ""              # no CONUS state: in no territory
+    d.usd["96813"], d.state["96813"] = 0.2 * B, ""              # no ZCTA with its first three digits, no state: in no territory
+    wg.prepare(graph, d)
     return graph, adj, d, today
 
 
 def test_every_zip_once_and_the_summary_ties_to_the_total():
     graph, adj, d, today = whole()
-    ne, _ = wg.northeast(adj, graph["state"], d.usd, today, "R68")
-    rest, info = wg.carve_greedy(adj, {s: [z for z, t in graph["state"].items() if t == s] for s in ("CA", "WA")}, d.usd, 2)
+    ne, _ = wg.northeast(adj, graph["state"], d.eff, today, "R68")
+    rest, info = wg.carve_greedy(adj, {s: [z for z, t in graph["state"].items() if t == s] for s in ("CA", "WA")}, d.eff, 2)
     owner, strays = wg.assemble(graph, adj, d, ne, rest)
     assert set(owner) == set(graph["vertices"]) and not set(strays) & set(owner)
-    pieces = wg.audit_pieces(owner, adj, d.usd)
+    pieces = wg.audit_pieces(owner, adj, d.eff)
     rows, outside = wg.summary(graph, owner, strays, d, pieces, {})
     assert {r[0] for r in rows} == {"R18", "R68", "R131", "R72", "NEW-1", "NEW-2"}
     assert abs(outside["CRBG"] - 0.2 * B) < 1 and "96813" not in strays
@@ -158,11 +159,8 @@ def test_every_zip_once_and_the_summary_ties_to_the_total():
     assert abs(sum(r[5] for r in rows) + outside["CRBG"] - sum(d.usd.values())) < 1
     assert abs(sum(r[6] for r in rows) + outside["EQH"] - sum(d.eqh.values())) < 1
     assert all(r[10] == 1 for r in rows), rows                  # M1: every territory one piece here
-    row0 = collections.Counter()
-    for z, t in owner.items():
-        if z.startswith("001"):
-            row0[t] += d.usd[z] + d.eqh[z]
-    assert strays["00199"] == max(sorted(row0), key=lambda t: row0[t]) and set(strays) == {"00199"}
+    assert d.anchor == {"00199": "00100"} and strays == {"00199": owner["00100"]}      # the NY row-0 ZCTAs tie on $: the lowest id
+    assert abs(d.eff["00100"] - (0.4 + 0.3) * B) < 1 and abs(sum(d.eff.values()) - (sum(d.usd.values()) - 0.2 * B)) < 1
     with tempfile.TemporaryDirectory() as out:
         wg.write_all(out, graph, owner, strays, d, rows, wg.m1_rows(pieces))
         with gzip.open(out + "/wh_ledger.csv.gz", "rt") as f:
@@ -174,10 +172,10 @@ def test_every_zip_once_and_the_summary_ties_to_the_total():
 
 def test_a_summary_that_loses_dollars_fails_the_tie():
     graph, adj, d, today = whole()
-    ne, _ = wg.northeast(adj, graph["state"], d.usd, today, "R68")
-    rest, _ = wg.carve_greedy(adj, {s: [z for z, t in graph["state"].items() if t == s] for s in ("CA", "WA")}, d.usd, 2)
+    ne, _ = wg.northeast(adj, graph["state"], d.eff, today, "R68")
+    rest, _ = wg.carve_greedy(adj, {s: [z for z, t in graph["state"].items() if t == s] for s in ("CA", "WA")}, d.eff, 2)
     owner, strays = wg.assemble(graph, adj, d, ne, rest)
-    rows, outside = wg.summary(graph, owner, strays, d, wg.audit_pieces(owner, adj, d.usd), {})
+    rows, outside = wg.summary(graph, owner, strays, d, wg.audit_pieces(owner, adj, d.eff), {})
     rows[0][5] -= 1000.0
     try:
         wg.check_ties(rows, outside, d)

@@ -1425,3 +1425,79 @@ Figure: [the Northeast at ZIP level](figures/2026-11-24_wh_4_northeast.png): R68
 ZCTA area), the south of NJ (58%) and Manhattan; R131 holds Long Island (NY ZIPs 110xx, 115xx, 117xx to 119xx); R72 holds New England. R68 PA 1,260 ZIPs $0.54B,
 NY 165 $0.38B, NJ 347 $0.33B; R131 NY 220 $0.25B; R72 MA 703 $0.28B, CT 438 $0.28B, NH 284 $0.05B, RI 91 $0.04B, ME 488
 $0.03B, VT 309 $0.02B. ZIPs that are not ZCTAs are counted, not drawn: R68 $0.14B, R72 $0.01B.
+
+## 2026-12-07: WH grow and carve, 4 variants (#154)
+
+`tools/maps/wh_grow.py` on the owner's 2026-11-24 run without FIXED (`data/safe/wh_2026-11-24/`, keys and $ only): scenario CA1_R105R, WH $ =
+`MM_OPP` of the `gap_cell.csv` rows with `NEW_DIST` WH ($11.33B CRBG, $11.37B EQH), planned on CRBG, EQH beside it. Graph: M1's (2025 ZCTA
+polygon rook edges, approved connectors, approved land gaps). The 7 grown as specified (R18 MD DC DE VA, R16 NC SC GA TN, R37 OH IN KY MI WV, R13
+TX OK LA AR, whole states); the Northeast (NJ NY PA CT MA RI NH ME VT) split among R68, R131 and R72 by seeded growth, least-$ territory first,
+then repair; the rest carved by the td core. Variant a pins the 69 Manhattan ZCTAs R68 holds today to R68, b to R131; 11 = 7 + 4 new, 12 = 7 + 5.
+Results in `results/wh/2026-12-07/<variant>/` (`wh_ledger.csv.gz`, `wh_summary.csv`, `wh_m1.csv`, one row per piece) and `wh_run.json`.
+Regenerate (about 13 minutes, the K=5 solve is most of it): `"$TD_PY" -u tools/maps/wh_grow.py --variant all --out results/wh/2026-12-07 --figs
+docs/figures --cache <pickle> --delta-star`.
+
+Figures: [a11](figures/2026-12-07_wh_a11.png), [a12](figures/2026-12-07_wh_a12.png), [b11](figures/2026-12-07_wh_b11.png),
+[b12](figures/2026-12-07_wh_b12.png) (each with a Northeast inset and the New York City box), and the
+[side-by-side table](figures/2026-12-07_wh_compare.png).
+
+**M1: every territory of every variant is one piece** (`audit.district_pieces`, 11 of 11, 12 of 12, 11 of 11, 12 of 12; no piece to report, largest
+detached 0 τ everywhere). Re-audited from the committed ledgers alone: every one of the 33,300 ZCTAs has exactly one territory, and $ ties to
+$11.3298B CRBG and $11.3734B EQH. This is the piece count only, not `td.audit`'s neck checks.
+
+**Settled band** ($0.85B-$1.15B, #130; load = CRBG $ over $1.0B), CRBG $B (EQH in brackets), OUT = outside the band:
+
+| Territory | a11 | a12 | b11 | b12 |
+|---|---|---|---|---|
+| R13 (TX OK LA AR) | 0.988 (0.969) | 0.988 (0.969) | 0.988 (0.969) | 0.988 (0.969) |
+| R16 (NC SC GA TN) | 0.960 (0.952) | 0.960 (0.952) | 0.960 (0.952) | 0.960 (0.952) |
+| R18 (MD VA DC DE) | 0.980 (1.001) | 0.980 (1.001) | 0.980 (1.001) | 0.980 (1.001) |
+| R37 (OH MI KY IN WV) | 1.123 (1.127) | 1.123 (1.127) | 1.123 (1.127) | 1.123 (1.127) |
+| R68 | **1.495 OUT** (1.522) | **1.495 OUT** (1.522) | 1.150 (1.179) | 1.150 (1.179) |
+| R72 | **0.752 OUT** (0.762) | **0.752 OUT** (0.762) | 0.919 (0.909) | 0.919 (0.909) |
+| R131 | **0.751 OUT** (0.738) | **0.751 OUT** (0.738) | 0.929 (0.934) | 0.929 (0.934) |
+| NEW-1 | 1.077 (1.087) | **0.798 OUT** (0.812) | 1.077 (1.087) | **0.798 OUT** (0.812) |
+| NEW-2 | 1.061 (1.060) | **0.795 OUT** (0.795) | 1.061 (1.060) | **0.795 OUT** (0.795) |
+| NEW-3 | 1.047 (1.063) | **0.788 OUT** (0.793) | 1.047 (1.063) | **0.788 OUT** (0.793) |
+| NEW-4 | 1.096 (1.092) | **0.804 OUT** (0.810) | 1.096 (1.092) | **0.804 OUT** (0.810) |
+| NEW-5 (FL AL MS) | | 1.096 (1.092) | | 1.096 (1.092) |
+| in the band | 8 of 11 | 5 of 12 | 11 of 11 | 8 of 12 |
+
+NEW-k is numbered west to east inside each variant; it is not the same territory in the 11 and 12 variants. On EQH, R68 in b is 1.179, above the band.
+
+**Findings for the owner's decisions.**
+- **12 territories force the four main-component new ones below the settled floor** (a12, b12): with the 7 grown as specified, the rest is $4.28B;
+  FL AL MS is its own component at $1.096B, so the other four must average $0.796B, under $0.85B. This is a finding for the 11-or-12 decision,
+  not a pass. In the 11 variants the four new territories are $1.047B-$1.096B, all in the band.
+- **Northeast, a against b.** In b all three are in the band and the Manhattan ZCTAs sit with R131 (R131 keeps its $0.252B of today's ZIPs;
+  $0.677B changes hands). In a, R68 is $1.495B (load 1.50) and R131 and R72 are $0.751B and $0.752B. Growth gave R68 $1.254B and R131 $0.992B; the
+  Manhattan piece (69 ZCTAs, held by no path of R68's own ZIPs to its NJ, because R131's growth had taken the NJ ZIPs on the connectors) was then
+  joined to R68's territory by a bridge of 6 zero-$ ZIPs and the pieces that cut off from R131 went to R68 (repair); the swap pass moved two ZIPs
+  from R68 to R131 ($0.015B). In a, R131 holds none of the ZIPs it holds today (Long Island went to R68, see the map), so a
+  leaves R131 a territory unlike its own, and the swap pass, which only moves border ZIPs with $ that keep every territory connected, cannot
+  balance it. In b the swap pass moved two ZIPs ($1.154B to $1.150B for R68).
+- **Split states.** The Northeast territories are not whole-state: in b, R68 PA NJ NY (NJ, NY split), R72 New England plus NY and NJ (NY NJ
+  split), R131 NY NJ; in a, R68 and R131 each hold parts of NJ, NY and PA and R72 part of NY. Growth takes the next ZIP of the least-$ territory in any state, so
+  zero-$ ZIPs at borders and connectors go to it.
+- **Grown 7.** R37 $1.123B and R13 $0.988B, R16 $0.960B, R18 $0.980B, all in the band, all one piece.
+
+**The carve (td core).** `td.spec.build(..., graph=induced graph)`, `td.supports.family`, `td.master.plan` at `mip_rel_gap` 0, `td.realize.realize`,
+`td.territory.own_territory`; mass = the WH $ (CRBG), `eta` 0.25, `max_size` 8 and `max_dist_km` 3500 (the WH scenarios use 6 and 900: 20 states in 3
+or 4 districts do not fit a support of 6 states). A state is free when its $ exceeds half of τ (11: CA, FL).
+- **11 (K_new = 4):** uniform band, τ = $1.070B, δ = 0.15 ([$0.910B, $1.231B]), proved optimal in 9 s; the four are CA WA NV UT ID OR | CA CO AZ MO KS NM
+  MT WY | IL MN WI IA NE SD ND | FL AL MS.
+- **12 (K_new = 5), decided on #154:** at the uniform band (τ = $0.856B) the master is proved infeasible, because FL AL MS (no link to any other rest
+  state) is $1.096B = 1.28 τ, over one district (1.15 τ) and under two (0.64 τ each). FL AL MS is its own territory (no solve), and the core runs on the other 20
+  states at K = 4, τ = $0.796B; δ = 0.15 is also proved infeasible there, δ* = 0.1818 (td.master.smallest_delta), so the plan is made at δ = 0.19
+  ([$0.645B, $0.948B]), declared. Free: CA CO IL MN. A district the core plans can be as low as $0.645B; the four came out at $0.788B-$0.804B.
+- For information only, never adopted: the core on the whole rest at K = 5 has δ* = 0.3542.
+- No greedy fallback was used anywhere.
+
+**ZIPs that are no ZCTA** ($0.200B CRBG, 26 ZIPs) have no shape: each goes with its anchor, the ZCTA holding most $ among those with its first
+three digits, else its state, and its $ counts in the growth, the core and the pieces. Manhattan's 100xx-102xx are 5 of them ($0.14B, with the
+Manhattan ZCTAs); one MA ZIP is $0.013B; 7 ZIPs with no ZCTA of their first three digits take their state's: CA 5 ($0.038B) and WA 2 ($0.006B), which
+include the HI ZIP 96813 ($0.033B) and the AK ZIP 99503 ($0.006B) that `gap_cell.csv` files under CA and WA, so that $ sits in the new
+territory that holds the anchor. All $ is in a territory.
+
+**Not done, and caveats.** The `td.audit` neck checks and `tools/mandates` were not run on these maps. `tools/snowflake/explore/new_dist_check.sql` (not
+yet run) may change the WH $ (a missing NEW_DIST override); then the variants are re-run.

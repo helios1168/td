@@ -17,8 +17,9 @@ Per variant (a = R68 keeps the Manhattan ZIPs it holds today, b = R131 takes the
     `graph=`, td.supports.family, td.master.plan, td.realize.realize, td.territory.own_territory), mass = WH $; or by `carve_greedy`
     (seeded growth from the K_new heaviest WH $ states), labelled "greedy fallback" wherever it is used.
   4 M1: audit.district_pieces on every territory; every piece with its $ over τ = $1.0B (draft_assign's WH base).
-A ZIP with $ that is no ZCTA has no shape: it goes to the territory holding most $ among the ZCTAs with its first three digits, else its state.
-$ with no CONUS state (HI, AK) is in no territory and is reported (`outside`).
+A ZIP with $ that is no ZCTA has no shape: it goes with its anchor, the ZCTA with most $ among those with its first three digits, else its state
+(`prepare`; its $ is added to the anchor's for the growth, the core and the pieces).  $ with neither (HI, AK) is in no territory and is reported
+(`outside`).
 
 Outputs in <out>/<variant>/: wh_ledger.csv.gz, wh_summary.csv, wh_m1.csv (one row per piece); <figs>/<date>_wh_<variant>.png and <date>_wh_compare.png."""
 import argparse
@@ -375,32 +376,41 @@ def grown_owner(graph_state):
     return {z: of[s] for z, s in graph_state.items() if s in of}
 
 
-def place_strays(owner, graph_state, d):
-    """{zip: territory} for the ZIPs with $ that are not ZCTAs of the graph and have a CONUS state (`d.state`): the territory holding most $
-    (both estimates) among the ZCTAs with the ZIP's first three digits, else among the ZCTAs of its state."""
-    by3, by_state = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter)
-    for z, t in owner.items():
-        v = d.usd.get(z, 0.0) + d.eqh.get(z, 0.0) + 1e-9
-        by3[z[:3]][t] += v
-        by_state[graph_state[z]][t] += v
-    out = {}
+def prepare(graph, d):
+    """Sets d.anchor {zip: ZCTA} and d.eff {zip: $} on the run's inputs.  A ZIP with $ that is no ZCTA of the graph (a PO box or a single-building
+    ZIP: Manhattan's 100xx-102xx hold $0.14B of them) has no shape and no place in the graph: its anchor is the ZCTA with the most $ (both
+    estimates, ties lowest ZIP id) among those with its first three digits, else among those of its CONUS state (`d.state`), else none: the
+    $ is then in no territory (HI, AK).  The ZIP goes to its anchor's territory; `d.eff` is the CRBG $ with each such ZIP's $ added to its
+    anchor, which is what the growth, the core and the M1 pieces weigh.  A stray with no state in `d.state` takes its anchor's state."""
+    by3, by_state = collections.defaultdict(dict), collections.defaultdict(dict)
+    for z, s in graph["state"].items():
+        v = d.usd.get(z, 0.0) + d.eqh.get(z, 0.0)
+        by3[z[:3]][z], by_state[s][z] = v, v
+    pick = lambda c: min(c, key=lambda z: (-c[z], z))    # noqa: E731
+    d.anchor = {}
     for z in sorted(set(d.usd) | set(d.eqh)):
-        if z in graph_state or d.state.get(z) not in by_state:
+        if z in graph["state"]:
             continue
-        c = by3.get(z[:3]) or by_state[d.state[z]]
-        out[z] = max(sorted(c), key=lambda t: c[t])
-    return out
+        c = by3.get(z[:3]) or by_state.get(d.state.get(z))
+        if c:
+            d.anchor[z] = pick(c)
+            d.state[z] = d.state.get(z) or graph["state"][d.anchor[z]]
+    d.eff = collections.Counter({z: v for z, v in d.usd.items() if z in graph["state"]})
+    for z, a in d.anchor.items():
+        d.eff[a] += d.usd.get(z, 0.0)
+    return d
 
 
 def assemble(graph, adj, d, ne_owner, rest_owner):
-    """The whole map {zip: territory} over the graph's ZCTAs (a ZCTA with no owner in the three parts is an error), and the strays' {zip: territory}."""
+    """The whole map {zip: territory} over the graph's ZCTAs (a ZCTA with no owner in the three parts is an error), and {stray ZIP: its anchor's
+    territory} (`prepare`)."""
     owner = grown_owner(graph["state"])
     owner.update(ne_owner)
     owner.update(rest_owner)
     missing = sorted(set(graph["vertices"]) - set(owner))
     if missing:
         raise RuntimeError(f"{len(missing)} ZCTAs in no territory, e.g. {missing[:5]}")
-    return owner, place_strays(owner, graph["state"], d)
+    return owner, {z: owner[a] for z, a in d.anchor.items()}
 
 
 def audit_pieces(owner, adj, usd):
@@ -487,20 +497,20 @@ def carve(graph, adj, d, k, method, log=print):
         for z, s in graph["state"].items():
             if s in states:
                 by[s].append(z)
-        owner, info = carve_greedy(adj, by, d.usd, k)
+        owner, info = carve_greedy(adj, by, d.eff, k)
         info["plan_band"] = {t: "greedy fallback, no band" for t in set(owner.values())}
         return owner, info
     ref = geo.read_reference().set_index("zcta")
     xy = dict(zip(ref.index, zip(ref["x"].astype(float), ref["y"].astype(float))))
     if k == 4:
-        raw, info = carve_core(graph, states, d.usd, 4, log=log)
+        raw, info = carve_core(graph, states, d.eff, 4, log=log)
         info["method"] = "td core on the whole rest, K=4, uniform band"
     else:
         isl = {z for z, s in graph["state"].items() if s in ISLAND}
         assert not any(w not in isl and graph["state"][w] in states for z in isl for w in adj[z]), "the island has a link to another rest state"
-        raw, info = carve_core(graph, [s for s in states if s not in ISLAND], d.usd, k - 1, log=log, widen=True, free_share=0.25)
+        raw, info = carve_core(graph, [s for s in states if s not in ISLAND], d.eff, k - 1, log=log, widen=True, free_share=0.25)
         raw.update(dict.fromkeys(isl, "island"))
-        info.update(k=k, method="island FL AL MS as one territory (no solve) + td core on the 20-state main component, K=4, band widened to the core's smallest feasible delta", island_usd=msum(d.usd, isl))
+        info.update(k=k, method="island FL AL MS as one territory (no solve) + td core on the 20-state main component, K=4, band widened to the core's smallest feasible delta", island_usd=msum(d.eff, isl))
     names = rename(raw, xy)
     plan = {names[j]: ("island, no solve" if j == "island" else f"{info['band'][0] / 1e9:.3f}-{info['band'][1] / 1e9:.3f}") for j in set(raw.values())}
     info["plan_band"] = plan
@@ -511,14 +521,14 @@ def run_variant(name, graph, adj, d, rest, out, log=print):
     """One variant end to end: the Northeast, the assembly, the audit, the files.  `rest` {K: (owner, info)}.  The result dict."""
     side, k = VARIANTS[name]
     t0 = time.time()
-    ne_owner, ne = northeast(adj, graph["state"], d.usd, d.today, "R68" if side == "a" else "R131")
+    ne_owner, ne = northeast(adj, graph["state"], d.eff, d.today, "R68" if side == "a" else "R131")
     rest_owner, info = rest[k]
     owner, strays = assemble(graph, adj, d, ne_owner, rest_owner)
-    pieces = audit_pieces(owner, adj, d.usd)
+    pieces = audit_pieces(owner, adj, d.eff)
     rows, outside = summary(graph, owner, strays, d, pieces, info.get("plan_band", {}))
     check_ties(rows, outside, d)
     write_all(os.path.join(out, name), graph, owner, strays, d, rows, m1_rows(pieces))
-    res = dict(name=name, owner=owner, strays=strays, rows=rows, pieces=pieces, outside=outside, ne=ne, rest=info, seconds=round(time.time() - t0, 1))
+    res = dict(name=name, owner=owner, strays=strays, stray_usd=sum(d.usd.get(z, 0.0) for z in strays), rows=rows, pieces=pieces, outside=outside, ne=ne, rest=info, seconds=round(time.time() - t0, 1))
     log(report(res))
     return res
 
@@ -535,7 +545,8 @@ def report(res):
     fmt = lambda x: {p: round(v / 1e9, 3) for p, v in sorted(x.items())}   # noqa: E731
     lines.append(f"  Northeast greedy {fmt(ne['greedy'])}; repair moved {ne['repaired']} ZIPs; bridge {ne['bridge']}; swap needed {ne['swap_needed']}, "
                  f"{len(ne['moves'])} swaps, before {fmt(ne['repaired_usd'])} after {fmt(ne['after'])}")
-    lines.append(f"  $ in no territory (no CONUS state): CRBG ${res['outside']['CRBG'] / 1e9:.3f}B, EQH ${res['outside']['EQH'] / 1e9:.3f}B")
+    lines.append(f"  {len(res['strays'])} ZIPs that are no ZCTA, ${res['stray_usd'] / 1e9:.3f}B CRBG, ride with their anchor ZCTA (ZIP3, else state; Manhattan's 100xx-102xx, and the HI and AK ZIPs gap_cell files under CA and WA)")
+    lines.append(f"  $ in no territory (no anchor): CRBG ${res['outside']['CRBG'] / 1e9:.3f}B, EQH ${res['outside']['EQH'] / 1e9:.3f}B")
     return "\n".join(lines)
 
 
@@ -553,13 +564,15 @@ def main(argv=None):
     names = list(VARIANTS) if a.variant == "all" else [a.variant]
     graph = geo.polygon_graph(a.ref)
     adj = da.m1_adjacency(graph)
-    d = read(a.data)
+    d = prepare(graph, read(a.data))
     rest = pickle.load(open(a.cache, "rb")) if a.cache and os.path.exists(a.cache) else {}
     for k in sorted({VARIANTS[n][1] for n in names} - set(rest)):
         rest[k] = carve(graph, adj, d, k, a.rest)
-        if a.cache:
-            pickle.dump(rest, open(a.cache, "wb"))
-    extra = {"delta_star_whole_rest_k5": delta_star(graph, rest_states(graph), d.usd, 5)} if a.delta_star else {}
+    if a.delta_star and "delta_star" not in rest:
+        rest["delta_star"] = delta_star(graph, rest_states(graph), d.eff, 5)
+    if a.cache:
+        pickle.dump(rest, open(a.cache, "wb"))
+    extra = {"delta_star_whole_rest_k5": rest["delta_star"]} if "delta_star" in rest else {}
     results = {n: run_variant(n, graph, adj, d, rest, a.out) for n in names}
     if a.figs != "none":
         import wh_grow_figs as figs
