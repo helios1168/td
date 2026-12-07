@@ -29,6 +29,7 @@ import importlib.util
 import json
 import math
 import os
+import pickle
 import sys
 import time
 
@@ -50,7 +51,7 @@ BAND = (0.85e9, 1.15e9)                           # target ± 15%
 VARIANTS = {"a11": ("a", 4), "a12": ("a", 5), "b11": ("b", 4), "b12": ("b", 5)}
 LEDGER_COLS = ["ZIP", "TERRITORY", "STATE", "CRBG_USD", "EQH_USD"]
 SUMMARY_COLS = ["TERRITORY", "PERSON", "STATES", "SPLIT_STATES", "N_ZIPS", "CRBG_USD", "EQH_USD", "LOAD", "IN_BAND", "AREA_KM2", "PIECES",
-                "LARGEST_DETACHED_TAU", "HELD_TODAY_USD", "CHANGES_HANDS_USD"]
+                "LARGEST_DETACHED_TAU", "HELD_TODAY_USD", "CHANGES_HANDS_USD", "PLAN_BAND"]    # IN_BAND: the settled band; PLAN_BAND: $B the core planned it in
 M1_COLS = ["TERRITORY", "N_PIECES", "PIECE", "N_ZCTAS", "CRBG_USD", "TAU_SHARE", "VERDICT"]
 
 
@@ -256,44 +257,67 @@ def totals(owner, mass):
 
 # ---------------------------------------------------------------- the rest: the td core, or a greedy fallback
 
-def carve_core(graph, states, usd, k, delta=0.15, max_size=8, max_dist_km=3500.0, free_share=0.5, time_limit=1800.0, log=print):
-    """({zip: 'NEW-n'} over the ZCTAs of `states`, info) from the td core on the induced graph: td.spec.build(spec, extract, graph=induced),
-    td.supports.family, td.master.plan at mip_rel_gap 0 (trap 12), td.realize.realize and td.territory.own_territory.  Mass = `usd`; τ = the
-    graph's $ / k, band τ(1 ± delta).  A state is free (splittable) when its $ exceeds `free_share` τ, else whole.  The size and distance
-    caps are raised from the WH scenarios' (6, 900 km) because the main component has 20 states in 3 or 4 districts.  Raises RuntimeError
-    with the solver's status when the master has no plan, never a wider band."""
-    from td import data, master, realize, territory
+def core_instance(graph, states, usd, k, delta=0.15, max_size=8, max_dist_km=3500.0, free_share=0.5):
+    """(inst, free, extra) the td core's instance for the ZCTAs of `states`: td.spec.build(spec, extract, graph=induced graph).  Mass = `usd`;
+    τ = the induced graph's $ / k, band τ(1 ± delta); a state is free (splittable) when its $ exceeds `free_share` τ, else whole.  The size and
+    distance caps are raised from the WH scenarios' (6, 900 km): 20 states in 3 or 4 districts do not fit a support of 6 states within 900 km."""
+    from td import data
     from td import spec as tdspec
     run = _load("contig_run", os.path.join(ROOT, "tools", "exp", "contig", "run.py"))
     sub = run.induced_graph(graph, states)
     zs = [z for z in sub["vertices"] if usd.get(z, 0) > 0]
     ext = data.Extract(("WH",), zs, ["WH"] * len(zs), [usd[z] for z in zs], [{} for _ in zs], [0.0] * len(zs))
-    tau = sum(usd[z] for z in zs) / k
     by = collections.Counter()
     for z in zs:
         by[sub["state"][z]] += usd[z]
-    free = sorted(s for s, v in by.items() if v > free_share * tau)
+    free = sorted(s for s, v in by.items() if v > free_share * sum(by.values()) / k)
     raw = {"scenario": {"name": "wh_rest", "fine_channels": ["WH"], "delta": delta},
            "channels": {"WH": {"k": k, "delta": delta, "final_delta": delta, "eta": 0.25, "max_size": max_size, "max_dist_km": max_dist_km,
                                "domain": [{"units": "all", "fine": ["WH"]}], "mode": "whole", "free": free}}}
-    inst = tdspec.build(tdspec.parse(raw), ext, graph=sub)
-    ch = inst.channels["WH"]
+    return tdspec.build(tdspec.parse(raw), ext, graph=sub), free, {"max_size": max_size, "max_dist_km": max_dist_km, "delta": delta}
+
+
+def carve_core(graph, states, usd, k, log=print, time_limit=1800.0, widen=False, **kw):
+    """({zip: district} over the ZCTAs of `states`, info) from the td core (`core_instance`): td.master.plan at mip_rel_gap 0 (trap 12),
+    td.realize.realize, td.territory.own_territory.  Raises RuntimeError with the solver's status when the master has no plan at the band asked,
+    unless `widen`: then the core's smallest feasible δ (td.master.smallest_delta) is rounded up to two decimals and the plan is made there; the
+    asked δ, δ* and the δ used are in info, never hidden (OD1: a run at another δ declares it)."""
+    from td import master, realize, territory
+    inst, free, caps = core_instance(graph, states, usd, k, **kw)
     t0 = time.time()
     plan, rep = master.plan(inst, "WH", mip_rel_gap=0.0, time_limit=time_limit)
-    info = {"k": k, "delta": delta, "tau": ch.tau, "band": ch.band, "free": free, "max_size": max_size, "max_dist_km": max_dist_km,
-            "status": rep["status"], "seconds": round(time.time() - t0, 1), "components": inst.report["components"]["WH"]["allocation"]}
+    info = {"delta_asked": caps["delta"]}
+    if plan is None and widen and rep["status"] == "infeasible":
+        star = master.smallest_delta(inst, "WH", time_limit=time_limit)
+        if star.delta is None:
+            raise RuntimeError(f"td.master.smallest_delta: no feasible delta for K={k} ({star.status})")
+        used = math.ceil(star.delta * 100 - 1e-9) / 100
+        info.update(delta_star=star.delta, delta_star_lower=star.lower)
+        inst, free, caps = core_instance(graph, states, usd, k, **{**kw, "delta": used})
+        plan, rep = master.plan(inst, "WH", mip_rel_gap=0.0, time_limit=time_limit)
+    ch = inst.channels["WH"]
+    info.update(k=k, tau=ch.tau, band=ch.band, free=free, status=rep["status"], seconds=round(time.time() - t0, 1),
+                allocation=inst.report["components"]["WH"]["allocation"], **caps)
     if plan is None:
-        raise RuntimeError(f"td.master.plan: no plan for K={k} at delta={delta} (status {rep['status']}), info {info}")
+        raise RuntimeError(f"td.master.plan: no plan for K={k} at delta={caps['delta']} (status {rep['status']}), info {info}")
     ref = geo.read_reference().set_index("zcta")
     rows = ref.loc[sorted(inst.units.unit_of)]
     xy = dict(zip(rows.index, zip(rows["x"].astype(float), rows["y"].astype(float))))
     d = realize.realize(inst, plan, xy)
     territory.own_territory(inst, plan, d, xy, dict(zip(rows.index, rows["state"])))
     info["supports"] = {c.name: sorted(c.support) for c in plan.copies}
-    names = rename(d.owner, xy)
-    owner = {z: names[j] for z, j in d.owner.items()}
-    log(f"core K={k}: {info['status']} in {info['seconds']} s, tau ${tau / 1e9:.3f}B, band ${ch.band[0] / 1e9:.3f}B-${ch.band[1] / 1e9:.3f}B, free {free}")
-    return owner, info
+    log(f"core K={k} on {len(states)} states: {info['status']} in {info['seconds']} s, tau ${ch.tau / 1e9:.3f}B, delta {caps['delta']:g} "
+        f"(asked {info['delta_asked']:g}), band ${ch.band[0] / 1e9:.3f}B-${ch.band[1] / 1e9:.3f}B, free {free}, max_size {caps['max_size']}, "
+        f"max_dist_km {caps['max_dist_km']:g}")
+    return dict(d.owner), info
+
+
+def delta_star(graph, states, usd, k, time_limit=900.0):
+    """td.master.smallest_delta on the whole rest at K = k: the smallest uniform δ the core's master can plan at (information only, never adopted)."""
+    from td import master
+    inst, _, _ = core_instance(graph, states, usd, k)
+    r = master.smallest_delta(inst, "WH", time_limit=time_limit)
+    return {"k": k, "status": r.status, "delta": r.delta, "lower": r.lower}
 
 
 def rename(owner, xy):
@@ -389,8 +413,8 @@ def order(terrs):
     return sorted(terrs, key=lambda t: (t.startswith("NEW"), int(t.split("-")[1]) if t.startswith("NEW") else da.keynum(t)))
 
 
-def summary(graph, owner, strays, d, pieces):
-    """The wh_summary.csv rows (lists, SUMMARY_COLS order) and the $ no territory holds ({'CRBG', 'EQH'}: HI, AK, ...)."""
+def summary(graph, owner, strays, d, pieces, plan_band):
+    """The wh_summary.csv rows (lists, SUMMARY_COLS order; `plan_band` {territory: $B text} from carve) and the $ no territory holds ({'CRBG', 'EQH'}: HI, AK, ...)."""
     full = {**owner, **strays}
     outside = {e: sum(v for z, v in m.items() if z not in full) for e, m in (("CRBG", d.usd), ("EQH", d.eqh))}
     rows = []
@@ -409,7 +433,7 @@ def summary(graph, owner, strays, d, pieces):
         area = sum(graph["aland"][z] for z in zs if z in graph["aland"]) / 1e6
         rows.append([t, t if t in PEOPLE else "", " ".join(states), " ".join(split), len(zs), round(usd, 2), round(eqh, 2), round(usd / TARGET, 3),
                      "Y" if BAND[0] <= usd <= BAND[1] else "N", round(area, 1), len(pcs), round(max([v for _, v in pcs[1:]], default=0.0) / TARGET, 6),
-                     round(held, 2), round(usd - held, 2)])
+                     round(held, 2), round(usd - held, 2), plan_band.get(t, "")])
     return rows, outside
 
 
@@ -448,16 +472,39 @@ def rest_states(graph):
     return [s for s in tdspec.CONUS_STATES if s not in used]
 
 
+ISLAND = ("FL", "AL", "MS")      # a component of the rest: no land or connector link to any other rest state once the grown 17 are out
+
+
 def carve(graph, adj, d, k, method, log=print):
-    """({zip: 'NEW-n'}, info) for the rest at K_new = k by `method` ('core' or 'greedy')."""
+    """({zip: 'NEW-n'}, info) for the rest at K_new = k.  `method` 'core': K=4 is the td core on the whole rest (τ = rest $/4); K=5 is the island
+    FL AL MS as one territory (no solve: the whole component, $1.09B, inside the settled band) and the core on the other 20 states at K=4
+    (τ = their $/4, supervisor's decision on #154 for the case the uniform band is proved infeasible); that is itself infeasible at δ = 0.15
+    (δ* = 0.1753), so it is planned at δ = 0.18, declared (info['delta_star'], ['delta']).  'greedy': `carve_greedy`, the fallback.
+    info['plan_band'] {territory: text} is the band each was planned in."""
     states = rest_states(graph)
     if method == "greedy":
         by = collections.defaultdict(list)
         for z, s in graph["state"].items():
             if s in states:
                 by[s].append(z)
-        return carve_greedy(adj, by, d.usd, k)
-    return carve_core(graph, states, d.usd, k, log=log)
+        owner, info = carve_greedy(adj, by, d.usd, k)
+        info["plan_band"] = {t: "greedy fallback, no band" for t in set(owner.values())}
+        return owner, info
+    ref = geo.read_reference().set_index("zcta")
+    xy = dict(zip(ref.index, zip(ref["x"].astype(float), ref["y"].astype(float))))
+    if k == 4:
+        raw, info = carve_core(graph, states, d.usd, 4, log=log)
+        info["method"] = "td core on the whole rest, K=4, uniform band"
+    else:
+        isl = {z for z, s in graph["state"].items() if s in ISLAND}
+        assert not any(w not in isl and graph["state"][w] in states for z in isl for w in adj[z]), "the island has a link to another rest state"
+        raw, info = carve_core(graph, [s for s in states if s not in ISLAND], d.usd, k - 1, log=log, widen=True, free_share=0.25)
+        raw.update(dict.fromkeys(isl, "island"))
+        info.update(k=k, method="island FL AL MS as one territory (no solve) + td core on the 20-state main component, K=4, band widened to the core's smallest feasible delta", island_usd=msum(d.usd, isl))
+    names = rename(raw, xy)
+    plan = {names[j]: ("island, no solve" if j == "island" else f"{info['band'][0] / 1e9:.3f}-{info['band'][1] / 1e9:.3f}") for j in set(raw.values())}
+    info["plan_band"] = plan
+    return {z: names[j] for z, j in raw.items()}, info
 
 
 def run_variant(name, graph, adj, d, rest, out, log=print):
@@ -468,7 +515,7 @@ def run_variant(name, graph, adj, d, rest, out, log=print):
     rest_owner, info = rest[k]
     owner, strays = assemble(graph, adj, d, ne_owner, rest_owner)
     pieces = audit_pieces(owner, adj, d.usd)
-    rows, outside = summary(graph, owner, strays, d, pieces)
+    rows, outside = summary(graph, owner, strays, d, pieces, info.get("plan_band", {}))
     check_ties(rows, outside, d)
     write_all(os.path.join(out, name), graph, owner, strays, d, rows, m1_rows(pieces))
     res = dict(name=name, owner=owner, strays=strays, rows=rows, pieces=pieces, outside=outside, ne=ne, rest=info, seconds=round(time.time() - t0, 1))
@@ -499,23 +546,30 @@ def main(argv=None):
     ap.add_argument("--out", required=True, help="results folder; one sub-folder per variant")
     ap.add_argument("--figs", default=os.path.join(ROOT, "docs", "figures"), help="where the PNGs go; 'none' draws no figure")
     ap.add_argument("--ref", default=os.path.join(os.environ.get("TD_REPO", ROOT), "reference", "2025"))
+    ap.add_argument("--cache", help="a pickle for the carve of the rest (read when it exists, else written): the K=5 solve takes about 7 minutes")
+    ap.add_argument("--delta-star", action="store_true", help="also run td.master.smallest_delta on the whole rest at K=5 (about 4 minutes): information only, never adopted")
     ap.add_argument("--rest", default="core", choices=["core", "greedy"], help="how the rest is carved; greedy is the labelled fallback")
     a = ap.parse_args(argv)
     names = list(VARIANTS) if a.variant == "all" else [a.variant]
     graph = geo.polygon_graph(a.ref)
     adj = da.m1_adjacency(graph)
     d = read(a.data)
-    rest = {k: carve(graph, adj, d, k, a.rest) for k in sorted({VARIANTS[n][1] for n in names})}
+    rest = pickle.load(open(a.cache, "rb")) if a.cache and os.path.exists(a.cache) else {}
+    for k in sorted({VARIANTS[n][1] for n in names} - set(rest)):
+        rest[k] = carve(graph, adj, d, k, a.rest)
+        if a.cache:
+            pickle.dump(rest, open(a.cache, "wb"))
+    extra = {"delta_star_whole_rest_k5": delta_star(graph, rest_states(graph), d.usd, 5)} if a.delta_star else {}
     results = {n: run_variant(n, graph, adj, d, rest, a.out) for n in names}
     if a.figs != "none":
         import wh_grow_figs as figs
         for n, res in results.items():
-            figs.draw_variant(graph, res, a.figs, DATE)
+            figs.draw_variant(graph, res, adj, a.figs, DATE)
         if len(results) > 1:
             figs.draw_compare(results, a.figs, DATE)
     with open(os.path.join(a.out, "wh_run.json"), "w") as f:
-        json.dump({n: {"rest": r["rest"], "ne": {k: v for k, v in r["ne"].items() if k not in ("moves",)}, "seconds": r["seconds"]} for n, r in results.items()},
-                  f, indent=1, default=str)
+        json.dump({**extra, **{n: {"rest": r["rest"], "ne": {k: v for k, v in r["ne"].items() if k != "moves"}, "ne_swaps": len(r["ne"]["moves"]), "seconds": r["seconds"]}
+                               for n, r in results.items()}}, f, indent=1, default=str)
     return 0
 
 
