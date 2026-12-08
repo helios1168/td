@@ -1,26 +1,30 @@
-"""tools/maps/wh_grow.py (issue #154): grow the 7 shortlisted WH people to about $1.0B, carve the rest, audit M1, draw it.
+"""tools/maps/wh_grow.py (issue #154): the WH plan under the owner's 2026-12-08 decisions: 12 territories, no WH in CA, target τ = WH $ / 12.
 
-    $TD_REPO/.venv/bin/python3 tools/maps/wh_grow.py --data DIR --variant {a11,a12,b11,b12,all} --out results/wh/<date> [--figs docs/figures]
+    $TD_REPO/.venv/bin/python3 tools/maps/wh_grow.py --data DIR --variant {a12,b12,all} --out results/wh/<date> [--figs docs/figures]
 
 Inputs (the owner's 2026-11-24 run, scenario CA1_R105R, without FIXED; keys and $ only): gap_cell.csv (WH $ = MM_OPP of the rows `takes_wh` picks:
 NEW_DIST 'WH', and 'WELLS WH' where gap_person.csv has no NATIONAL person, in every state but --no-wh-states (default CA); #155;
-CRBG planned on, EQH reported beside it), territory_today.csv (a person's WH territory today: TERR_CHANNEL WH).  The graph is M1's:
-td.geo.polygon_graph with draft_assign.m1_adjacency (polygon rook edges, approved connectors, approved land gaps).
+CRBG planned on, EQH reported beside it), territory_today.csv (a person's WH territory today: TERR_CHANNEL WH).  CA is in no territory: its
+ZCTAs are left out of the graph the territories are made on and its wirehouse $ is not counted.  The graph is M1's: td.geo.polygon_graph with
+draft_assign.m1_adjacency (polygon rook edges, approved connectors, approved land gaps).  τ = WH $ / 12 (about $0.86B); IN_BAND is τ ± 15%,
+IN_BAND_1B the settled $1.0B ± 15% (#130) beside it, information only.
 
-Per variant (a = R68 keeps the Manhattan ZIPs it holds today, b = R131 takes them; 11 or 12 territories = 7 + K_new of 4 or 5):
-  1 grown 7, whole states: R18 MD DC DE VA, R16 NC SC GA TN, R37 OH IN KY MI WV, R13 TX OK LA AR.
+Per variant (a = R68 keeps the Manhattan ZIPs it holds today, b = R131 takes them; 12 territories = 7 + 5 new):
+  1 four whole-state territories by a rule (`grow_states`): R18 from MD, R16 from NC, R37 from OH, R13 from TX; the person with the least $ takes the
+    next whole neighbouring state (25 km of state line, wh_maps.neighbours), a state where they hold WH territory today (most $ held first), else the
+    neighbour that brings the total closest to τ; stops within τ ± 15%, or when the next state would not bring the total nearer τ.  No state is shared;
+    the Northeast states and CA are not taken.  Each pick and its reason are printed and in the GROWTH column.
   2 Northeast (NJ NY PA CT MA RI NH ME VT) split among R68, R131, R72 at ZIP level (`grow`): seeds are R68's NJ ZIPs, R131's NY ZIPs, R72's
     New England ZIPs, the Manhattan ZIPs pinned; the territory with the least $ takes the next ZIP, among the ZIPs next to it one it holds
     today, then the one with most edges into it.  Then `repair` (every territory one piece, as draft_assign does; a pinned piece stays).  When a
-    territory is outside the settled band ($0.85B-$1.15B, #130) `swap_pass` moves border ZIPs from heavier to lighter, every territory staying
-    connected; before and after are printed.
-  3 the rest (every CONUS ZCTA not in 1 or 2) is carved into K_new by the td core on the induced graph (`carve_core`: td.spec.build on
-    `graph=`, td.supports.family, td.master.plan, td.realize.realize, td.territory.own_territory), mass = WH $; or by `carve_greedy`
-    (seeded growth from the K_new heaviest WH $ states), labelled "greedy fallback" wherever it is used.
-  4 M1: audit.district_pieces on every territory; every piece with its $ over τ = $1.0B (draft_assign's WH base).
+    territory is outside τ ± 15% `swap_pass` moves border ZIPs from heavier to lighter, every territory staying connected; before and after are printed.
+  3 the rest (every CONUS ZCTA not in CA, 1 or 2) is carved into 5 by the td core on the induced graph (`carve_core`: td.spec.build on
+    `graph=`, td.supports.family, td.master.plan, td.realize.realize, td.territory.own_territory), mass = WH $, uniform band δ 0.15 around the rest's $ / 5;
+    if the master is proved infeasible, δ is raised to the core's smallest feasible δ (td.master.smallest_delta, rounded up to three decimals), declared;
+    or by `carve_greedy` (labelled "greedy fallback" wherever it is used, only with --rest greedy).
+  4 M1: audit.district_pieces on every territory; every piece with its $ over τ.
 A ZIP with $ that is no ZCTA has no shape: it goes with its anchor, the ZCTA with most $ among those with its first three digits, else its state
-(`prepare`; its $ is added to the anchor's for the growth, the core and the pieces).  $ with neither (HI, AK) is in no territory and is reported
-(`outside`).
+(`prepare`; its $ is added to the anchor's for the growth, the core and the pieces).  $ with neither is in no territory and is reported (`outside`).
 
 Outputs in <out>/<variant>/: wh_ledger.csv.gz, wh_summary.csv, wh_m1.csv (one row per piece); <figs>/<date>_wh_<variant>.png and <date>_wh_compare.png."""
 import argparse
@@ -43,19 +47,27 @@ for p in (ROOT, HERE):
 from td import audit, geo  # noqa: E402
 import draft_assign as da  # noqa: E402  (m1_adjacency, keynum, pieces_of)
 
-SCENARIO, DATE = "CA1_R105R", "2026-12-07"
-GROWN = {"R18": "MD DC DE VA", "R16": "NC SC GA TN", "R37": "OH IN KY MI WV", "R13": "TX OK LA AR"}
+SCENARIO, DATE = "CA1_R105R", "2026-12-08"
+SEED_STATE = {"R18": "MD", "R16": "NC", "R37": "OH", "R13": "TX"}     # the four whole-state growers and their assigned state (wh_maps: d.assigned)
 NORTHEAST = "NJ NY PA CT MA RI NH ME VT".split()
 NE_SEEDS = {"R68": ("NJ",), "R131": ("NY",), "R72": ("CT", "MA", "RI", "NH", "ME", "VT")}
-PEOPLE = tuple(GROWN) + tuple(NE_SEEDS)
+PEOPLE = tuple(SEED_STATE) + tuple(NE_SEEDS)
 NO_WH = ("CA",)                                  # states with no WH person in the plan: their wirehouse $ is not WH $ (owner, 2026-12-08)
-TARGET = 1.0e9                                    # the settled WH target (#130) and M1's τ share
-BAND = (0.85e9, 1.15e9)                           # target ± 15%
-VARIANTS = {"a11": ("a", 4), "a12": ("a", 5), "b11": ("b", 4), "b12": ("b", 5)}
+TARGET = 1.0e9                                    # the settled WH target (#130); IN_BAND_1B is judged on it, information only
+BAND = (0.85e9, 1.15e9)                           # the settled band, target ± 15%
+BAND_FRAC = 0.15
+K_TOTAL = 12                                      # WH territories: the 7 shortlisted + 5 new (owner, 2026-12-08)
+VARIANTS = {"a12": ("a", 5), "b12": ("b", 5)}
 LEDGER_COLS = ["ZIP", "TERRITORY", "STATE", "CRBG_USD", "EQH_USD"]
-SUMMARY_COLS = ["TERRITORY", "PERSON", "STATES", "SPLIT_STATES", "N_ZIPS", "CRBG_USD", "EQH_USD", "LOAD", "IN_BAND", "AREA_KM2", "PIECES",
-                "LARGEST_DETACHED_TAU", "HELD_TODAY_USD", "CHANGES_HANDS_USD", "PLAN_BAND"]    # IN_BAND: the settled band; PLAN_BAND: $B the core planned it in
+SUMMARY_COLS = ["TERRITORY", "PERSON", "STATES", "SPLIT_STATES", "GROWTH", "N_ZIPS", "CRBG_USD", "EQH_USD", "LOAD", "IN_BAND", "IN_BAND_1B", "AREA_KM2",
+                "PIECES", "LARGEST_DETACHED_TAU", "HELD_TODAY_USD", "CHANGES_HANDS_USD", "PLAN_BAND"]
+# LOAD = CRBG $ / τ; IN_BAND: τ ± 15%; IN_BAND_1B: $0.85B-$1.15B; PLAN_BAND: $B the core planned it in
+COL = {c: i for i, c in enumerate(SUMMARY_COLS)}
 M1_COLS = ["TERRITORY", "N_PIECES", "PIECE", "N_ZCTAS", "CRBG_USD", "TAU_SHARE", "VERDICT"]
+
+
+def band(tau, frac=BAND_FRAC):
+    return tau * (1 - frac), tau * (1 + frac)
 
 
 def msum(mass, zs):
@@ -226,9 +238,9 @@ def swap_pass(owner, adj, mass, pinned, lo=BAND[0], hi=BAND[1], target=TARGET, m
     return moves
 
 
-def northeast(adj, graph_state, usd, today, pin_to, swap=True):
+def northeast(adj, graph_state, usd, today, pin_to, tau=TARGET, swap=True):
     """(owner {zip: person} over the Northeast's ZCTAs, log) for the three people.  `today` {person: set of ZIPs of their WH territory}, `pin_to`
-    the person who gets the Manhattan ZIPs R68 holds today (R68 in variant a, R131 in b).  The log holds the reasons, the pinned ZIPs, the
+    the person who gets the Manhattan ZIPs R68 holds today (R68 in variant a, R131 in b), `tau` the target (the band is τ ± 15%).  The log holds the reasons, the pinned ZIPs, the
     repair's moves and the swap pass's moves with the $ of each person before and after."""
     universe = {z for z, s in graph_state.items() if s in NORTHEAST}
     pinned = {z for z in today["R68"] if z in universe and graph_state[z] == "NY"}
@@ -245,8 +257,9 @@ def northeast(adj, graph_state, usd, today, pin_to, swap=True):
     log["repaired"] = len(moved)
     log["bridge"] = bridge(owner, adj, usd, pinned)
     log["repaired_usd"] = totals(owner, usd)
-    log["swap_needed"] = any(not BAND[0] <= v <= BAND[1] for v in log["repaired_usd"].values())
-    log["moves"] = swap_pass(owner, adj, usd, pinned) if swap and log["swap_needed"] else []
+    lo, hi = band(tau)
+    log["swap_needed"] = any(not lo <= v <= hi for v in log["repaired_usd"].values())
+    log["moves"] = swap_pass(owner, adj, usd, pinned, lo, hi, tau) if swap and log["swap_needed"] else []
     log["after"] = totals(owner, usd)
     return owner, log
 
@@ -258,12 +271,58 @@ def totals(owner, mass):
     return dict(out)
 
 
+# ---------------------------------------------------------------- the four whole-state territories: a rule
+
+def grow_states(seed, by_state, held, nbrs, tau, barred=()):
+    """({person: [states]}, {person: [(state, reason)]}): the whole-state growth of the module doc.  `seed` {person: assigned state}, `by_state`
+    {state: WH $}, `held` {person: {state: $ held today}}, `nbrs` {state: set of neighbouring states}, `barred` states nobody takes.  Each step the
+    person still growing with the least $ (ties: lowest key number) takes one whole neighbouring state nobody has: first a state they hold WH
+    territory in today (most $ held first), else the one that brings their total closest to τ.  A person stops when their total is in τ ± 15%, when
+    no neighbour is free, or when the next state would not bring the total nearer τ (it overshoots more than it helps).  The reason of every pick
+    and of every stop is in the second dict."""
+    lo, hi = band(tau)
+    own = {p: [s] for p, s in seed.items()}
+    tot = {p: by_state[s] for p, s in seed.items()}
+    why = {p: [(s, "assigned")] for p, s in seed.items()}
+    taken = set(seed.values()) | set(barred)
+    live = set(seed)
+    while live:
+        p = min(live, key=lambda q: (tot[q], da.keynum(q)))
+        if lo <= tot[p] <= hi:
+            why[p].append(("-", f"stop: ${tot[p] / 1e9:.3f}B is in ${lo / 1e9:.3f}B-${hi / 1e9:.3f}B"))
+            live.discard(p)
+            continue
+        free = {s for q in own[p] for s in nbrs.get(q, ())} - taken
+        if not free:
+            why[p].append(("-", f"stop: no free neighbouring state, ${tot[p] / 1e9:.3f}B"))
+            live.discard(p)
+            continue
+        h = held.get(p, {})
+        s = min(free, key=lambda x: (h.get(x, 0.0) <= 0, -h.get(x, 0.0), abs(tot[p] + by_state[x] - tau), x))
+        if abs(tot[p] + by_state[s] - tau) >= abs(tot[p] - tau):
+            why[p].append(("-", f"stop: the next state {s} (${by_state[s] / 1e9:.3f}B) would take ${tot[p] / 1e9:.3f}B to "
+                              f"${(tot[p] + by_state[s]) / 1e9:.3f}B, no nearer τ ${tau / 1e9:.3f}B"))
+            live.discard(p)
+            continue
+        tot[p] += by_state[s]
+        own[p].append(s)
+        taken.add(s)
+        how = f"holds ${h[s] / 1e9:.3f}B there today" if h.get(s, 0.0) > 0 else "none held today; closest to τ"
+        why[p].append((s, f"{how}; state ${by_state[s] / 1e9:.3f}B, total ${tot[p] / 1e9:.3f}B"))
+    return own, why
+
+
+def growth_text(why):
+    """One line of a person's picks: 'MD (assigned); DC (holds $0.26B there today; ...); stop: ...'."""
+    return "; ".join(f"{s} ({r})" if s != "-" else r for s, r in why)
+
+
 # ---------------------------------------------------------------- the rest: the td core, or a greedy fallback
 
-def core_instance(graph, states, usd, k, delta=0.15, max_size=8, max_dist_km=3500.0, free_share=0.5):
+def core_instance(graph, states, usd, k, delta=BAND_FRAC, max_size=8, max_dist_km=3500.0, free_share=0.5):
     """(inst, free, extra) the td core's instance for the ZCTAs of `states`: td.spec.build(spec, extract, graph=induced graph).  Mass = `usd`;
     τ = the induced graph's $ / k, band τ(1 ± delta); a state is free (splittable) when its $ exceeds `free_share` τ, else whole.  The size and
-    distance caps are raised from the WH scenarios' (6, 900 km): 20 states in 3 or 4 districts do not fit a support of 6 states within 900 km."""
+    distance caps are raised from the WH scenarios' (6, 900 km): 20 states in 4 or 5 districts do not fit a support of 6 states within 900 km."""
     from td import data
     from td import spec as tdspec
     run = _load("contig_run", os.path.join(ROOT, "tools", "exp", "contig", "run.py"))
@@ -283,7 +342,7 @@ def core_instance(graph, states, usd, k, delta=0.15, max_size=8, max_dist_km=350
 def carve_core(graph, states, usd, k, log=print, time_limit=1800.0, widen=False, **kw):
     """({zip: district} over the ZCTAs of `states`, info) from the td core (`core_instance`): td.master.plan at mip_rel_gap 0 (trap 12),
     td.realize.realize, td.territory.own_territory.  Raises RuntimeError with the solver's status when the master has no plan at the band asked,
-    unless `widen`: then the core's smallest feasible δ (td.master.smallest_delta) is rounded up to two decimals and the plan is made there; the
+    unless `widen`: then the core's smallest feasible δ (td.master.smallest_delta) is rounded up to three decimals and the plan is made there; the
     asked δ, δ* and the δ used are in info, never hidden (OD1: a run at another δ declares it)."""
     from td import master, realize, territory
     inst, free, caps = core_instance(graph, states, usd, k, **kw)
@@ -294,7 +353,7 @@ def carve_core(graph, states, usd, k, log=print, time_limit=1800.0, widen=False,
         star = master.smallest_delta(inst, "WH", time_limit=time_limit)
         if star.delta is None:
             raise RuntimeError(f"td.master.smallest_delta: no feasible delta for K={k} ({star.status})")
-        used = math.ceil(star.delta * 100 - 1e-9) / 100
+        used = math.ceil(star.delta * 1000 - 1e-9) / 1000
         info.update(delta_star=star.delta, delta_star_lower=star.lower)
         inst, free, caps = core_instance(graph, states, usd, k, **{**kw, "delta": used})
         plan, rep = master.plan(inst, "WH", mip_rel_gap=0.0, time_limit=time_limit)
@@ -310,17 +369,9 @@ def carve_core(graph, states, usd, k, log=print, time_limit=1800.0, widen=False,
     territory.own_territory(inst, plan, d, xy, dict(zip(rows.index, rows["state"])))
     info["supports"] = {c.name: sorted(c.support) for c in plan.copies}
     log(f"core K={k} on {len(states)} states: {info['status']} in {info['seconds']} s, tau ${ch.tau / 1e9:.3f}B, delta {caps['delta']:g} "
-        f"(asked {info['delta_asked']:g}), band ${ch.band[0] / 1e9:.3f}B-${ch.band[1] / 1e9:.3f}B, free {free}, max_size {caps['max_size']}, "
+        f"(asked {info['delta_asked']:g}), delta* {info.get('delta_star', float('nan')):.4f}, band ${ch.band[0] / 1e9:.3f}B-${ch.band[1] / 1e9:.3f}B, free {free}, max_size {caps['max_size']}, "
         f"max_dist_km {caps['max_dist_km']:g}")
     return dict(d.owner), info
-
-
-def delta_star(graph, states, usd, k, time_limit=900.0):
-    """td.master.smallest_delta on the whole rest at K = k: the smallest uniform δ the core's master can plan at (information only, never adopted)."""
-    from td import master
-    inst, _, _ = core_instance(graph, states, usd, k)
-    r = master.smallest_delta(inst, "WH", time_limit=time_limit)
-    return {"k": k, "status": r.status, "delta": r.delta, "lower": r.lower}
 
 
 def rename(owner, xy):
@@ -388,9 +439,9 @@ def read(data, no_wh_states=NO_WH):
     return d
 
 
-def grown_owner(graph_state):
-    """{zip: person} of the four whole-state territories."""
-    of = {s: p for p, states in GROWN.items() for s in states.split()}
+def grown_owner(graph_state, grown):
+    """{zip: person} of the four whole-state territories; `grown` {person: [states]}."""
+    of = {s: p for p, states in grown.items() for s in states}
     return {z: of[s] for z, s in graph_state.items() if s in of}
 
 
@@ -419,15 +470,19 @@ def prepare(graph, d):
     return d
 
 
-def assemble(graph, adj, d, ne_owner, rest_owner):
-    """The whole map {zip: territory} over the graph's ZCTAs (a ZCTA with no owner in the three parts is an error), and {stray ZIP: its anchor's
-    territory} (`prepare`)."""
-    owner = grown_owner(graph["state"])
+def assemble(graph, adj, d, grown, ne_owner, rest_owner, no_wh=NO_WH):
+    """The whole map {zip: territory} over the graph's ZCTAs outside `no_wh` states (a ZCTA with no owner in the three parts is an error; a
+    ZCTA of a `no_wh` state in a territory is an error), and {stray ZIP: its anchor's territory} (`prepare`)."""
+    owner = grown_owner(graph["state"], grown)
     owner.update(ne_owner)
     owner.update(rest_owner)
-    missing = sorted(set(graph["vertices"]) - set(owner))
+    want = {z for z in graph["vertices"] if graph["state"][z] not in no_wh}
+    missing = sorted(want - set(owner))
     if missing:
         raise RuntimeError(f"{len(missing)} ZCTAs in no territory, e.g. {missing[:5]}")
+    inside = sorted(set(owner) - want)
+    if inside:
+        raise RuntimeError(f"{len(inside)} ZCTAs of {no_wh} in a territory, e.g. {inside[:5]}")
     return owner, {z: owner[a] for z, a in d.anchor.items()}
 
 
@@ -441,10 +496,13 @@ def order(terrs):
     return sorted(terrs, key=lambda t: (t.startswith("NEW"), int(t.split("-")[1]) if t.startswith("NEW") else da.keynum(t)))
 
 
-def summary(graph, owner, strays, d, pieces, plan_band):
-    """The wh_summary.csv rows (lists, SUMMARY_COLS order; `plan_band` {territory: $B text} from carve) and the $ no territory holds ({'CRBG', 'EQH'}: HI, AK, ...)."""
+def summary(graph, owner, strays, d, pieces, plan_band, tau, growth=None):
+    """The wh_summary.csv rows (lists, SUMMARY_COLS order; `plan_band` {territory: $B text} from carve, `growth` {territory: text}) and the $ no
+    territory holds ({'CRBG', 'EQH'}: stray ZIPs with no anchor).  LOAD is CRBG $ over `tau`; IN_BAND is τ ± 15%, IN_BAND_1B the settled $0.85B-$1.15B."""
+    growth = growth or {}
     full = {**owner, **strays}
     outside = {e: sum(v for z, v in m.items() if z not in full) for e, m in (("CRBG", d.usd), ("EQH", d.eqh))}
+    lo, hi = band(tau)
     rows = []
     for t in order(set(full.values())):
         zs = [z for z, o in full.items() if o == t]
@@ -459,14 +517,14 @@ def summary(graph, owner, strays, d, pieces, plan_band):
         held = sum(d.usd.get(z, 0.0) for z in zs if z in d.today.get(t, ())) if t in PEOPLE else 0.0
         pcs = pieces[t]
         area = sum(graph["aland"][z] for z in zs if z in graph["aland"]) / 1e6
-        rows.append([t, t if t in PEOPLE else "", " ".join(states), " ".join(split), len(zs), round(usd, 2), round(eqh, 2), round(usd / TARGET, 3),
-                     "Y" if BAND[0] <= usd <= BAND[1] else "N", round(area, 1), len(pcs), round(max([v for _, v in pcs[1:]], default=0.0) / TARGET, 6),
-                     round(held, 2), round(usd - held, 2), plan_band.get(t, "")])
+        rows.append([t, t if t in PEOPLE else "", " ".join(states), " ".join(split), growth.get(t, ""), len(zs), round(usd, 2), round(eqh, 2), round(usd / tau, 3),
+                     "Y" if lo <= usd <= hi else "N", "Y" if BAND[0] <= usd <= BAND[1] else "N", round(area, 1), len(pcs),
+                     round(max([v for _, v in pcs[1:]], default=0.0) / tau, 6), round(held, 2), round(usd - held, 2), plan_band.get(t, "")])
     return rows, outside
 
 
-def m1_rows(pieces):
-    return [[t, len(pcs), i, n, round(v, 2), round(v / TARGET, 6), "PASS" if len(pcs) == 1 else "FAIL"] for t, pcs in pieces.items() for i, (n, v) in enumerate(pcs, 1)]
+def m1_rows(pieces, tau=TARGET):
+    return [[t, len(pcs), i, n, round(v, 2), round(v / tau, 6), "PASS" if len(pcs) == 1 else "FAIL"] for t, pcs in pieces.items() for i, (n, v) in enumerate(pcs, 1)]
 
 
 def write_all(out, graph, owner, strays, d, rows, m1):
@@ -486,30 +544,25 @@ def write_all(out, graph, owner, strays, d, rows, m1):
 
 def check_ties(rows, outside, d):
     """The summary ties to the total $: the territories plus the $ in no territory, on both estimates, to the cent."""
-    for i, (e, m) in ((5, ("CRBG", d.usd)), (6, ("EQH", d.eqh))):
+    for i, (e, m) in ((COL["CRBG_USD"], ("CRBG", d.usd)), (COL["EQH_USD"], ("EQH", d.eqh))):
         got = sum(r[i] for r in rows) + outside[e]
         assert abs(got - sum(m.values())) < 1.0, (e, got, sum(m.values()))
 
 
 # ---------------------------------------------------------------- the run
 
-def rest_states(graph):
-    """The states of the rest: every CONUS state not in the grown 7 or the Northeast, as td.spec orders them."""
+def rest_states(graph, grown, no_wh=NO_WH):
+    """The states of the rest: every CONUS state not in CA (`no_wh`), the grown four or the Northeast, as td.spec orders them."""
     from td import spec as tdspec
-    used = {s for v in GROWN.values() for s in v.split()} | set(NORTHEAST)
+    used = {s for v in grown.values() for s in v} | set(NORTHEAST) | set(no_wh)
     return [s for s in tdspec.CONUS_STATES if s not in used]
 
 
-ISLAND = ("FL", "AL", "MS")      # a component of the rest: no land or connector link to any other rest state once the grown 17 are out
-
-
-def carve(graph, adj, d, k, method, log=print):
-    """({zip: 'NEW-n'}, info) for the rest at K_new = k.  `method` 'core': K=4 is the td core on the whole rest (τ = rest $/4); K=5 is the island
-    FL AL MS as one territory (no solve: the whole component, $1.09B, inside the settled band) and the core on the other 20 states at K=4
-    (τ = their $/4, supervisor's decision on #154 for the case the uniform band is proved infeasible); that is itself infeasible at δ = 0.15
-    (δ* = 0.1753), so it is planned at δ = 0.18, declared (info['delta_star'], ['delta']).  'greedy': `carve_greedy`, the fallback.
-    info['plan_band'] {territory: text} is the band each was planned in."""
-    states = rest_states(graph)
+def carve(graph, adj, d, grown, k, method, log=print):
+    """({zip: 'NEW-n'}, info) for the rest at K_new = k.  'core': the td core on the whole rest, uniform band δ 0.15 around the rest's $ / k; when
+    the master is proved infeasible the plan is made at the core's smallest feasible δ (`carve_core`, widen), info holds δ asked, δ* and δ used.
+    'greedy': `carve_greedy`, the labelled fallback.  info['plan_band'] {territory: text} is the band each was planned in."""
+    states = rest_states(graph, grown)
     if method == "greedy":
         by = collections.defaultdict(list)
         for z, s in graph["state"].items():
@@ -520,79 +573,112 @@ def carve(graph, adj, d, k, method, log=print):
         return owner, info
     ref = geo.read_reference().set_index("zcta")
     xy = dict(zip(ref.index, zip(ref["x"].astype(float), ref["y"].astype(float))))
-    if k == 4:
-        raw, info = carve_core(graph, states, d.eff, 4, log=log)
-        info["method"] = "td core on the whole rest, K=4, uniform band"
-    else:
-        isl = {z for z, s in graph["state"].items() if s in ISLAND}
-        assert not any(w not in isl and graph["state"][w] in states for z in isl for w in adj[z]), "the island has a link to another rest state"
-        raw, info = carve_core(graph, [s for s in states if s not in ISLAND], d.eff, k - 1, log=log, widen=True, free_share=0.25)
-        raw.update(dict.fromkeys(isl, "island"))
-        info.update(k=k, method="island FL AL MS as one territory (no solve) + td core on the 20-state main component, K=4, band widened to the core's smallest feasible delta", island_usd=msum(d.eff, isl))
+    raw, info = carve_core(graph, states, d.eff, k, log=log, widen=True)
+    info["method"] = "td core on the whole rest, uniform band" + (f" widened from {info['delta_asked']:g} to {info['delta']:g} (the core's smallest feasible delta)" if "delta_star" in info else "")
+    info["states"] = states
     names = rename(raw, xy)
-    plan = {names[j]: ("island, no solve" if j == "island" else f"{info['band'][0] / 1e9:.3f}-{info['band'][1] / 1e9:.3f}") for j in set(raw.values())}
-    info["plan_band"] = plan
+    info["plan_band"] = {names[j]: f"{info['band'][0] / 1e9:.3f}-{info['band'][1] / 1e9:.3f}" for j in set(raw.values())}
     return {z: names[j] for z, j in raw.items()}, info
 
 
-def run_variant(name, graph, adj, d, rest, out, log=print):
-    """One variant end to end: the Northeast, the assembly, the audit, the files.  `rest` {K: (owner, info)}.  The result dict."""
+def growth_of(grown, why, ne_log, rest_info, tau):
+    """{territory: GROWTH text}: the four's picks, the Northeast's ZIP-level aim, the core's band for the new ones."""
+    out = {p: growth_text(w) for p, w in why.items()}
+    ne = ne_log
+    for p in NE_SEEDS:
+        out[p] = (f"ZIP level among R68 R131 R72 over {' '.join(NORTHEAST)}, aiming at tau ${tau / 1e9:.3f}B: greedy ${ne['greedy'].get(p, 0) / 1e9:.3f}B, "
+                  f"repaired ${ne['repaired_usd'].get(p, 0) / 1e9:.3f}B, after {len(ne['moves'])} swaps ${ne['after'].get(p, 0) / 1e9:.3f}B")
+    return out
+
+
+def run_variant(name, graph, adj, d, grown, why, rest, tau, out, log=print):
+    """One variant end to end: the Northeast, the assembly, the audit, the files.  `rest` (owner, info) of the carve.  The result dict."""
     side, k = VARIANTS[name]
     t0 = time.time()
-    ne_owner, ne = northeast(adj, graph["state"], d.eff, d.today, "R68" if side == "a" else "R131")
-    rest_owner, info = rest[k]
-    owner, strays = assemble(graph, adj, d, ne_owner, rest_owner)
+    ne_owner, ne = northeast(adj, graph["state"], d.eff, d.today, "R68" if side == "a" else "R131", tau)
+    rest_owner, info = rest
+    owner, strays = assemble(graph, adj, d, grown, ne_owner, rest_owner)
     pieces = audit_pieces(owner, adj, d.eff)
-    rows, outside = summary(graph, owner, strays, d, pieces, info.get("plan_band", {}))
+    grow_txt = growth_of(grown, why, ne, info, tau)
+    grow_txt.update({t: f"core band ${b}B" for t, b in info.get("plan_band", {}).items()})
+    rows, outside = summary(graph, owner, strays, d, pieces, info.get("plan_band", {}), tau, grow_txt)
     check_ties(rows, outside, d)
-    write_all(os.path.join(out, name), graph, owner, strays, d, rows, m1_rows(pieces))
-    res = dict(name=name, owner=owner, strays=strays, stray_usd=sum(d.usd.get(z, 0.0) for z in strays), rows=rows, pieces=pieces, outside=outside, ne=ne, rest=info, seconds=round(time.time() - t0, 1))
+    write_all(os.path.join(out, name), graph, owner, strays, d, rows, m1_rows(pieces, tau))
+    res = dict(name=name, owner=owner, strays=strays, stray_usd=sum(d.usd.get(z, 0.0) for z in strays), rows=rows, pieces=pieces, outside=outside, ne=ne, rest=info,
+               tau=tau, why=why, seconds=round(time.time() - t0, 1))
     log(report(res))
     return res
 
 
 def report(res):
-    """The variant's numbers as text: each territory's $, load, band and M1; the Northeast's growth log."""
-    lines = [f"== {res['name']}: {len(res['rows'])} territories (rest: {res['rest'].get('method', 'td core')}, K={res['rest']['k']})"]
+    """The variant's numbers as text: each territory's $, load, bands and M1; the Northeast's growth log."""
+    tau = res["tau"]
+    lines = [f"== {res['name']}: {len(res['rows'])} territories, tau ${tau / 1e9:.3f}B +-15% = ${band(tau)[0] / 1e9:.3f}B-${band(tau)[1] / 1e9:.3f}B (rest: {res['rest'].get('method', 'td core')}, K={res['rest']['k']})"]
     for r in res["rows"]:
         t = dict(zip(SUMMARY_COLS, r))
         pcs = res["pieces"][t["TERRITORY"]]
-        m1 = "M1 PASS" if len(pcs) == 1 else "M1 FAIL " + ", ".join(f"piece {i} {n} ZCTAs ${v / 1e9:.3f}B tau share {v / TARGET:.3f}" for i, (n, v) in enumerate(pcs[1:], 2))
-        lines.append(f"  {t['TERRITORY']:<6} ${t['CRBG_USD'] / 1e9:.3f}B (EQH ${t['EQH_USD'] / 1e9:.3f}B) load {t['LOAD']:.3f} {'in band' if t['IN_BAND'] == 'Y' else 'OUT OF BAND'}; {m1}; states {t['STATES']}")
+        m1 = "M1 PASS" if len(pcs) == 1 else "M1 FAIL " + ", ".join(f"piece {i} {n} ZCTAs ${v / 1e9:.3f}B tau share {v / tau:.3f}" for i, (n, v) in enumerate(pcs[1:], 2))
+        lines.append(f"  {t['TERRITORY']:<6} ${t['CRBG_USD'] / 1e9:.3f}B (EQH ${t['EQH_USD'] / 1e9:.3f}B) load {t['LOAD']:.3f} {'IN_BAND' if t['IN_BAND'] == 'Y' else 'OUT OF BAND'}, "
+                     f"{'in' if t['IN_BAND_1B'] == 'Y' else 'OUT OF'} the $1.0B band; {m1}; states {t['STATES']}")
+    lines.append(f"  in band (tau): {sum(r[COL['IN_BAND']] == 'Y' for r in res['rows'])} of {len(res['rows'])}; in the $1.0B band: {sum(r[COL['IN_BAND_1B']] == 'Y' for r in res['rows'])} of {len(res['rows'])}")
     ne = res["ne"]
     fmt = lambda x: {p: round(v / 1e9, 3) for p, v in sorted(x.items())}   # noqa: E731
     lines.append(f"  Northeast greedy {fmt(ne['greedy'])}; repair moved {ne['repaired']} ZIPs; bridge {ne['bridge']}; swap needed {ne['swap_needed']}, "
                  f"{len(ne['moves'])} swaps, before {fmt(ne['repaired_usd'])} after {fmt(ne['after'])}")
-    lines.append(f"  {len(res['strays'])} ZIPs that are no ZCTA, ${res['stray_usd'] / 1e9:.3f}B CRBG, ride with their anchor ZCTA (ZIP3, else state; Manhattan's 100xx-102xx, and the HI and AK ZIPs gap_cell files under CA and WA)")
+    lines.append(f"  {len(res['strays'])} ZIPs that are no ZCTA, ${res['stray_usd'] / 1e9:.3f}B CRBG, ride with their anchor ZCTA (ZIP3, else state)")
     lines.append(f"  $ in no territory (no anchor): CRBG ${res['outside']['CRBG'] / 1e9:.3f}B, EQH ${res['outside']['EQH'] / 1e9:.3f}B")
     return "\n".join(lines)
+
+
+def state_nbrs(graph_states):
+    """{state: set of states sharing at least 25 km of state line} (wh_maps.neighbours on the TIGER state shapes) over the CONUS states of the graph."""
+    import wh_grow_figs as figs
+    geo_ = figs.geo_shapes()
+    from wh_maps import neighbours
+    return {s: {o for o in neighbours(geo_, s) if o in graph_states} for s in graph_states if s in geo_.states}
+
+
+def held_by_state(d):
+    """{person: {state: WH $ (CRBG) in the ZIPs of their WH territory today}}."""
+    out = {p: collections.Counter() for p in PEOPLE}
+    for p in PEOPLE:
+        for z in d.today.get(p, ()):
+            if z in d.usd:
+                out[p][d.state.get(z)] += d.usd[z]
+    return out
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--data", default=os.path.join(os.environ.get("TD_REPO", ROOT), "data", "safe", "wh_2026-11-24"))
-    ap.add_argument("--no-wh-states", default=" ".join(NO_WH), help="states planned with no WH person, space separated; their wirehouse $ is not WH $")
+    ap.add_argument("--no-wh-states", default=" ".join(NO_WH), help="states planned with no WH person, space separated; their wirehouse $ is not WH $ and their ZIPs are in no territory")
     ap.add_argument("--variant", default="all", choices=[*VARIANTS, "all"])
     ap.add_argument("--out", required=True, help="results folder; one sub-folder per variant")
     ap.add_argument("--figs", default=os.path.join(ROOT, "docs", "figures"), help="where the PNGs go; 'none' draws no figure")
     ap.add_argument("--ref", default=os.path.join(os.environ.get("TD_REPO", ROOT), "reference", "2025"))
-    ap.add_argument("--cache", help="a pickle for the carve of the rest (read when it exists, else written): the K=5 solve takes about 7 minutes")
-    ap.add_argument("--delta-star", action="store_true", help="also run td.master.smallest_delta on the whole rest at K=5 (about 4 minutes): information only, never adopted")
+    ap.add_argument("--cache", help="a pickle for the carve of the rest (read when it exists, else written): the K=5 solve takes minutes")
     ap.add_argument("--rest", default="core", choices=["core", "greedy"], help="how the rest is carved; greedy is the labelled fallback")
     a = ap.parse_args(argv)
+    no_wh = a.no_wh_states.split()
     names = list(VARIANTS) if a.variant == "all" else [a.variant]
     graph = geo.polygon_graph(a.ref)
     adj = da.m1_adjacency(graph)
-    d = prepare(graph, read(a.data, a.no_wh_states.split()))
-    rest = pickle.load(open(a.cache, "rb")) if a.cache and os.path.exists(a.cache) else {}
-    for k in sorted({VARIANTS[n][1] for n in names} - set(rest)):
-        rest[k] = carve(graph, adj, d, k, a.rest)
-    if a.delta_star and "delta_star" not in rest:
-        rest["delta_star"] = delta_star(graph, rest_states(graph), d.eff, 5)
+    d = prepare(graph, read(a.data, no_wh))
+    tau = sum(d.usd.values()) / K_TOTAL
+    print(f"WH $ CRBG ${sum(d.usd.values()) / 1e9:.4f}B (EQH ${sum(d.eqh.values()) / 1e9:.4f}B) outside {no_wh}; tau = WH $ / {K_TOTAL} = ${tau / 1e9:.4f}B, band ${band(tau)[0] / 1e9:.3f}B-${band(tau)[1] / 1e9:.3f}B", flush=True)
+    by_state = collections.Counter()
+    for z, v in d.eff.items():
+        by_state[graph["state"][z]] += v
+    states = set(graph["state"].values()) - set(no_wh)
+    grown, why = grow_states(SEED_STATE, by_state, held_by_state(d), state_nbrs(states), tau, barred=set(NORTHEAST) | set(no_wh))
+    for p in sorted(grown, key=da.keynum):
+        print(f"  {p}: " + " ".join(grown[p]) + f" = ${sum(by_state[s] for s in grown[p]) / 1e9:.3f}B\n      " + growth_text(why[p]), flush=True)
+    key = (tuple(sorted((p, tuple(v)) for p, v in grown.items())), tuple(no_wh), a.rest)
+    cached = pickle.load(open(a.cache, "rb")) if a.cache and os.path.exists(a.cache) else None
+    rest = cached["rest"] if cached and cached["key"] == key else carve(graph, adj, d, grown, 5, a.rest)
     if a.cache:
-        pickle.dump(rest, open(a.cache, "wb"))
-    extra = {"delta_star_whole_rest_k5": rest["delta_star"]} if "delta_star" in rest else {}
-    results = {n: run_variant(n, graph, adj, d, rest, a.out) for n in names}
+        pickle.dump({"key": key, "rest": rest}, open(a.cache, "wb"))
+    results = {n: run_variant(n, graph, adj, d, grown, why, rest, tau, a.out) for n in names}
     if a.figs != "none":
         import wh_grow_figs as figs
         for n, res in results.items():
@@ -600,8 +686,10 @@ def main(argv=None):
         if len(results) > 1:
             figs.draw_compare(results, a.figs, DATE)
     with open(os.path.join(a.out, "wh_run.json"), "w") as f:
-        json.dump({**extra, **{n: {"rest": r["rest"], "ne": {k: v for k, v in r["ne"].items() if k != "moves"}, "ne_swaps": len(r["ne"]["moves"]), "seconds": r["seconds"]}
-                               for n, r in results.items()}}, f, indent=1, default=str)
+        json.dump({"tau": tau, "wh_usd_crbg": sum(d.usd.values()), "wh_usd_eqh": sum(d.eqh.values()), "no_wh_states": no_wh,
+                   "grown": {p: {"states": grown[p], "why": why[p]} for p in grown}, "rest": rest[1],
+                   **{n: {"ne": {k: v for k, v in r["ne"].items() if k != "moves"}, "ne_swaps": len(r["ne"]["moves"]), "seconds": r["seconds"]} for n, r in results.items()}},
+                  f, indent=1, default=str)
     return 0
 
 

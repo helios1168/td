@@ -7,7 +7,8 @@ HELD: R1 seeds s1 and t1 ($1), R2 seed s2 ($2); a (R1 holds it today, $5) touche
 though b has more edges into it; R1 is then at $6, R2 at $2 takes b.
 GRID: 4 rows x 9 columns, the columns 0-2 in NJ, 3-5 NY, 6-8 MA, one ZIP per cell (id 0, row, state, column, 0), $0.4B on the cells of row 0 and $0.1B elsewhere; R68 today holds
 a NJ cell (3, 0) and the NY cell (3, 4) (pinned), R131 the NY cell (0, 3), R72 the MA cell (0, 8).
-WHOLE: the GRID plus MD (two ZIPs, R18's whole state), CA and WA (the rest, K_new = 2 by the greedy fallback), a ZIP with $ that is no ZCTA (its first
+WHOLE: the GRID plus MD (two ZIPs, R18's whole state), OR and WA (the rest, K_new = 2 by the greedy fallback), two CA ZIPs with no $ (CA: no WH territory,
+in no territory and not an error), a ZIP with $ that is no ZCTA (its first
 three digits as the NY ZCTAs of row 0: it goes with their heaviest, the lowest id on a tie) and a ZIP with $, no state and no ZCTA with its first three digits (HI: in no territory, counted in `outside`)."""
 import collections
 import csv
@@ -58,8 +59,8 @@ def test_least_dollar_territory_grows_first():
 def test_mutation_breaking_least_dollar_rule_is_caught():
     src = SRC.read_text()
     old = "p = min(live, key=lambda q: (tot[q], da.keynum(q)))"
-    assert src.count(old) == 1
-    mutant = _load("wh_grow_mutant", src.replace(old, old.replace("min(", "max(")))
+    assert src.count(old) == 2                                 # `grow` and `grow_states` pick the least-$ person the same way; mutate `grow`'s
+    mutant = _load("wh_grow_mutant", src.replace(old, old.replace("min(", "max("), 1))
     try:
         least_dollar_first(mutant)
     except AssertionError:
@@ -129,10 +130,12 @@ def test_swap_pass_keeps_pieces_and_pins():
 def whole():
     zips, state, adj, usd, today = grid()
     graph_state = dict(state)
-    for i, s in enumerate(("MD", "MD", "CA", "CA", "CA", "WA")):
+    for i, s in enumerate(("MD", "MD", "OR", "OR", "OR", "WA")):
         z = f"{'2' if s == 'MD' else '9'}{i:04d}"
         graph_state[z], adj[z] = s, set()
         usd[z] = (0.5 if s != "WA" else 0.2) * B
+    for z in ("96001", "96002"):                                # CA: in the graph, no WH $, in no territory
+        graph_state[z], adj[z] = "CA", set()
     for a, b in (("20000", "20001"), ("90002", "90003"), ("90003", "90004"), ("90004", "90005")):
         adj[a].add(b)
         adj[b].add(a)
@@ -145,20 +148,26 @@ def whole():
     return graph, adj, d, today
 
 
+def parts(graph, adj, d, today):
+    ne, _ = wg.northeast(adj, graph["state"], d.eff, today, "R68")
+    rest, _ = wg.carve_greedy(adj, {s: [z for z, t in graph["state"].items() if t == s] for s in ("OR", "WA")}, d.eff, 2)
+    return {"R18": ["MD"]}, ne, rest
+
+
 def test_every_zip_once_and_the_summary_ties_to_the_total():
     graph, adj, d, today = whole()
-    ne, _ = wg.northeast(adj, graph["state"], d.eff, today, "R68")
-    rest, info = wg.carve_greedy(adj, {s: [z for z, t in graph["state"].items() if t == s] for s in ("CA", "WA")}, d.eff, 2)
-    owner, strays = wg.assemble(graph, adj, d, ne, rest)
-    assert set(owner) == set(graph["vertices"]) and not set(strays) & set(owner)
+    grown, ne, rest = parts(graph, adj, d, today)
+    owner, strays = wg.assemble(graph, adj, d, grown, ne, rest)
+    assert set(owner) == {z for z in graph["vertices"] if graph["state"][z] != "CA"} and not set(strays) & set(owner)     # CA: no territory
     pieces = wg.audit_pieces(owner, adj, d.eff)
-    rows, outside = wg.summary(graph, owner, strays, d, pieces, {})
+    rows, outside = wg.summary(graph, owner, strays, d, pieces, {}, B)
     assert {r[0] for r in rows} == {"R18", "R68", "R131", "R72", "NEW-1", "NEW-2"}
     assert abs(outside["CRBG"] - 0.2 * B) < 1 and "96813" not in strays
     wg.check_ties(rows, outside, d)
-    assert abs(sum(r[5] for r in rows) + outside["CRBG"] - sum(d.usd.values())) < 1
-    assert abs(sum(r[6] for r in rows) + outside["EQH"] - sum(d.eqh.values())) < 1
-    assert all(r[10] == 1 for r in rows), rows                  # M1: every territory one piece here
+    C = wg.COL
+    assert abs(sum(r[C["CRBG_USD"]] for r in rows) + outside["CRBG"] - sum(d.usd.values())) < 1
+    assert abs(sum(r[C["EQH_USD"]] for r in rows) + outside["EQH"] - sum(d.eqh.values())) < 1
+    assert all(r[C["PIECES"]] == 1 for r in rows), rows         # M1: every territory one piece here
     assert d.anchor == {"00199": "00100"} and strays == {"00199": owner["00100"]}      # the NY row-0 ZCTAs tie on $: the lowest id
     assert abs(d.eff["00100"] - (0.4 + 0.3) * B) < 1 and abs(sum(d.eff.values()) - (sum(d.usd.values()) - 0.2 * B)) < 1
     with tempfile.TemporaryDirectory() as out:
@@ -166,19 +175,82 @@ def test_every_zip_once_and_the_summary_ties_to_the_total():
         with gzip.open(out + "/wh_ledger.csv.gz", "rt") as f:
             led = list(csv.DictReader(f))
     zs = [r["ZIP"] for r in led]
-    assert len(zs) == len(set(zs)) == len(graph["vertices"]) + 1 and list(led[0]) == wg.LEDGER_COLS
+    assert len(zs) == len(set(zs)) == len(owner) + 1 and list(led[0]) == wg.LEDGER_COLS and not {"96001", "96002"} & set(zs)
     assert abs(sum(float(r["CRBG_USD"]) for r in led) + outside["CRBG"] - sum(d.usd.values())) < 1
+
+
+def test_two_bands_the_target_and_the_settled_one():
+    graph, adj, d, today = whole()
+    grown, ne, rest = parts(graph, adj, d, today)
+    owner, strays = wg.assemble(graph, adj, d, grown, ne, rest)
+    pieces = wg.audit_pieces(owner, adj, d.eff)
+    C = wg.COL
+    tau = 0.55 * B                                              # R18 (MD) is $1.0B: out of 0.55 +- 15% yet inside the settled band
+    rows, _ = wg.summary(graph, owner, strays, d, pieces, {}, tau, {"R18": "MD (assigned)"})
+    r = next(r for r in rows if r[0] == "R18")
+    assert abs(r[C["CRBG_USD"]] - B) < 1 and r[C["IN_BAND"]] == "N" and r[C["IN_BAND_1B"]] == "Y" and abs(r[C["LOAD"]] - 1 / 0.55) < 1e-3 and r[C["GROWTH"]] == "MD (assigned)"
+    rows, _ = wg.summary(graph, owner, strays, d, pieces, {}, B)
+    assert next(r for r in rows if r[0] == "R18")[C["IN_BAND"]] == "Y"
+
+
+def test_a_zip_of_ca_in_a_territory_is_an_error():
+    graph, adj, d, today = whole()
+    grown, ne, rest = parts(graph, adj, d, today)
+    rest["96001"] = "NEW-1"
+    try:
+        wg.assemble(graph, adj, d, grown, ne, rest)
+    except RuntimeError:
+        return
+    raise AssertionError("a CA ZCTA in a WH territory is accepted")
 
 
 def test_a_summary_that_loses_dollars_fails_the_tie():
     graph, adj, d, today = whole()
-    ne, _ = wg.northeast(adj, graph["state"], d.eff, today, "R68")
-    rest, _ = wg.carve_greedy(adj, {s: [z for z, t in graph["state"].items() if t == s] for s in ("CA", "WA")}, d.eff, 2)
-    owner, strays = wg.assemble(graph, adj, d, ne, rest)
-    rows, outside = wg.summary(graph, owner, strays, d, wg.audit_pieces(owner, adj, d.eff), {})
-    rows[0][5] -= 1000.0
+    grown, ne, rest = parts(graph, adj, d, today)
+    owner, strays = wg.assemble(graph, adj, d, grown, ne, rest)
+    rows, outside = wg.summary(graph, owner, strays, d, wg.audit_pieces(owner, adj, d.eff), {}, B)
+    rows[0][wg.COL["CRBG_USD"]] -= 1000.0
     try:
         wg.check_ties(rows, outside, d)
     except AssertionError:
         return
     raise AssertionError("a summary $1000 short of the total ties")
+
+
+# ---- grow_states: the rule for the four whole-state territories
+#   tau = 1.0 ($B), band 0.85-1.15.  States A..H; line A-B-C-D, B-E, E-F, F-G.  R1 starts at A (0.4), R2 at G (0.9; in band, stops at once).
+NB = {"A": {"B"}, "B": {"A", "C", "E"}, "C": {"B", "D"}, "D": {"C"}, "E": {"B", "F"}, "F": {"E", "G"}, "G": {"F"}}
+ST = {"A": 0.4 * B, "B": 0.25 * B, "C": 0.30 * B, "D": 0.10 * B, "E": 0.2 * B, "F": 0.5 * B, "G": 0.9 * B}
+
+
+def test_grow_states_prefers_held_then_closest_and_stops_in_band():
+    own, why = wg.grow_states({"R1": "A", "R2": "G"}, ST, {"R1": {"C": 0.05 * B, "E": 0.01 * B}}, NB, B)
+    # R1: B is the only neighbour (0.65); then C (held 0.05) over E (held 0.01) and D: 0.95, in band, stops.  R2 is in band and takes nothing.
+    assert own == {"R1": ["A", "B", "C"], "R2": ["G"]}, own
+    assert "holds $0.050B there today" in why["R1"][2][1] and why["R1"][-1][1].startswith("stop: $0.950B is in")
+    own, why = wg.grow_states({"R1": "A", "R2": "G"}, ST, {}, NB, B)             # nothing held: closest to tau, B (0.65) then C 0.95 beats E 0.85
+    assert own["R1"] == ["A", "B", "C"] and "closest to" in why["R1"][1][1], (own, why)
+
+
+def test_grow_states_never_shares_a_state_and_honours_bars():
+    own, _ = wg.grow_states({"R1": "A", "R2": "D"}, {**ST, "D": 0.3 * B}, {}, NB, B)
+    assert not set(own["R1"]) & set(own["R2"]), own
+    own, why = wg.grow_states({"R1": "A"}, ST, {}, NB, B, barred={"C", "E"})           # B only: C and E barred, 0.65 is the end
+    assert own["R1"] == ["A", "B"] and "no free neighbouring state" in why["R1"][-1][1], (own, why)
+
+
+def test_grow_states_stops_when_the_next_state_overshoots_more_than_it_helps():
+    st = {"A": 0.8 * B, "B": 0.9 * B}                            # A is 0.8 (below 0.85): B would take it to 1.7, further from 1.0 than 0.8 is
+    own, why = wg.grow_states({"R1": "A"}, st, {}, {"A": {"B"}, "B": {"A"}}, B)
+    assert own["R1"] == ["A"] and "no nearer" in why["R1"][-1][1], (own, why)
+
+
+def test_mutation_breaking_the_held_first_rule_is_caught():
+    src = SRC.read_text()
+    old = "(h.get(x, 0.0) <= 0, -h.get(x, 0.0), abs(tot[p] + by_state[x] - tau), x)"
+    assert src.count(old) == 1
+    mutant = _load("wh_grow_mutant2", src.replace(old, "(abs(tot[p] + by_state[x] - tau), x)"))
+    own, _ = mutant.grow_states({"R1": "A", "R2": "G"}, ST, {"R1": {"E": 0.2 * B}}, NB, B)
+    assert own["R1"] == ["A", "B", "C"]                          # the mutant ignores what R1 holds
+    own, _ = wg.grow_states({"R1": "A", "R2": "G"}, ST, {"R1": {"E": 0.2 * B}}, NB, B)
+    assert own["R1"] == ["A", "B", "E"], own                     # the rule takes E, held today (0.65 + 0.2 = 0.85, in band)
