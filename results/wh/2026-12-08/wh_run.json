@@ -5,6 +5,7 @@
  "no_wh_states": [
   "CA"
  ],
+ "west_pa_to_r37": true,
  "grown": {
   "R18": {
    "states": [
@@ -109,6 +110,7 @@
  },
  "rest": {
   "delta_asked": 0.15,
+  "banned": [],
   "delta_star": 0.162844913492124,
   "delta_star_lower": 0.1627825595431331,
   "k": 5,
@@ -122,7 +124,7 @@
    "IL"
   ],
   "status": "optimal",
-  "seconds": 358.5,
+  "seconds": 348.2,
   "allocation": [
    5
   ],
@@ -209,11 +211,11 @@
   ],
   "free_share": 0.5,
   "plan_band": {
-   "NEW-5": "0.700-0.972",
    "NEW-4": "0.700-0.972",
    "NEW-2": "0.700-0.972",
-   "NEW-1": "0.700-0.972",
-   "NEW-3": "0.700-0.972"
+   "NEW-5": "0.700-0.972",
+   "NEW-3": "0.700-0.972",
+   "NEW-1": "0.700-0.972"
   },
   "southeast_repair": {
    "a": "NEW-5",
@@ -246,7 +248,7 @@
    "greedy": {
     "R68": 1256549001.3,
     "R131": 999463651.3499999,
-    "R72": 753350159.21
+    "R72": 753350159.2100003
    },
    "repaired": 1,
    "bridge": [
@@ -258,15 +260,15 @@
     ]
    ],
    "repaired_usd": {
-    "R68": 1511839274.2699997,
+    "R68": 1511839274.2699995,
     "R131": 744173378.38,
-    "R72": 753350159.21
+    "R72": 753350159.2100003
    },
    "swap_needed": true,
    "after": {
     "R68": 1497216126.2699997,
     "R131": 758796526.38,
-    "R72": 753350159.21
+    "R72": 753350159.2100003
    }
   },
   "ne_swaps": 2,
@@ -287,23 +289,156 @@
    "greedy": {
     "R68": 1143122521.3500001,
     "R131": 929361052.7800004,
-    "R72": 936879237.73
+    "R72": 936879237.7300003
    },
    "repaired": 0,
    "bridge": [],
    "repaired_usd": {
     "R68": 1143122521.3500001,
     "R131": 929361052.7800004,
-    "R72": 936879237.73
+    "R72": 936879237.7300003
    },
    "swap_needed": true,
    "after": {
     "R68": 1130997987.1900003,
     "R131": 936262142.2500005,
-    "R72": 942102682.4200001
+    "R72": 942102682.4200003
    }
   },
   "ne_swaps": 4,
   "seconds": 0.2
+ },
+ "a12w": {
+  "ne": {
+   "reason": {
+    "seed": 2384,
+    "grown": 3719
+   },
+   "pinned": 69,
+   "seeds": {
+    "R68": 360,
+    "R131": 178,
+    "R72": 1846
+   },
+   "greedy": {
+    "R68": 1256549001.3,
+    "R131": 999463651.3499999,
+    "R72": 753350159.2100003
+   },
+   "repaired": 1,
+   "bridge": [
+    [
+     69,
+     6,
+     0.0,
+     true
+    ]
+   ],
+   "repaired_usd": {
+    "R68": 1511839274.2699995,
+    "R131": 744173378.38,
+    "R72": 753350159.2100003
+   },
+   "swap_needed": true,
+   "after": {
+    "R68": 1497216126.2699997,
+    "R131": 758796526.38,
+    "R72": 753350159.2100003
+   }
+  },
+  "ne_swaps": 2,
+  "seconds": 0.2,
+  "west_pa": {
+   "a": "R68",
+   "b": "R37",
+   "moved": 0,
+   "before": {
+    "R68": 1497216126.27,
+    "R37": 764940957.5
+   },
+   "after": {
+    "R68": 1497216126.27,
+    "R37": 764940957.5
+   },
+   "stop": "no PA ZCTA of R68 touches R37 (or each is an articulation point of R68): nothing moves",
+   "equal_stop": {
+    "moved": 0,
+    "after": {
+     "R68": 1497216126.27,
+     "R37": 764940957.5
+    }
+   },
+   "inband_stop": null,
+   "max_dev_load": 0.7403,
+   "a_in_band": false,
+   "b_in_band": true,
+   "how": "PA ZCTAs of R68 go to R37, grown from R37's PA border along the ZIP rook graph, most edges into R37 first, never one whose removal splits R68, stopped where no PA ZCTA of R68 touches R37 (or each is an articulation point of R68): nothing moves"
+  }
+ },
+ "b12w": {
+  "ne": {
+   "reason": {
+    "seed": 2384,
+    "grown": 3719
+   },
+   "pinned": 69,
+   "seeds": {
+    "R68": 291,
+    "R131": 247,
+    "R72": 1846
+   },
+   "greedy": {
+    "R68": 1143122521.3500001,
+    "R131": 929361052.7800004,
+    "R72": 936879237.7300003
+   },
+   "repaired": 0,
+   "bridge": [],
+   "repaired_usd": {
+    "R68": 1143122521.3500001,
+    "R131": 929361052.7800004,
+    "R72": 936879237.7300003
+   },
+   "swap_needed": true,
+   "after": {
+    "R68": 1130997987.1900003,
+    "R131": 936262142.2500005,
+    "R72": 942102682.4200003
+   }
+  },
+  "ne_swaps": 4,
+  "seconds": 5.0,
+  "west_pa": {
+   "a": "R68",
+   "b": "R37",
+   "moved": 808,
+   "before": {
+    "R68": 1130997987.19,
+    "R37": 764940957.5
+   },
+   "after": {
+    "R68": 952002514.6000001,
+    "R37": 943936430.0899999
+   },
+   "stop": "as near equal as a ZIP allows",
+   "equal_stop": {
+    "moved": 808,
+    "after": {
+     "R68": 952002514.6000001,
+     "R37": 943936430.0899999
+    }
+   },
+   "inband_stop": {
+    "moved": 739,
+    "after": {
+     "R68": 976994775.2200001,
+     "R37": 918944169.4699999
+    }
+   },
+   "max_dev_load": 0.1066,
+   "a_in_band": true,
+   "b_in_band": true,
+   "how": "PA ZCTAs of R68 go to R37, grown from R37's PA border along the ZIP rook graph, most edges into R37 first, never one whose removal splits R68, stopped where as near equal as a ZIP allows"
+  }
  }
 }

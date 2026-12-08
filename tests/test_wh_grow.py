@@ -273,3 +273,79 @@ def test_mutation_breaking_the_held_first_rule_is_caught():
     assert own["R1"] == ["A", "B", "C"]                          # the mutant ignores what R1 holds
     own, _ = wg.grow_states({"R1": "A", "R2": "G"}, ST, {"R1": {"E": 0.2 * B}}, NB, B)
     assert own["R1"] == ["A", "B", "E"], own                     # the rule takes E, held today (0.65 + 0.2 = 0.85, in band)
+
+
+# ---- west_pa_to_r37 (option 1A of #154): PA ZCTAs of R68 go to R37
+#   a line o0 - o1 (OH, R37, $1 each) - p0 - p1 - p2 - p3 (PA, R68) - n0 - n1 (NJ, R68), every ZIP $1: R68 $6 against R37 $2, tau 4 (band 3.4-4.6).
+#   p0 then p1 move (R68 5 / R37 3, then 4 / 4: as near equal as it gets, and both in band); n0 and n1 are no PA ZIPs and never move.
+def west_fixture():
+    z = ["o0", "o1", "p0", "p1", "p2", "p3", "n0", "n1"]
+    adj = {a: set() for a in z}
+    for a, b in zip(z, z[1:]):
+        adj[a].add(b)
+        adj[b].add(a)
+    state = {a: {"o": "OH", "p": "PA", "n": "NJ"}[a[0]] for a in z}
+    owner = {a: ("R37" if a[0] == "o" else "R68") for a in z}
+    return z, adj, state, owner, dict.fromkeys(z, 1.0)
+
+
+def move_west(mod):
+    z, adj, state, owner, mass = west_fixture()
+    log = mod.west_pa_to_r37(owner, adj, mass, state, 4.0)
+    return z, adj, mass, owner, log
+
+
+def check_west(mod):
+    z, adj, mass, owner, log = move_west(mod)
+    assert {a for a in z if owner[a] == "R37"} == {"o0", "o1", "p0", "p1"}, owner       # p0 p1 moved, n0 n1 (NJ) stayed
+    assert log["moved"] == 2 and log["zips"] == ["p0", "p1"] and log["after"] == {"R68": 4.0, "R37": 4.0} and log["a_in_band"] and log["b_in_band"], log
+    assert all(len(cs) == 1 for cs in wg.da.pieces_of(owner, adj, mass).values()), owner  # R37 and R68 each one piece
+
+
+def test_west_pa_moves_only_pa_zctas_and_keeps_both_one_piece():
+    check_west(wg)
+
+
+def test_west_pa_never_takes_a_zip_whose_removal_splits_r68():
+    adj = {"o0": {"k"}, "k": {"o0", "m", "n"}, "m": {"k"}, "n": {"k"}}              # R68 = m - k - n, k (PA) touches R37's o0 and is R68's only link
+    state = {"o0": "OH", "k": "PA", "m": "PA", "n": "NJ"}
+    owner = {"o0": "R37", "k": "R68", "m": "R68", "n": "R68"}
+    log = wg.west_pa_to_r37(owner, adj, dict.fromkeys(adj, 1.0), state, 2.0)
+    assert log["moved"] == 0 and owner == {"o0": "R37", "k": "R68", "m": "R68", "n": "R68"}, (owner, log)
+
+
+def test_west_pa_with_no_pa_border_moves_nothing_and_says_so():
+    z, adj, state, owner, mass = west_fixture()
+    state["p0"] = "NJ"                                                               # R68's first ZIP next to R37 is no PA ZIP any more
+    log = wg.west_pa_to_r37(owner, adj, mass, state, 4.0)
+    assert log["moved"] == 0 and owner["p0"] == "R68" and "nothing moves" in log["stop"], log
+
+
+def test_mutation_dropping_the_west_pa_move_is_caught():
+    src = SRC.read_text()
+    old = "        owner[z] = b\n        pa.discard(z)"
+    assert src.count(old) == 1
+    mutant = _load("wh_grow_mutant3", src.replace(old, "        pa.discard(z)"))
+    try:
+        check_west(mutant)
+    except AssertionError:
+        return
+    raise AssertionError("a west-PA step that moves no ZCTA passes the move test")
+
+
+def test_committed_west_variants_differ_from_their_base_only_in_pa_r68_to_r37():
+    out = ROOT / "results" / "wh" / "2026-12-08"
+
+    def ledger(v):
+        with gzip.open(out / v / "wh_ledger.csv.gz", "rt") as f:
+            return {r["ZIP"]: r for r in csv.DictReader(f)}
+
+    for base in ("a12", "b12"):
+        old, new = ledger(base), ledger(base + "w")
+        assert old.keys() == new.keys()
+        diff = [z for z in old if old[z]["TERRITORY"] != new[z]["TERRITORY"]]
+        assert all(new[z]["STATE"] == "PA" and (old[z]["TERRITORY"], new[z]["TERRITORY"]) == ("R68", "R37") for z in diff), (base, diff[:5])
+        assert (len(diff) > 0) == (base == "b12"), (base, len(diff))                 # b12: R68's PA touches R37; a12: R131's does, nothing moves
+    ten = ledger("b10")                                                              # K is a parameter: b10 is 7 + 3 new territories, no CA
+    assert len({r["TERRITORY"] for r in ten.values()}) == 10 and {r["TERRITORY"] for r in ten.values()} >= {"NEW-1", "NEW-2", "NEW-3"} and not {"NEW-4", "NEW-5"} & {r["TERRITORY"] for r in ten.values()}
+    assert not any(r["STATE"] == "CA" for r in ten.values())

@@ -1,0 +1,250 @@
+{
+ "tau": 1032392574.126,
+ "wh_usd_crbg": 10323925741.26,
+ "wh_usd_eqh": 10309857900.76,
+ "no_wh_states": [
+  "CA"
+ ],
+ "west_pa_to_r37": false,
+ "grown": {
+  "R18": {
+   "states": [
+    "MD",
+    "DC",
+    "DE",
+    "WV"
+   ],
+   "why": [
+    [
+     "MD",
+     "assigned"
+    ],
+    [
+     "DC",
+     "holds $0.261B there today; state $0.260B, total $0.656B"
+    ],
+    [
+     "DE",
+     "holds $0.075B there today; state $0.075B, total $0.730B"
+    ],
+    [
+     "WV",
+     "none held today; closest to \u03c4; state $0.040B, total $0.770B"
+    ],
+    [
+     "-",
+     "stop: no free neighbouring state, $0.770B"
+    ]
+   ]
+  },
+  "R16": {
+   "states": [
+    "NC",
+    "SC",
+    "VA",
+    "TN"
+   ],
+   "why": [
+    [
+     "NC",
+     "assigned"
+    ],
+    [
+     "SC",
+     "holds $0.132B there today; state $0.132B, total $0.558B"
+    ],
+    [
+     "VA",
+     "holds $0.116B there today; state $0.280B, total $0.838B"
+    ],
+    [
+     "TN",
+     "holds $0.103B there today; state $0.170B, total $1.008B"
+    ],
+    [
+     "-",
+     "stop: $1.008B is in $0.878B-$1.187B"
+    ]
+   ]
+  },
+  "R37": {
+   "states": [
+    "OH",
+    "KY",
+    "IN",
+    "MI"
+   ],
+   "why": [
+    [
+     "OH",
+     "assigned"
+    ],
+    [
+     "KY",
+     "holds $0.189B there today; state $0.189B, total $0.624B"
+    ],
+    [
+     "IN",
+     "holds $0.131B there today; state $0.141B, total $0.765B"
+    ],
+    [
+     "MI",
+     "none held today; closest to \u03c4; state $0.329B, total $1.094B"
+    ],
+    [
+     "-",
+     "stop: $1.094B is in $0.878B-$1.187B"
+    ]
+   ]
+  },
+  "R13": {
+   "states": [
+    "TX",
+    "OK",
+    "CO"
+   ],
+   "why": [
+    [
+     "TX",
+     "assigned"
+    ],
+    [
+     "OK",
+     "holds $0.046B there today; state $0.046B, total $0.762B"
+    ],
+    [
+     "CO",
+     "none held today; closest to \u03c4; state $0.218B, total $0.980B"
+    ],
+    [
+     "-",
+     "stop: $0.980B is in $0.878B-$1.187B"
+    ]
+   ]
+  }
+ },
+ "rest": {
+  "delta_asked": 0.15,
+  "banned": [],
+  "delta_star": 0.6610516134536408,
+  "delta_star_lower": 0.6609934667232445,
+  "k": 3,
+  "tau": 1154612683.1566665,
+  "band": [
+   390259086.9069532,
+   1918966279.4063797
+  ],
+  "free": [
+   "FL"
+  ],
+  "status": "optimal",
+  "seconds": 77.2,
+  "allocation": [
+   3
+  ],
+  "max_size": 8,
+  "max_dist_km": 3500.0,
+  "delta": 0.662,
+  "supports": {
+   "AL+AR+FL+GA+IA+LA+MO+MS#1": [
+    "AL",
+    "AR",
+    "FL",
+    "GA",
+    "IA",
+    "LA",
+    "MO",
+    "MS"
+   ],
+   "AZ+ID+MT+NM+NV+OR+UT+WA#1": [
+    "AZ",
+    "ID",
+    "MT",
+    "NM",
+    "NV",
+    "OR",
+    "UT",
+    "WA"
+   ],
+   "IL+KS+MN+ND+NE+SD+WI+WY#1": [
+    "IL",
+    "KS",
+    "MN",
+    "ND",
+    "NE",
+    "SD",
+    "WI",
+    "WY"
+   ]
+  },
+  "realize_pieces": [],
+  "method": "td core on the whole rest, uniform band widened from 0.15 to 0.662 (the core's smallest feasible delta)",
+  "states": [
+   "AL",
+   "AR",
+   "AZ",
+   "FL",
+   "GA",
+   "IA",
+   "ID",
+   "IL",
+   "KS",
+   "LA",
+   "MN",
+   "MO",
+   "MS",
+   "MT",
+   "ND",
+   "NE",
+   "NM",
+   "NV",
+   "OR",
+   "SD",
+   "UT",
+   "WA",
+   "WI",
+   "WY"
+  ],
+  "free_share": 0.5,
+  "plan_band": {
+   "NEW-3": "0.390-1.919",
+   "NEW-1": "0.390-1.919",
+   "NEW-2": "0.390-1.919"
+  },
+  "southeast_repair": null
+ },
+ "b10": {
+  "ne": {
+   "reason": {
+    "seed": 2384,
+    "grown": 3719
+   },
+   "pinned": 69,
+   "seeds": {
+    "R68": 291,
+    "R131": 247,
+    "R72": 1846
+   },
+   "greedy": {
+    "R68": 1143122521.3500001,
+    "R131": 929361052.7800004,
+    "R72": 936879237.73
+   },
+   "repaired": 0,
+   "bridge": [],
+   "repaired_usd": {
+    "R68": 1143122521.3500001,
+    "R131": 929361052.7800004,
+    "R72": 936879237.73
+   },
+   "swap_needed": false,
+   "after": {
+    "R68": 1143122521.3500001,
+    "R131": 929361052.7800004,
+    "R72": 936879237.73
+   }
+  },
+  "ne_swaps": 0,
+  "seconds": 0.1
+ }
+}

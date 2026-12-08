@@ -1,12 +1,12 @@
 """tools/maps/wh_grow.py (issue #154): the WH plan under the owner's 2026-12-08 decisions: 12 territories, no WH in CA, target τ = WH $ / 12.
 
-    $TD_REPO/.venv/bin/python3 tools/maps/wh_grow.py --data DIR --variant {a12,b12,all} --out results/wh/<date> [--figs docs/figures]
+    $TD_REPO/.venv/bin/python3 tools/maps/wh_grow.py --data DIR --variant {a12,b12,b10,all} [--west-pa-to-r37] --out results/wh/<date> [--figs docs/figures]
 
 Inputs (the owner's 2026-11-24 run, scenario CA1_R105R, without FIXED; keys and $ only): gap_cell.csv (WH $ = MM_OPP of the rows `takes_wh` picks:
 NEW_DIST 'WH', and 'WELLS WH' where gap_person.csv has no NATIONAL person, in every state but --no-wh-states (default CA); #155;
 CRBG planned on, EQH reported beside it), territory_today.csv (a person's WH territory today: TERR_CHANNEL WH).  CA is in no territory: its
 ZCTAs are left out of the graph the territories are made on and its wirehouse $ is not counted.  The graph is M1's: td.geo.polygon_graph with
-draft_assign.m1_adjacency (polygon rook edges, approved connectors, approved land gaps).  τ = WH $ / 12 (about $0.86B); IN_BAND is τ ± 15%,
+draft_assign.m1_adjacency (polygon rook edges, approved connectors, approved land gaps).  τ = WH $ / K_total (12: about $0.86B; b10, the owner's 10-territory scenario of 2026-12-08, 7 + 3 new: about $1.03B, `--variant b10`, results in wh_run_k10.json); IN_BAND is τ ± 15%,
 IN_BAND_1B the settled $1.0B ± 15% (#130) beside it, information only.
 
 Per variant (a = R68 keeps the Manhattan ZIPs it holds today, b = R131 takes them; 12 territories = 7 + 5 new):
@@ -23,6 +23,9 @@ Per variant (a = R68 keeps the Manhattan ZIPs it holds today, b = R131 takes the
     if the master is proved infeasible, δ is raised to the core's smallest feasible δ (td.master.smallest_delta, rounded up to three decimals), declared;
     or by `carve_greedy` (labelled "greedy fallback" wherever it is used, only with --rest greedy).
   4 M1: audit.district_pieces on every territory; every piece with its $ over τ.
+  5 `--west-pa-to-r37` (owner's option 1A, #154) adds a12w and b12w, a12 and b12 with western PA moved from R68 to R37 (`west_pa_to_r37`): PA ZCTAs of R68 go to R37 one at a
+    time along the same graph, the one with most edges into R37 first, never one whose removal splits R68, while R68 holds more $; the moves are cut back to the better of
+    "R68 and R37 as near equal as a ZIP allows" and "R68 in band, R37 still in it" (smaller max |load - 1|).  Declared in the GROWTH column of both and in wh_run.json `west_pa`.
 A ZIP with $ that is no ZCTA has no shape: it goes with its anchor, the ZCTA with most $ among those with its first three digits, else its state
 (`prepare`; its $ is added to the anchor's for the growth, the core and the pieces).  $ with neither is in no territory and is reported (`outside`).
 
@@ -56,8 +59,10 @@ NO_WH = ("CA",)                                  # states with no WH person in t
 TARGET = 1.0e9                                    # the settled WH target (#130); IN_BAND_1B is judged on it, information only
 BAND = (0.85e9, 1.15e9)                           # the settled band, target ± 15%
 BAND_FRAC = 0.15
-K_TOTAL = 12                                      # WH territories: the 7 shortlisted + 5 new (owner, 2026-12-08)
-VARIANTS = {"a12": ("a", 5), "b12": ("b", 5)}
+N_OLD = 7                                         # the shortlisted WH territories; K_total = 7 + K_new of the variant (12 = 7 + 5; b10 = 7 + 3), τ = WH $ / K_total
+VARIANTS = {"a12": ("a", 5), "b12": ("b", 5), "a12w": ("a", 5), "b12w": ("b", 5), "b10": ("b", 3)}   # (side, K_new); a trailing w: western PA moved from R68 to R37 (`west_pa_to_r37`)
+BASE = ("a12", "b12")                                                               # b10 (10 territories, owner 2026-12-08) is asked for by name
+WEST = ("a12w", "b12w")
 LEDGER_COLS = ["ZIP", "TERRITORY", "STATE", "CRBG_USD", "EQH_USD"]
 SUMMARY_COLS = ["TERRITORY", "PERSON", "STATES", "SPLIT_STATES", "GROWTH", "N_ZIPS", "CRBG_USD", "EQH_USD", "LOAD", "IN_BAND", "IN_BAND_1B", "AREA_KM2",
                 "PIECES", "LARGEST_DETACHED_TAU", "HELD_TODAY_USD", "CHANGES_HANDS_USD", "PLAN_BAND"]
@@ -435,6 +440,45 @@ def repair_fl_ga(owner, adj, mass, state):
                                   f"never a ZIP whose removal splits {b}, until the two $ are as near equal as a ZIP allows"}
 
 
+def west_pa_to_r37(owner, adj, mass, state, tau, a="R68", b="R37"):
+    """`owner` ({zip: territory}) changed in place (the --west-pa-to-r37 step, owner 2026-12-08, option 1A of #154): PA ZCTAs of `a` (R68) go to `b` (R37),
+    one at a time along the ZIP rook graph `adj`: the PA ZCTA of `a` with the most edges into `b` (ties: lowest id), never one whose removal splits `a`,
+    and never a ZCTA outside PA, while `a` holds more $ than `b`.  The moves are then cut back to the better of two stops: the one where `a` and `b` are
+    as near equal as a ZIP allows (the fewest moves on a tie), and the first where `a` is inside τ ± 15% and `b` still is; the better is the one with the
+    smaller max |load - 1| of the two (load = $ / τ; ties: fewer moves).  Returns the log {a, b, moved, before, after, stop, ...}; nothing moves when `a` has no
+    PA ZCTA next to `b`.  `a` and `b` stay one piece each when they were."""
+    lo, hi = band(tau)
+    tot = {t: msum(mass, [z for z, o in owner.items() if o == t]) for t in (a, b)}
+    pa = {z for z, o in owner.items() if o == a and state.get(z) == "PA"}
+    into = lambda z: sum(owner.get(w) == b for w in adj[z])                # noqa: E731  (edges of z into b)
+    path, trail = [], [(dict(tot), 0)]
+    while tot[a] > tot[b]:
+        arts = articulation(owner, adj, a)
+        z = min((w for w in pa if into(w) and w not in arts), key=lambda w: (-into(w), w), default=None)
+        if z is None:
+            break
+        owner[z] = b
+        pa.discard(z)
+        w = mass.get(z, 0.0)
+        tot[a], tot[b] = tot[a] - w, tot[b] + w
+        path.append(z)
+        trail.append((dict(tot), len(path)))
+    dev = lambda t: max(abs(t[a] - tau), abs(t[b] - tau)) / tau            # noqa: E731
+    equal = min(trail, key=lambda x: (abs(x[0][a] - x[0][b]), x[1]))
+    inband = next((x for x in trail if lo <= x[0][a] <= hi and lo <= x[0][b] <= hi), None)
+    pick, stop = min([(equal, "as near equal as a ZIP allows")] + ([(inband, f"{a} enters the band and {b} stays in it")] if inband else []),
+                     key=lambda c: (dev(c[0][0]), c[0][1]))
+    if not path and tot[a] > tot[b]:
+        stop = f"no PA ZCTA of {a} touches {b} (or each is an articulation point of {a}): nothing moves"
+    for z in path[pick[1]:]:
+        owner[z] = a                                                        # the moves past the chosen stop are undone
+    return {"a": a, "b": b, "moved": pick[1], "zips": path[:pick[1]], "before": trail[0][0], "after": pick[0], "stop": stop,
+            "equal_stop": {"moved": equal[1], "after": equal[0]}, "inband_stop": {"moved": inband[1], "after": inband[0]} if inband else None,
+            "max_dev_load": round(dev(pick[0]), 4), "a_in_band": lo <= pick[0][a] <= hi, "b_in_band": lo <= pick[0][b] <= hi,
+            "how": f"PA ZCTAs of {a} go to {b}, grown from {b}'s PA border along the ZIP rook graph, most edges into {b} first, never one whose removal splits {a}, "
+                   f"stopped where {stop}"}
+
+
 def _load(name, path):
     if name in sys.modules:
         return sys.modules[name]
@@ -639,16 +683,23 @@ def run_variant(name, graph, adj, d, grown, why, rest, tau, out, log=print):
     ne_owner, ne = northeast(adj, graph["state"], d.eff, d.today, "R68" if side == "a" else "R131", tau)
     rest_owner, info = rest
     owner, strays = assemble(graph, adj, d, grown, ne_owner, rest_owner)
+    west = None
+    if name in WEST:
+        west = west_pa_to_r37(owner, adj, d.eff, graph["state"], tau)
+        strays = {z: owner[a] for z, a in d.anchor.items()}                 # the stray ZIPs ride with their anchor's new territory
     pieces = audit_pieces(owner, adj, d.eff)
     grow_txt = growth_of(grown, why, ne, info, tau)
     grow_txt.update({t: f"core band ${b}B" for t, b in info.get("plan_band", {}).items()})
     if info.get("southeast_repair"):
         fix = info["southeast_repair"]
         grow_txt.update({t: grow_txt[t] + f"; repaired after the core (FL+GA corridor): {fix['how']}" for t in (fix["a"], fix["b"])})
+    if west:
+        grow_txt.update({t: grow_txt[t] + f"; west PA to R37 ({west['moved']} PA ZCTAs, {west['a']} ${west['before'][west['a']] / 1e9:.3f}B to ${west['after'][west['a']] / 1e9:.3f}B, "
+                         f"{west['b']} ${west['before'][west['b']] / 1e9:.3f}B to ${west['after'][west['b']] / 1e9:.3f}B): {west['how']}" for t in (west["a"], west["b"])})
     rows, outside = summary(graph, owner, strays, d, pieces, info.get("plan_band", {}), tau, grow_txt)
     check_ties(rows, outside, d)
     write_all(os.path.join(out, name), graph, owner, strays, d, rows, m1_rows(pieces, tau))
-    res = dict(name=name, owner=owner, strays=strays, stray_usd=sum(d.usd.get(z, 0.0) for z in strays), rows=rows, pieces=pieces, outside=outside, ne=ne, rest=info,
+    res = dict(name=name, owner=owner, strays=strays, stray_usd=sum(d.usd.get(z, 0.0) for z in strays), rows=rows, pieces=pieces, outside=outside, ne=ne, rest=info, west_pa=west,
                tau=tau, mass=d.eff, why=why, seconds=round(time.time() - t0, 1))
     log(report(res))
     return res
@@ -669,6 +720,11 @@ def report(res):
     fmt = lambda x: {p: round(v / 1e9, 3) for p, v in sorted(x.items())}   # noqa: E731
     lines.append(f"  Northeast greedy {fmt(ne['greedy'])}; repair moved {ne['repaired']} ZIPs; bridge {ne['bridge']}; swap needed {ne['swap_needed']}, "
                  f"{len(ne['moves'])} swaps, before {fmt(ne['repaired_usd'])} after {fmt(ne['after'])}")
+    if res.get("west_pa"):
+        w = res["west_pa"]
+        lines.append(f"  west PA to R37: {w['moved']} PA ZCTAs, {w['a']} ${w['before'][w['a']] / 1e9:.3f}B -> ${w['after'][w['a']] / 1e9:.3f}B, {w['b']} ${w['before'][w['b']] / 1e9:.3f}B -> "
+                     f"${w['after'][w['b']] / 1e9:.3f}B; stopped where {w['stop']}; the as-near-equal stop {w['equal_stop']['moved']} ZCTAs, the in-band stop "
+                     f"{w['inband_stop']['moved'] if w['inband_stop'] else 'none'}; {w['a']} {'in' if w['a_in_band'] else 'OUT OF'} band, {w['b']} {'in' if w['b_in_band'] else 'OUT OF'} band")
     lines.append(f"  {len(res['strays'])} ZIPs that are no ZCTA, ${res['stray_usd'] / 1e9:.3f}B CRBG, ride with their anchor ZCTA (ZIP3, else state)")
     lines.append(f"  $ in no territory (no anchor): CRBG ${res['outside']['CRBG'] / 1e9:.3f}B, EQH ${res['outside']['EQH'] / 1e9:.3f}B")
     return "\n".join(lines)
@@ -696,23 +752,33 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--data", default=os.path.join(os.environ.get("TD_REPO", ROOT), "data", "safe", "wh_2026-11-24"))
     ap.add_argument("--no-wh-states", default=" ".join(NO_WH), help="states planned with no WH person, space separated; their wirehouse $ is not WH $ and their ZIPs are in no territory")
-    ap.add_argument("--variant", default="all", choices=[*VARIANTS, "all"])
+    ap.add_argument("--variant", default="all", choices=[*BASE, "b10", "all"])
+    ap.add_argument("--west-pa-to-r37", action="store_true", help="also make each chosen variant with western PA moved from R68 to R37 (a12w, b12w; `west_pa_to_r37`, option 1A of #154)")
     ap.add_argument("--out", required=True, help="results folder; one sub-folder per variant")
     ap.add_argument("--figs", default=os.path.join(ROOT, "docs", "figures"), help="where the PNGs go; 'none' draws no figure")
     ap.add_argument("--ref", default=os.path.join(os.environ.get("TD_REPO", ROOT), "reference", "2025"))
-    ap.add_argument("--cache", help="a pickle for the carve of the rest (read when it exists, else written): the K=5 solve takes minutes")
+    ap.add_argument("--cache", help="a pickle for the carve of the rest (read when it exists, else written): the K_new = 5 solve takes minutes")
     ap.add_argument("--free-share", type=float, default=0.5, help="a rest state is splittable when its $ exceeds this share of the core's tau (0.5; the 2026-12-07 K=5 run used 0.25)")
     ap.add_argument("--ban", action="append", default=[], metavar="FL+GA", help="a support the core's master may not use (repeatable), after its ZIP realization left a corridor piece")
     ap.add_argument("--no-southeast-repair", action="store_true", help="leave the core's FL+GA territory as drawn (M1 fails there); the default repairs it, `repair_fl_ga`")
     ap.add_argument("--rest", default="core", choices=["core", "greedy"], help="how the rest is carved; greedy is the labelled fallback")
     a = ap.parse_args(argv)
     no_wh = a.no_wh_states.split()
-    names = list(VARIANTS) if a.variant == "all" else [a.variant]
+    names = list(BASE) if a.variant == "all" else [a.variant]
+    if a.west_pa_to_r37 and "b10" in names:
+        raise SystemExit("--west-pa-to-r37 is for a12 and b12")
+    if a.west_pa_to_r37:
+        names += [n + "w" for n in names]
     graph = geo.polygon_graph(a.ref)
     adj = da.m1_adjacency(graph)
     d = prepare(graph, read(a.data, no_wh))
-    tau = sum(d.usd.values()) / K_TOTAL
-    print(f"WH $ CRBG ${sum(d.usd.values()) / 1e9:.4f}B (EQH ${sum(d.eqh.values()) / 1e9:.4f}B) outside {no_wh}; tau = WH $ / {K_TOTAL} = ${tau / 1e9:.4f}B, band ${band(tau)[0] / 1e9:.3f}B-${band(tau)[1] / 1e9:.3f}B", flush=True)
+    k_new = {VARIANTS[n][1] for n in names}
+    if len(k_new) != 1:
+        raise SystemExit(f"one K per run: {names} have K_new {sorted(k_new)}")
+    k_new = k_new.pop()
+    k_total = N_OLD + k_new
+    tau = sum(d.usd.values()) / k_total
+    print(f"WH $ CRBG ${sum(d.usd.values()) / 1e9:.4f}B (EQH ${sum(d.eqh.values()) / 1e9:.4f}B) outside {no_wh}; tau = WH $ / {k_total} = ${tau / 1e9:.4f}B, band ${band(tau)[0] / 1e9:.3f}B-${band(tau)[1] / 1e9:.3f}B", flush=True)
     by_state = collections.Counter()
     for z, v in d.eff.items():
         by_state[graph["state"][z]] += v
@@ -720,9 +786,9 @@ def main(argv=None):
     grown, why = grow_states(SEED_STATE, by_state, held_by_state(d), state_nbrs(states), tau, barred=set(NORTHEAST) | set(no_wh))
     for p in sorted(grown, key=da.keynum):
         print(f"  {p}: " + " ".join(grown[p]) + f" = ${sum(by_state[s] for s in grown[p]) / 1e9:.3f}B\n      " + growth_text(why[p]), flush=True)
-    key = (tuple(sorted((p, tuple(v)) for p, v in grown.items())), tuple(no_wh), a.rest, a.free_share, tuple(a.ban))
+    key = (tuple(sorted((p, tuple(v)) for p, v in grown.items())), tuple(no_wh), a.rest, a.free_share, tuple(a.ban), k_new)
     cached = pickle.load(open(a.cache, "rb")) if a.cache and os.path.exists(a.cache) else None
-    rest = cached["rest"] if cached and cached["key"] == key else carve(graph, adj, d, grown, 5, a.rest, free_share=a.free_share, banned=[b.split("+") for b in a.ban])
+    rest = cached["rest"] if cached and cached["key"] == key else carve(graph, adj, d, grown, k_new, a.rest, free_share=a.free_share, banned=[b.split("+") for b in a.ban])
     if a.cache:
         pickle.dump({"key": key, "rest": rest}, open(a.cache, "wb"))
     rest = (dict(rest[0]), dict(rest[1]))                     # the cache keeps the core's carve as drawn; the repair is made on a copy
@@ -736,10 +802,11 @@ def main(argv=None):
             figs.draw_variant(graph, res, adj, a.figs, DATE)
         if len(results) > 1:
             figs.draw_compare(results, a.figs, DATE)
-    with open(os.path.join(a.out, "wh_run.json"), "w") as f:
-        json.dump({"tau": tau, "wh_usd_crbg": sum(d.usd.values()), "wh_usd_eqh": sum(d.eqh.values()), "no_wh_states": no_wh,
+    with open(os.path.join(a.out, "wh_run.json" if k_total == 12 else f"wh_run_k{k_total}.json"), "w") as f:
+        json.dump({"tau": tau, "wh_usd_crbg": sum(d.usd.values()), "wh_usd_eqh": sum(d.eqh.values()), "no_wh_states": no_wh, "west_pa_to_r37": a.west_pa_to_r37,
                    "grown": {p: {"states": grown[p], "why": why[p]} for p in grown}, "rest": rest[1],
-                   **{n: {"ne": {k: v for k, v in r["ne"].items() if k != "moves"}, "ne_swaps": len(r["ne"]["moves"]), "seconds": r["seconds"]} for n, r in results.items()}},
+                   **{n: {"ne": {k: v for k, v in r["ne"].items() if k != "moves"}, "ne_swaps": len(r["ne"]["moves"]), "seconds": r["seconds"],
+                  **({"west_pa": {k: v for k, v in r["west_pa"].items() if k != "zips"}} if r["west_pa"] else {})} for n, r in results.items()}},
                   f, indent=1, default=str)
     return 0
 
