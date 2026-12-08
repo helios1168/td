@@ -2175,3 +2175,10 @@ No FI role. California: national-firm dollars to the 5 nationals, wirehouses and
 attribution as built (4531861); the session's "CA's wirehouse business goes to national" contradicted it and is
 withdrawn (correction entry above).
 
+### 2026-12-08: WH target re-centred for the WH plan (#154)
+
+Owner, 2026-12-08: "Let's go with A for now", option A as put: re-centre the WH target at the channel's dollars per
+territory, about $0.85B ±15% (WH without CA, about $10.2B over 12), instead of the settled $1.0B ±15% (#130), which 12
+territories cannot all meet. "For now": the settled #130 row is not changed; the WH plan (#154) is judged on the
+re-centred band, and reports against $1.0B beside it.
+
