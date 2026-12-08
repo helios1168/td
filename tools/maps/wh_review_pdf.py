@@ -126,7 +126,8 @@ def cover(res, page_of):
     y = para(fig, 0.02, y, "The two questions", 200, 15, bold=True)
     q1 = (f"1. R68 is above band: ${cell(b12, 'R68')['CRBG_USD'] / 1e9:.2f}B in b12 (Manhattan to R131), band ${lo / 1e9:.3f}B to ${hi / 1e9:.3f}B.\n"
           f"   A  Give western PA (around Pittsburgh) to R37 (OH, ${cell(b12, 'R37')['CRBG_USD'] / 1e9:.3f}B).    B  Leave R68 as is.\n"
-          f"   Recommendation 1A: with Manhattan to R131, R68 falls to ${cell(b12w, 'R68')['CRBG_USD'] / 1e9:.3f}B and R37 rises to ${cell(b12w, 'R37')['CRBG_USD'] / 1e9:.3f}B, "
+          f"   Recommendation 1A: with Manhattan to R131, {b12w['west_pa']['moved']} whole PA counties go (west to east from the Ohio line past Pittsburgh): R68 falls to "
+          f"${cell(b12w, 'R68')['CRBG_USD'] / 1e9:.3f}B and R37 rises to ${cell(b12w, 'R37')['CRBG_USD'] / 1e9:.3f}B, "
           f"both in band, {counts(b12w)[0]} of 12 in band.  With Manhattan kept by R68 (a), 1A does nothing: R68's PA ZIPs do not touch R37 (R131 holds that border).")
     q2 = (f"2. Manhattan: a  R68 keeps the Manhattan ZIPs it holds today.    b  R131 takes them.\n"
           f"   Recommendation 2b: R68 holds ${cell(a12, 'R68')['CRBG_USD'] / 1e9:.2f}B ({cell(a12, 'R68')['LOAD']:.2f} τ) under a and no PA move can bring it into band; "
@@ -159,8 +160,10 @@ def cover(res, page_of):
     k = b10["tau"]
     lo10, hi10 = wg.band(k)
     nb, m1, tot = counts(b10)
+    dol = [cell(b10, r[0])["CRBG_USD"] / 1e9 for r in b10["rows"]]
     para(fig, 0.02, y, f"Also shown (owner's added question): 10 WH territories, τ = WH $/10 = ${k / 1e9:.2f}B, band ${lo10 / 1e9:.3f}B to ${hi10 / 1e9:.3f}B (variant b10, Manhattan to R131, "
-         f"the 7 plus 3 new): {nb} of {tot} in band, M1 one piece {m1} of {tot}.  Page {page_of['b10']}.", 190, 12.5, bold=False)
+         f"the 7 plus 3 new, planned jointly: the 7 keep their assigned state, the core chooses the other states for all ten): {nb} of {tot} in band "
+         f"(${min(dol):.3f}B to ${max(dol):.3f}B), M1 one piece {m1} of {tot}.  Page {page_of['b10']}.", 190, 12.5, bold=False)
     return fig
 
 
@@ -245,15 +248,21 @@ def notes(res):
         (f"The {n_stray} ZIPs that are not ZCTAs.",
          f"${b12['stray_usd'] / 1e9:.3f}B CRBG sits in {n_stray} ZIPs with no shape (PO boxes, single-building ZIPs; Manhattan's 100xx to 102xx hold most of it).  Each goes with its anchor "
          f"ZCTA's territory (the ZCTA with most $ among those with its first three digits, else its state), so the maps draw it there.  All $ is in a territory."),
-        ("Western PA, as implemented.",
-         "PA ZCTAs of R68 go to R37 one at a time along the ZIP rook graph: the one with most edges into R37 first, never one whose removal splits R68, never outside PA.  The moves stop at "
-         "the better of 'R68 and R37 as near equal as a ZIP allows' and 'R68 enters the band while R37 stays in it' (smaller max |load − 1|).  "
-         f"The PA part R37 gets is ragged (it follows the edge count, not a compact shape); M1 still passes.  b12w: {res['b12w']['west_pa']['moved']} ZCTAs.  a12w: {res['a12w']['west_pa']['moved']} ZCTAs, because R131 holds all of R37's PA border in a, so a12w is a12."),
-        ("b10 (10 territories).",
-         f"The four whole-state territories use the same rule at τ ${b10['tau'] / 1e9:.3f}B; the 3 new come from the core on the rest, whose smallest feasible δ is {r10['delta_star']:.3f} "
-         f"(planned band ${r10['band'][0] / 1e9:.3f}B to ${r10['band'][1] / 1e9:.3f}B, wider than τ ± 15%), so {counts(b10)[2] - counts(b10)[0]} of 10 are out of band "
-         f"({', '.join(r[0] for r in b10['rows'] if r[wg.COL['IN_BAND']] != 'Y')}).  R18 stops at ${cell(b10, 'R18')['CRBG_USD'] / 1e9:.3f}B: no free neighbouring state.  R68 is in band, "
-         f"so the western-PA step is not applied.  M1: one piece each, {counts(b10)[1]} of 10."),
+        ("Western PA, as implemented (a clean cut along county lines).",
+         f"Whole PA counties of R68 go to R37, the county nearest R37 first, so the cut grows west to east from the Ohio line around Pittsburgh: "
+         f"{', '.join(c['name'].replace(' County', '') for c in res['b12w']['west_pa']['counties'])} ({sum(c['zctas'] for c in res['b12w']['west_pa']['counties'])} ZCTAs).  A county moves only if R68 and R37 are "
+         "still one piece each; the move stops where R68 and R37 are as near equal as a whole county allows.  A county is the one each ZCTA overlaps most (the 2025 reference); "
+         f"{len(res['b12w']['west_pa']['edge_zctas'])} ZCTAs ended on the wrong side of a county line.  The red dashed line on the b12w map is the cut.  "
+         f"b12w: {res['b12w']['west_pa']['moved']} counties.  a12w: {res['a12w']['west_pa']['moved']} counties, because R131 holds all of R37's PA border in a, so a12w is a12."),
+        ("b10 (10 territories), planned jointly.",
+         f"τ = WH $/10 = ${b10['tau'] / 1e9:.3f}B.  The Northeast (R68, R131, R72) is at ZIP level as before.  Everything else (39 states, CA out) is one td-core plan with K = 7, the four whole-state people "
+         f"plus 3 new: each person's assigned state (R13 TX, R16 NC, R18 MD, R37 OH) is pinned whole to a district of its own (no support may hold two of them), the master chooses every other state for all seven "
+         f"at once, and the band is τ ± 15% of the 10-territory τ (δ 0.15: feasible, proved optimal, {r10['seconds']:g} s).  All {counts(b10)[0]} of 10 are in band "
+         f"(${min(cell(b10, r[0])['CRBG_USD'] for r in b10['rows']) / 1e9:.3f}B to ${max(cell(b10, r[0])['CRBG_USD'] for r in b10['rows']) / 1e9:.3f}B), "
+         f"{sum(r[wg.COL['IN_BAND_1B']] == 'Y' for r in b10['rows'])} of 10 in the $1.0B band; M1 one piece each, {counts(b10)[1]} of 10; no FL/GA repair needed.  "
+         f"The first b10 grew the 7 first and cut the rest in 3 (7 of 10 in band: NEW-1 $0.52B, NEW-3 $1.85B, R18 $0.77B); this replaces it.  What it costs: the 'state held today' preference of the whole-state rule is gone "
+         f"(the core picks by compactness), and some territories reach far: R13 is {cell(b10, 'R13')['STATES']}, NEW-1 is {cell(b10, 'NEW-1')['STATES']} (support size 8 and 3,500 km, as in the 12-territory runs).  "
+         f"The Northeast is untouched, so the western-PA step is not needed: R68 is in band."),
         ("Not checked.",
          "The td.audit neck checks and tools/mandates were not run on these maps.  M1 here is audit.district_pieces on the drawn ZCTA rook graph with the approved connectors."),
         ("Pending.",
