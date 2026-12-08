@@ -71,7 +71,8 @@ def layers(ax, geo, by_colour, edge, lines=True):
         wm.state_lines(ax, geo)
 
 
-def draw_variant(graph, res, adj, out, date):
+def variant_figure(graph, res, adj, title=None):
+    """The matplotlib Figure of one variant (`draw_variant` saves it as a PNG, wh_review_pdf.py adds it to the PDF); `title` replaces the first line."""
     from wh_grow import COL, SUMMARY_COLS, VARIANTS, band
     geo = geo_shapes()
     tau = res["tau"]
@@ -82,10 +83,12 @@ def draw_variant(graph, res, adj, out, date):
     col = colours(res)
     fig = Figure(figsize=(16, 11.4), dpi=wm.DPI, facecolor="white")
     FigureCanvasAgg(fig)
-    fig.text(0.012, 0.968, f"WH territories, variant {name}: the 7 grown towards τ ${tau / 1e9:.2f}B, the rest carved ({len(rows)} in all)", fontsize=21, fontweight="bold",
+    west = res.get("west_pa")
+    fig.text(0.012, 0.968, title or f"WH territories, variant {name}: the 7 grown towards τ ${tau / 1e9:.2f}B, the rest carved ({len(rows)} in all)", fontsize=21, fontweight="bold",
              color=wm.DARK, va="center")
-    fig.text(0.012, 0.938, f"CRBG, no fixed annuity, CA1_R105R · {'R68 keeps' if side == 'a' else 'R131 takes'} the Manhattan ZIPs R68 holds today "
-             f"· τ = WH $ / 12, band ${lo / 1e9:.2f}B-${hi / 1e9:.2f}B", fontsize=12.5, color=wm.VIOLET, va="center")
+    fig.text(0.012, 0.938, f"CRBG, no fixed annuity, CA1_R105R · {name} · {'R68 keeps' if side == 'a' else 'R131 takes'} Manhattan"
+             + (f" · {west['moved']} PA ZCTAs to {west['b']}" if west else "") +
+             f" · τ = WH $ / {len(rows)}, band ${lo / 1e9:.2f}B-${hi / 1e9:.2f}B", fontsize=12.5, color=wm.VIOLET, va="center")
     by_colour = collections.defaultdict(list)
     for z, t in res["owner"].items():
         if z in geo.zips:
@@ -124,6 +127,9 @@ def draw_variant(graph, res, adj, out, date):
         if t == "R131":
             at, to = (2.22e6, 2.03e6), at
         ne.append(wm.callout(ins, f"{t} · ${b(rows[t]['CRBG_USD'])}B", at, to, colour=col[t], fs=10))
+    if west and west["moved"]:
+        pa = dissolve(geo, [z for z, t in res["owner"].items() if t == west["b"] and graph["state"][z] == "PA"])
+        ne.append(wm.callout(ins, f"{west['b']} · ${b(rows[west['b']]['CRBG_USD'])}B", label_point(pa), None, colour=col[west["b"]], fs=10))
     wm.codes(ins, geo, ne)
     fig.text(0.655, 0.925, "Northeast: NJ NY PA and New England; the box is New York City", fontsize=11.5, fontweight="bold", color=wm.DARK, va="bottom")
     nyc = wm.axes(fig, (0.655, 0.095, 0.19, 0.215), wm.NYC_BOX)
@@ -163,12 +169,19 @@ def draw_variant(graph, res, adj, out, date):
     if i.get("southeast_repair"):
         f = i["southeast_repair"]
         notes.append(f"Repaired after the core: GA (whole) moved from {f['a']} to {f['b']}, {f['fl_zips_moved_to_a']} FL ZIPs from {f['b']} to {f['a']} (south FL only), the core's FL+GA piece was detached.")
+    if west:
+        notes.append(f"Western PA: {west['moved']} ZCTAs {west['a']} to {west['b']} ({west['a']} ${b(west['before'][west['a']])}B to ${b(west['after'][west['a']])}B, {west['b']} ${b(west['before'][west['b']])}B to ${b(west['after'][west['b']])}B).")
     notes.append(f"Caps: support size {i['max_size']}, distance {i['max_dist_km']:g} km (raised from 6 and 900).")
     outside = f" ${b(res['outside']['CRBG'])}B has no anchor and is in none." if res["outside"]["CRBG"] >= 5e6 else ""
     wm.foot(fig, " ".join(notes) + "  Red outline: a detached M1 piece.  WH $ = wirehouse $ outside CA under the channel rule (#155), Wells WH where no national is assigned; "
             f"${b(sum(r[COL['CRBG_USD']] for r in res['rows']))}B is in the territories, {len(res['strays'])} ZIPs (${b(res['stray_usd'])}B) that are no ZCTA are drawn with their anchor "
             f"ZCTA's territory (the ZCTA with most $ among those with their first three digits, else their state).{outside}")
-    path = os.path.abspath(os.path.join(out, f"{date}_wh_{name}.png"))
+    return fig
+
+
+def draw_variant(graph, res, adj, out, date):
+    fig = variant_figure(graph, res, adj)
+    path = os.path.abspath(os.path.join(out, f"{date}_wh_{res['name']}.png"))
     os.makedirs(out, exist_ok=True)
     fig.savefig(path, dpi=wm.DPI)
     print(path, flush=True)
@@ -186,7 +199,7 @@ def draw_compare(results, out, date):
     top = 1 - 0.45 / fig.get_figheight()
     tau = next(iter(results.values()))["tau"]
     lo, hi = band(tau)
-    fig.text(0.015, top, "WH territories (12): variants a12 and b12 side by side", fontsize=19, fontweight="bold", color=wm.DARK, va="center")
+    fig.text(0.015, top, f"WH territories: variants {' and '.join(names)} side by side", fontsize=19, fontweight="bold", color=wm.DARK, va="center")
     fig.text(0.015, top - 0.33 / fig.get_figheight(), f"CRBG WH $B (load against τ ${tau / 1e9:.3f}B); shaded: outside τ ± 15% = ${lo / 1e9:.3f}B-${hi / 1e9:.3f}B; FAIL: more than one M1 piece; CA has no WH territory", fontsize=11.5, color=wm.VIOLET, va="center")
     ax = fig.add_axes((0.015, 0.01, 0.97, 1 - 1.0 / fig.get_figheight()))
     ax.axis("off")

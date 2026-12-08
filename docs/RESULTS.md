@@ -1569,3 +1569,36 @@ IL+MO+NE+SD+TN+WY, IA+ID+MI+MN+MT+ND+WI, AZ+CO+KS+NM+NV+OR+UT+WA. The δ used fo
 
 **Not done.** The `td.audit` neck checks and `tools/mandates` were not run; M1 here is `audit.district_pieces` only. The unit-level connectivity of the core's supports is not
 evidence for the ZIP level, as NEW-5 shows. `tools/snowflake/explore/new_dist_check.sql` (a possibly missing NEW_DIST override) has not been run; it could change the WH $.
+
+### Addendum 2026-12-08: western PA to R37 (a12w, b12w), 10 territories (b10), the review PDF (#154)
+
+**Review PDF** [`2026-12-08_wh_options.pdf`](figures/2026-12-08_wh_options.pdf), 8 pages (`tools/maps/wh_review_pdf.py`, reads the committed results and re-runs the M1 audit on each ledger, failing on any disagreement with `wh_m1.csv`): cover (premises, the two questions with the recommendation 1A and 2b, the 2x2 grid, the b10 line), one map page each for b12w, b12, a12w, a12, b10, the comparison table, the notes.
+
+**The two owner questions as variants** (all: CA1_R105R, CRBG, no fixed annuity, τ = WH $ / 12 = $0.8603B, band $0.731B-$0.989B). `wh_grow.py --west-pa-to-r37` (`west_pa_to_r37`, declared in wh_run.json `west_pa_to_r37` and `<variant>.west_pa`, and in the GROWTH column of R68 and R37) adds a12w and b12w: PA ZCTAs of R68 go to R37 along the ZIP rook graph, the one with most edges into R37 first, never one whose removal splits R68, never outside PA, while R68 holds more $ than R37; the moves are cut back to the better (smaller max |load − 1|) of "R68 and R37 as near equal as a ZIP allows" and "R68 in band, R37 still in band".
+
+| | 1A western PA to R37 | 1B leave R68 |
+|---|---|---|
+| **2b Manhattan to R131** | **b12w**: in band 12 of 12, M1 12 of 12; R68 $0.952B, R37 $0.944B, R131 $0.936B | b12: 11 of 12, M1 12 of 12; R68 $1.131B OUT, R37 $0.765B, R131 $0.936B |
+| **2a R68 keeps Manhattan** | a12w: 11 of 12, M1 12 of 12; R68 $1.497B OUT, R37 $0.765B, R131 $0.759B | a12: 11 of 12, M1 12 of 12; R68 $1.497B OUT, R37 $0.765B, R131 $0.759B |
+
+- **b12w**: 808 PA ZCTAs go R68 → R37 (the as-near-equal stop; the in-band stop, 739 ZCTAs, would leave R68 $0.977B and R37 $0.919B, max |load − 1| 0.136 against 0.107). R68 $1.131B → $0.952B (load 1.107), R37 $0.765B → $0.944B (1.097), both in band, **M1 one piece each (12 of 12)**; the other ten are as in b12. In the $1.0B band: 5 of 12.
+- **a12w is a12: 0 ZCTAs move, R68 stays at $1.497B (load 1.740), out of band.** None of R68's 928 PA ZCTAs touches R37 (0 of 928; R131's 905 PA ZCTAs hold all 35 of R37's PA border edges), and the step moves R68's PA only. Option 1A cannot bring R68 into band while R68 keeps Manhattan.
+- The PA part R37 gets in b12w is ragged on the map (finger-like, interleaved with R68's ZIPs): the growth follows the edge count, not compactness. M1 passes; whether it looks like a sensible territory is the owner's call. Not tried: a compactness-driven choice of the PA ZCTAs.
+- a12, b12 and the other results are unchanged (ledgers compared after the code change). The 12-territory run is reproduced from `--cache` in 10 s; the core's solves take about 6 minutes without it.
+
+**b10** (owner's added question: 10 dedicated wirehouses, Manhattan to R131; `wh_grow.py --variant b10`, K is a parameter of the run: K_total = 7 + K_new, τ = WH $ / K_total; results `results/wh/2026-12-08/b10/`, `wh_run_k10.json`). WH $ $10.3239B CRBG, **τ = $1.0324B, band $0.878B-$1.187B** (the settled $1.0B band beside it). The four whole-state territories by the same rule at the new τ, the Northeast at ZIP level as before, the rest (24 states) K_new = 3 by the td core: **the uniform δ 0.15 is infeasible; the core's smallest feasible δ is 0.6611, planned at δ 0.662** (band $0.390B-$1.919B around $1.155B), proved optimal, 77 s. Caps as in the 12-territory runs. **7 of 10 in band; M1: one piece each, 10 of 10; no FL/GA repair needed (none run). The western-PA step is not applied: R68 is in band.**
+
+| Territory | CRBG $B (load) | states | in band |
+|---|---|---|---|
+| R13 | 0.980 (0.949) | TX CO OK | yes |
+| R16 | 1.008 (0.976) | NC VA TN SC | yes |
+| R18 | 0.770 (0.746) | MD DC DE WV | **no, below** (no free neighbouring state left) |
+| R37 | 1.094 (1.059) | OH MI KY IN | yes |
+| R68 | 1.143 (1.107) | PA NJ* NY* | yes |
+| R72 | 0.937 (0.907) | New England + NY* NJ* | yes |
+| R131 | 0.929 (0.900) | NY* NJ* | yes |
+| NEW-1 | 0.520 (0.504) | AZ WA NV UT ID NM OR MT | **no, below** |
+| NEW-2 | 1.090 (1.056) | IL MN WI KS NE SD ND WY | yes |
+| NEW-3 | 1.854 (1.796) | FL GA LA MO AL IA MS AR | **no, above** |
+
+The three new are out of band because the core's smallest feasible δ is 0.661, not because of a solver limit: with the four whole-state territories taking TX+OK+CO, NC+SC+VA+TN, OH+KY+IN+MI and MD+DC+DE+WV, the 24 states left do not split into 3 within τ ± 15% under whole-state supports (FL is the only free state). `--free-share 0.25` gives the same carve (tried, not kept). Not tried: other choices for the four growers, a different K_new core cap.
