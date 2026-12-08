@@ -14,6 +14,7 @@ import collections
 import csv
 import gzip
 import importlib.util
+import os
 import pathlib
 import sys
 import tempfile
@@ -275,65 +276,81 @@ def test_mutation_breaking_the_held_first_rule_is_caught():
     assert own["R1"] == ["A", "B", "E"], own                     # the rule takes E, held today (0.65 + 0.2 = 0.85, in band)
 
 
-# ---- west_pa_to_r37 (option 1A of #154): PA ZCTAs of R68 go to R37
-#   a line o0 - o1 (OH, R37, $1 each) - p0 - p1 - p2 - p3 (PA, R68) - n0 - n1 (NJ, R68), every ZIP $1: R68 $6 against R37 $2, tau 4 (band 3.4-4.6).
-#   p0 then p1 move (R68 5 / R37 3, then 4 / 4: as near equal as it gets, and both in band); n0 and n1 are no PA ZIPs and never move.
+# ---- west_pa_to_r37 (option 1A of #154): whole PA counties of R68 go to R37, the county nearest R37 first
+#   a line o0 - o1 (OH, R37) - p0 p1 p2 (PA, county C1) - p3 p4 (C2) - p5 (C3) - n0 - n1 (NJ), R68 from p0 on, every ZIP $1, ZIPs 1000 m apart: R68 $8 against R37 $2, tau 5 (band 4.25-5.75).
+#   C1 goes first (nearest R37): R68 5 / R37 5, as near equal as it gets, both in band; C2, C3 and the NJ ZIPs n0 n1 stay.
 def west_fixture():
-    z = ["o0", "o1", "p0", "p1", "p2", "p3", "n0", "n1"]
+    z = ["o0", "o1", "p0", "p1", "p2", "p3", "p4", "p5", "n0", "n1"]
     adj = {a: set() for a in z}
     for a, b in zip(z, z[1:]):
         adj[a].add(b)
         adj[b].add(a)
     state = {a: {"o": "OH", "p": "PA", "n": "NJ"}[a[0]] for a in z}
+    county = {"p0": "C1", "p1": "C1", "p2": "C1", "p3": "C2", "p4": "C2", "p5": "C3"}
     owner = {a: ("R37" if a[0] == "o" else "R68") for a in z}
-    return z, adj, state, owner, dict.fromkeys(z, 1.0)
+    return z, adj, state, owner, dict.fromkeys(z, 1.0), county, {a: (1000.0 * i, 0.0) for i, a in enumerate(z)}
 
 
-def move_west(mod):
-    z, adj, state, owner, mass = west_fixture()
-    log = mod.west_pa_to_r37(owner, adj, mass, state, 4.0)
-    return z, adj, mass, owner, log
+def move_west(mod, tau=5.0):
+    z, adj, state, owner, mass, county, xy = west_fixture()
+    log = mod.west_pa_to_r37(owner, adj, mass, state, tau, county, xy)
+    return z, adj, mass, owner, log, county
 
 
 def check_west(mod):
-    z, adj, mass, owner, log = move_west(mod)
-    assert {a for a in z if owner[a] == "R37"} == {"o0", "o1", "p0", "p1"}, owner       # p0 p1 moved, n0 n1 (NJ) stayed
-    assert log["moved"] == 2 and log["zips"] == ["p0", "p1"] and log["after"] == {"R68": 4.0, "R37": 4.0} and log["a_in_band"] and log["b_in_band"], log
-    assert all(len(cs) == 1 for cs in wg.da.pieces_of(owner, adj, mass).values()), owner  # R37 and R68 each one piece
+    z, adj, mass, owner, log, county = move_west(mod)
+    assert {a for a in z if owner[a] == "R37"} == {"o0", "o1", "p0", "p1", "p2"}, owner      # C1 moved whole; C2, C3 and the NJ ZIPs stayed
+    assert log["moved"] == 1 and [c["fips"] for c in log["counties"]] == ["C1"] and log["after"] == {"R68": 5.0, "R37": 5.0} and log["in_band"] and log["edge_zctas"] == [], log
+    assert all(len(cs) == 1 for cs in wg.da.pieces_of(owner, adj, mass).values()), owner      # R37 and R68 each one piece
 
 
-def test_west_pa_moves_only_pa_zctas_and_keeps_both_one_piece():
+def test_west_pa_moves_whole_pa_counties_only_and_keeps_both_one_piece():
     check_west(wg)
 
 
-def test_west_pa_never_takes_a_zip_whose_removal_splits_r68():
-    adj = {"o0": {"k"}, "k": {"o0", "m", "n"}, "m": {"k"}, "n": {"k"}}              # R68 = m - k - n, k (PA) touches R37's o0 and is R68's only link
-    state = {"o0": "OH", "k": "PA", "m": "PA", "n": "NJ"}
-    owner = {"o0": "R37", "k": "R68", "m": "R68", "n": "R68"}
-    log = wg.west_pa_to_r37(owner, adj, dict.fromkeys(adj, 1.0), state, 2.0)
-    assert log["moved"] == 0 and owner == {"o0": "R37", "k": "R68", "m": "R68", "n": "R68"}, (owner, log)
+def test_west_pa_county_line_orphan_goes_with_its_neighbours_and_is_declared():
+    """o0 - p0 - p1 - p2 - n0 and q (county C1) next to p1 (C2) only.  C1 = p0 q: q is cut off in R37 and goes back to R68 (a single ZCTA touching it); the nearest-equal stop is
+    that one county, q left in R68 on the wrong side of its county's line, and the log says so."""
+    adj = {"o0": {"p0"}, "p0": {"o0", "p1"}, "p1": {"p0", "p2", "q"}, "p2": {"p1", "n0"}, "q": {"p1"}, "n0": {"p2"}}
+    state = {"o0": "OH", "p0": "PA", "p1": "PA", "p2": "PA", "q": "PA", "n0": "NJ"}
+    county = {"p0": "C1", "q": "C1", "p1": "C2", "p2": "C3"}
+    owner = {"o0": "R37", "p0": "R68", "p1": "R68", "p2": "R68", "q": "R68", "n0": "R68"}
+    log = wg.west_pa_to_r37(owner, adj, dict.fromkeys(adj, 1.0), state, 3.0, county, {z: (1000.0 * i, 0.0) for i, z in enumerate(adj)})
+    assert log["moved"] == 1 and owner["p0"] == "R37" and owner["q"] == "R68" and log["edge_zctas"] == [{"zip": "q", "county": "C1", "in": "R68"}], (owner, log)
+    assert all(len(cs) == 1 for cs in wg.da.pieces_of(owner, adj, dict.fromkeys(adj, 1.0)).values()), owner
 
 
-def test_west_pa_with_no_pa_border_moves_nothing_and_says_so():
-    z, adj, state, owner, mass = west_fixture()
-    state["p0"] = "NJ"                                                               # R68's first ZIP next to R37 is no PA ZIP any more
-    log = wg.west_pa_to_r37(owner, adj, mass, state, 4.0)
-    assert log["moved"] == 0 and owner["p0"] == "R68" and "nothing moves" in log["stop"], log
+def test_west_pa_never_makes_a_territory_two_pieces_and_never_moves_a_zip_outside_pa():
+    """o0 (OH, R37) - k (PA, C1) - m (PA, C2) - x (NJ), and n (NJ) next to k only, all R68 from k on.  Moving C1 leaves n cut off; n touches R37's new ZCTA k but is no PA ZCTA,
+    so it is not moved, C1 is skipped (the log names it), nothing else touches R37 and nothing moves."""
+    adj = {"o0": {"k"}, "k": {"o0", "m", "n"}, "m": {"k", "x"}, "x": {"m"}, "n": {"k"}}
+    state = {"o0": "OH", "k": "PA", "m": "PA", "x": "NJ", "n": "NJ"}
+    owner = {"o0": "R37", "k": "R68", "m": "R68", "x": "R68", "n": "R68"}
+    log = wg.west_pa_to_r37(owner, adj, dict.fromkeys(adj, 1.0), state, 2.5, {"k": "C1", "m": "C2"}, {z: (1000.0 * i, 0.0) for i, z in enumerate(adj)})
+    assert log["moved"] == 0 and owner == {"o0": "R37", "k": "R68", "m": "R68", "x": "R68", "n": "R68"} and log["skipped"][0][0] == "C1" and "nothing moves" in log["stop"], (owner, log)
+
+
+def test_west_pa_that_cannot_reach_band_says_so_and_keeps_the_nearest_whole_county():
+    """One PA county of $6 next to R37's $1, tau 4 (band 3.4-4.6): R68 $6 -> $0 or stays $7 + ..., no whole-county stop has both in band; the nearest-equal one is kept and flagged."""
+    adj = {"o": {"p"}, "p": {"o", "n"}, "n": {"p"}}
+    owner = {"o": "R37", "p": "R68", "n": "R68"}
+    log = wg.west_pa_to_r37(owner, adj, {"o": 1.0, "p": 6.0, "n": 1.0}, {"o": "OH", "p": "PA", "n": "NJ"}, 4.0, {"p": "C1"}, {"o": (0.0, 0.0), "p": (1.0, 0.0), "n": (2.0, 0.0)})
+    assert not log["in_band"] and log["stop"].startswith("NO whole-county stop has both in band") and log["moved"] in (0, 1) and set(owner.values()) == {"R37", "R68"}, log
 
 
 def test_mutation_dropping_the_west_pa_move_is_caught():
     src = SRC.read_text()
-    old = "        owner[z] = b\n        pa.discard(z)"
+    old = "            owner.update(dict.fromkeys(left[c], b))\n"
     assert src.count(old) == 1
-    mutant = _load("wh_grow_mutant3", src.replace(old, "        pa.discard(z)"))
+    mutant = _load("wh_grow_mutant3", src.replace(old, "            owner.update(dict.fromkeys([], b))\n"))
     try:
         check_west(mutant)
     except AssertionError:
         return
-    raise AssertionError("a west-PA step that moves no ZCTA passes the move test")
+    raise AssertionError("a west-PA step that moves no county passes the move test")
 
 
-def test_committed_west_variants_differ_from_their_base_only_in_pa_r68_to_r37():
+def test_committed_west_variants_differ_from_their_base_only_in_whole_pa_counties_r68_to_r37():
     out = ROOT / "results" / "wh" / "2026-12-08"
 
     def ledger(v):
@@ -346,6 +363,52 @@ def test_committed_west_variants_differ_from_their_base_only_in_pa_r68_to_r37():
         diff = [z for z in old if old[z]["TERRITORY"] != new[z]["TERRITORY"]]
         assert all(new[z]["STATE"] == "PA" and (old[z]["TERRITORY"], new[z]["TERRITORY"]) == ("R68", "R37") for z in diff), (base, diff[:5])
         assert (len(diff) > 0) == (base == "b12"), (base, len(diff))                 # b12: R68's PA touches R37; a12: R131's does, nothing moves
+    ref = pathlib.Path(os.environ.get("TD_REPO", str(ROOT))) / "reference" / "2025" / "zcta_reference.csv.gz"
+    if not ref.exists():
+        print("SKIP: no reference/2025 (set TD_REPO): the whole-county check of b12w")
+    else:
+        with gzip.open(ref, "rt") as f:
+            county = {r["zcta"]: r["county"] for r in csv.DictReader(f)}
+        old, new = ledger("b12"), ledger("b12w")
+        cut = {county[z] for z in old if old[z]["TERRITORY"] != new[z]["TERRITORY"] and z in county}
+        assert cut and all(c.startswith("42") for c in cut), cut                      # only PA counties
+        for z, r in new.items():
+            if z in county and r["STATE"] == "PA" and county[z] in cut:
+                assert r["TERRITORY"] == "R37", (z, county[z])                       # every PA ZCTA of a cut county is R37's: whole counties, no ZIP fingers
+    for v in ("b12w", "a12w", "b12", "a12"):
+        with open(out / v / "wh_m1.csv", newline="") as f:
+            assert all(r["N_PIECES"] == "1" and r["VERDICT"] == "PASS" for r in csv.DictReader(f)), v     # M1: one piece each, all twelve
     ten = ledger("b10")                                                              # K is a parameter: b10 is 7 + 3 new territories, no CA
-    assert len({r["TERRITORY"] for r in ten.values()}) == 10 and {r["TERRITORY"] for r in ten.values()} >= {"NEW-1", "NEW-2", "NEW-3"} and not {"NEW-4", "NEW-5"} & {r["TERRITORY"] for r in ten.values()}
+    names = {r["TERRITORY"] for r in ten.values()}
+    assert len(names) == 10 and {"NEW-1", "NEW-2", "NEW-3"} <= names and not {"NEW-4", "NEW-5"} & names
     assert not any(r["STATE"] == "CA" for r in ten.values())
+    for person, st in {"R18": "MD", "R16": "NC", "R37": "OH", "R13": "TX"}.items():   # the 7 keep their assigned state, whole
+        assert {r["TERRITORY"] for r in ten.values() if r["STATE"] == st} == {person}, (person, st)
+    with open(out / "b10" / "wh_m1.csv", newline="") as f:
+        assert all(r["N_PIECES"] == "1" and r["VERDICT"] == "PASS" for r in csv.DictReader(f))
+
+
+def test_core_pin_forbids_pairs_of_pinned_states_and_keeps_them_whole():
+    """The td core's instance on MD VA NC WV, K = 2, $1B a state: with MD and VA pinned (`core_instance` `pin`) no support of the family holds both (without the pin there is one) and
+    neither is free (with `free_share` 0.1 every state is free but the pinned ones); the pinned core is feasible and puts them in different districts (td/ is read, not edited)."""
+    ref = pathlib.Path(os.environ.get("TD_REPO", str(ROOT))) / "reference" / "2025"
+    if not (ref / "POLYGON_GRAPH.json").exists():
+        print("SKIP: no reference/2025 (set TD_REPO): the core pin check")
+        return
+    from td import master, supports
+    graph = wg.geo.polygon_graph(str(ref))
+    states = ["MD", "VA", "NC", "WV"]
+    zs = {s: [z for z in graph["vertices"] if graph["state"][z] == s] for s in states}
+    usd = {z: B / len(v) for s, v in zs.items() for z in v}
+
+    def build(pin):
+        inst, free, _ = wg.core_instance(graph, states, usd, 2, pin=pin, free_share=0.1)
+        return inst, free
+
+    inst, free = build(())
+    assert {"MD", "VA"} <= set(free) and any({"MD", "VA"} <= set(x) for x in supports.family(inst, "WH").supports)
+    inst, free = build(("MD", "VA"))
+    assert not {"MD", "VA"} & set(free) and not any({"MD", "VA"} <= set(x) for x in supports.family(inst, "WH").supports), free
+    plan, rep = master.plan(inst, "WH", mip_rel_gap=0.0)
+    got = sorted(sorted(c.support) for c in plan.copies)
+    assert got == [["MD", "WV"], ["NC", "VA"]], (got, rep)                           # the only way to pair the four connected states with MD and VA apart

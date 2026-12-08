@@ -124,13 +124,14 @@
    "IL"
   ],
   "status": "optimal",
-  "seconds": 348.2,
+  "seconds": 366.2,
   "allocation": [
    5
   ],
   "max_size": 8,
   "max_dist_km": 3500.0,
   "delta": 0.163,
+  "pinned": {},
   "supports": {
    "FL+GA#1": [
     "FL",
@@ -211,11 +212,11 @@
   ],
   "free_share": 0.5,
   "plan_band": {
-   "NEW-4": "0.700-0.972",
-   "NEW-2": "0.700-0.972",
-   "NEW-5": "0.700-0.972",
    "NEW-3": "0.700-0.972",
-   "NEW-1": "0.700-0.972"
+   "NEW-1": "0.700-0.972",
+   "NEW-5": "0.700-0.972",
+   "NEW-4": "0.700-0.972",
+   "NEW-2": "0.700-0.972"
   },
   "southeast_repair": {
    "a": "NEW-5",
@@ -266,7 +267,7 @@
    },
    "swap_needed": true,
    "after": {
-    "R68": 1497216126.2699997,
+    "R68": 1497216126.2699995,
     "R131": 758796526.38,
     "R72": 753350159.2100003
    }
@@ -288,20 +289,20 @@
    },
    "greedy": {
     "R68": 1143122521.3500001,
-    "R131": 929361052.7800004,
+    "R131": 929361052.7800003,
     "R72": 936879237.7300003
    },
    "repaired": 0,
    "bridge": [],
    "repaired_usd": {
     "R68": 1143122521.3500001,
-    "R131": 929361052.7800004,
+    "R131": 929361052.7800003,
     "R72": 936879237.7300003
    },
    "swap_needed": true,
    "after": {
     "R68": 1130997987.1900003,
-    "R131": 936262142.2500005,
+    "R131": 936262142.2500004,
     "R72": 942102682.4200003
    }
   },
@@ -341,7 +342,7 @@
    },
    "swap_needed": true,
    "after": {
-    "R68": 1497216126.2699997,
+    "R68": 1497216126.2699995,
     "R131": 758796526.38,
     "R72": 753350159.2100003
    }
@@ -352,6 +353,8 @@
    "a": "R68",
    "b": "R37",
    "moved": 0,
+   "counties": [],
+   "edge_zctas": [],
    "before": {
     "R68": 1497216126.27,
     "R37": 764940957.5
@@ -360,19 +363,20 @@
     "R68": 1497216126.27,
     "R37": 764940957.5
    },
-   "stop": "no PA ZCTA of R68 touches R37 (or each is an articulation point of R68): nothing moves",
-   "equal_stop": {
-    "moved": 0,
-    "after": {
+   "stop": "no PA county of R68 touches R37 (or moving it would split R68 or R37): nothing moves",
+   "in_band": false,
+   "a_in_band": false,
+   "b_in_band": true,
+   "max_dev_load": 0.7403,
+   "skipped": [],
+   "trail": [
+    {
+     "moved": 0,
      "R68": 1497216126.27,
      "R37": 764940957.5
     }
-   },
-   "inband_stop": null,
-   "max_dev_load": 0.7403,
-   "a_in_band": false,
-   "b_in_band": true,
-   "how": "PA ZCTAs of R68 go to R37, grown from R37's PA border along the ZIP rook graph, most edges into R37 first, never one whose removal splits R68, stopped where no PA ZCTA of R68 touches R37 (or each is an articulation point of R68): nothing moves"
+   ],
+   "how": "whole PA counties of R68 go to R37, the county nearest R37 first, each touching R37 on the ZIP rook graph, none that would leave R68 or R37 in more than one piece (a ZCTA cut off on a county line goes with its neighbours); stopped where no PA county of R68 touches R37 (or moving it would split R68 or R37): nothing moves"
   }
  },
  "b12w": {
@@ -389,56 +393,180 @@
    },
    "greedy": {
     "R68": 1143122521.3500001,
-    "R131": 929361052.7800004,
+    "R131": 929361052.7800003,
     "R72": 936879237.7300003
    },
    "repaired": 0,
    "bridge": [],
    "repaired_usd": {
     "R68": 1143122521.3500001,
-    "R131": 929361052.7800004,
+    "R131": 929361052.7800003,
     "R72": 936879237.7300003
    },
    "swap_needed": true,
    "after": {
     "R68": 1130997987.1900003,
-    "R131": 936262142.2500005,
+    "R131": 936262142.2500004,
     "R72": 942102682.4200003
    }
   },
   "ne_swaps": 4,
-  "seconds": 5.0,
+  "seconds": 0.3,
   "west_pa": {
    "a": "R68",
    "b": "R37",
-   "moved": 808,
+   "moved": 11,
+   "counties": [
+    {
+     "fips": "42073",
+     "zctas": 15,
+     "usd": 15000.0,
+     "name": "Lawrence County"
+    },
+    {
+     "fips": "42085",
+     "zctas": 20,
+     "usd": 595370.41,
+     "name": "Mercer County"
+    },
+    {
+     "fips": "42007",
+     "zctas": 20,
+     "usd": 2941601.31,
+     "name": "Beaver County"
+    },
+    {
+     "fips": "42049",
+     "zctas": 33,
+     "usd": 4311588.97,
+     "name": "Erie County"
+    },
+    {
+     "fips": "42039",
+     "zctas": 18,
+     "usd": 391873.39,
+     "name": "Crawford County"
+    },
+    {
+     "fips": "42125",
+     "zctas": 56,
+     "usd": 22663854.24,
+     "name": "Washington County"
+    },
+    {
+     "fips": "42003",
+     "zctas": 103,
+     "usd": 143296225.96,
+     "name": "Allegheny County"
+    },
+    {
+     "fips": "42059",
+     "zctas": 23,
+     "usd": 0.0,
+     "name": "Greene County"
+    },
+    {
+     "fips": "42019",
+     "zctas": 31,
+     "usd": 1778831.9,
+     "name": "Butler County"
+    },
+    {
+     "fips": "42121",
+     "zctas": 15,
+     "usd": 416124.62,
+     "name": "Venango County"
+    },
+    {
+     "fips": "42051",
+     "zctas": 57,
+     "usd": 2995843.46,
+     "name": "Fayette County"
+    }
+   ],
+   "edge_zctas": [],
    "before": {
     "R68": 1130997987.19,
     "R37": 764940957.5
    },
    "after": {
-    "R68": 952002514.6000001,
-    "R37": 943936430.0899999
+    "R68": 951591672.9299997,
+    "R37": 944347271.7599998
    },
-   "stop": "as near equal as a ZIP allows",
-   "equal_stop": {
-    "moved": 808,
-    "after": {
-     "R68": 952002514.6000001,
-     "R37": 943936430.0899999
-    }
-   },
-   "inband_stop": {
-    "moved": 739,
-    "after": {
-     "R68": 976994775.2200001,
-     "R37": 918944169.4699999
-    }
-   },
-   "max_dev_load": 0.1066,
+   "stop": "R68 and R37 are as near equal as a whole county allows",
+   "in_band": true,
    "a_in_band": true,
    "b_in_band": true,
-   "how": "PA ZCTAs of R68 go to R37, grown from R37's PA border along the ZIP rook graph, most edges into R37 first, never one whose removal splits R68, stopped where as near equal as a ZIP allows"
+   "max_dev_load": 0.1061,
+   "skipped": [],
+   "trail": [
+    {
+     "moved": 0,
+     "R68": 1130997987.19,
+     "R37": 764940957.5
+    },
+    {
+     "moved": 1,
+     "R68": 1130982987.19,
+     "R37": 764955957.5
+    },
+    {
+     "moved": 2,
+     "R68": 1130387616.78,
+     "R37": 765551327.91
+    },
+    {
+     "moved": 3,
+     "R68": 1127446015.47,
+     "R37": 768492929.22
+    },
+    {
+     "moved": 4,
+     "R68": 1123134426.5,
+     "R37": 772804518.19
+    },
+    {
+     "moved": 5,
+     "R68": 1122742553.11,
+     "R37": 773196391.58
+    },
+    {
+     "moved": 6,
+     "R68": 1100078698.87,
+     "R37": 795860245.82
+    },
+    {
+     "moved": 7,
+     "R68": 956782472.91,
+     "R37": 939156471.78
+    },
+    {
+     "moved": 8,
+     "R68": 956782472.91,
+     "R37": 939156471.78
+    },
+    {
+     "moved": 9,
+     "R68": 955003641.01,
+     "R37": 940935303.68
+    },
+    {
+     "moved": 10,
+     "R68": 954587516.39,
+     "R37": 941351428.3
+    },
+    {
+     "moved": 11,
+     "R68": 951591672.93,
+     "R37": 944347271.76
+    },
+    {
+     "moved": 12,
+     "R68": 926832426.74,
+     "R37": 969106517.95
+    }
+   ],
+   "how": "whole PA counties of R68 go to R37, the county nearest R37 first, each touching R37 on the ZIP rook graph, none that would leave R68 or R37 in more than one piece (a ZCTA cut off on a county line goes with its neighbours); stopped where R68 and R37 are as near equal as a whole county allows"
   }
  }
 }

@@ -87,7 +87,7 @@ def variant_figure(graph, res, adj, title=None):
     fig.text(0.012, 0.968, title or f"WH territories, variant {name}: the 7 grown towards τ ${tau / 1e9:.2f}B, the rest carved ({len(rows)} in all)", fontsize=21, fontweight="bold",
              color=wm.DARK, va="center")
     fig.text(0.012, 0.938, f"CRBG, no fixed annuity, CA1_R105R · {name} · {'R68 keeps' if side == 'a' else 'R131 takes'} Manhattan"
-             + (f" · {west['moved']} PA ZCTAs to {west['b']}" if west else "") +
+             + (f" · {west['moved']} PA counties to {west['b']}" if west else "") +
              f" · τ = WH $ / {len(rows)}, band ${lo / 1e9:.2f}B-${hi / 1e9:.2f}B", fontsize=12.5, color=wm.VIOLET, va="center")
     by_colour = collections.defaultdict(list)
     for z, t in res["owner"].items():
@@ -129,6 +129,9 @@ def variant_figure(graph, res, adj, title=None):
         ne.append(wm.callout(ins, f"{t} · ${b(rows[t]['CRBG_USD'])}B", at, to, colour=col[t], fs=10))
     if west and west["moved"]:
         pa = dissolve(geo, [z for z, t in res["owner"].items() if t == west["b"] and graph["state"][z] == "PA"])
+        for axx, w in ((ax, 2.0), (ins, 2.8)):                                       # the cut: the western PA counties' outline, dashed, on both maps
+            wm.draw(axx, [pa], facecolor="none", edgecolor="white", linewidth=w + 2.2, zorder=6, joinstyle="round")
+            wm.draw(axx, [pa], facecolor="none", edgecolor="#E4002B", linewidth=w, zorder=7, joinstyle="round", linestyle=(0, (3, 1.6)))
         ne.append(wm.callout(ins, f"{west['b']} · ${b(rows[west['b']]['CRBG_USD'])}B", label_point(pa), None, colour=col[west["b"]], fs=10))
     wm.codes(ins, geo, ne)
     fig.text(0.655, 0.925, "Northeast: NJ NY PA and New England; the box is New York City", fontsize=11.5, fontweight="bold", color=wm.DARK, va="bottom")
@@ -159,8 +162,14 @@ def variant_figure(graph, res, adj, title=None):
              fontsize=9.5, color=wm.DARK, va="bottom")
     i = res["rest"]
     nin = sum(r["IN_BAND"] == "Y" for r in rows.values())
-    notes = [f"{nin} of {len(rows)} in band.  Method: {i.get('method', 'td core')}, K_new = {k}; the four grown by a whole-state rule, the Northeast by ZIP-level growth."]
-    if "delta_star" in i:
+    notes = [f"{nin} of {len(rows)} in band.  Method: {i.get('method', 'td core')}, K_new = {k}; "
+             + ("the four keep their assigned state and the core chose their other states with the new ones" if i.get("pinned") else "the four grown by a whole-state rule")
+             + ", the Northeast by ZIP-level growth."]
+    if i.get("window_infeasible"):
+        notes.append(f"The core's window tau ± 15% was proved infeasible; planned as a uniform band around the core's own tau.")
+    if "window_tau" in i:
+        notes.append(f"Core band: the plan's tau ${i['window_tau'] / 1e9:.3f}B ± {i['delta']:g} = ${i['band'][0] / 1e9:.3f}B-${i['band'][1] / 1e9:.3f}B (the core's own tau is ${i['tau'] / 1e9:.3f}B), proved optimal at gap 0.")
+    elif "delta_star" in i:
         notes.append(f"The core's uniform band delta {i['delta_asked']:g} was proved infeasible; delta* {i['delta_star']:.4f}, planned at delta {i['delta']:g}, band ${i['band'][0] / 1e9:.3f}B-${i['band'][1] / 1e9:.3f}B.")
     else:
         notes.append(f"Core band: tau ${i['tau'] / 1e9:.3f}B x (1 +- {i['delta']:g}) = ${i['band'][0] / 1e9:.3f}B-${i['band'][1] / 1e9:.3f}B.")
@@ -170,7 +179,8 @@ def variant_figure(graph, res, adj, title=None):
         f = i["southeast_repair"]
         notes.append(f"Repaired after the core: GA (whole) moved from {f['a']} to {f['b']}, {f['fl_zips_moved_to_a']} FL ZIPs from {f['b']} to {f['a']} (south FL only), the core's FL+GA piece was detached.")
     if west:
-        notes.append(f"Western PA: {west['moved']} ZCTAs {west['a']} to {west['b']} ({west['a']} ${b(west['before'][west['a']])}B to ${b(west['after'][west['a']])}B, {west['b']} ${b(west['before'][west['b']])}B to ${b(west['after'][west['b']])}B).")
+        notes.append(f"Western PA{' (red dashed line)' if west['moved'] else ''}: {west['moved']} whole counties {west['a']} to {west['b']} "
+                     f"({west['a']} ${b(west['before'][west['a']])}B to ${b(west['after'][west['a']])}B, {west['b']} ${b(west['before'][west['b']])}B to ${b(west['after'][west['b']])}B).")
     notes.append(f"Caps: support size {i['max_size']}, distance {i['max_dist_km']:g} km (raised from 6 and 900).")
     outside = f" ${b(res['outside']['CRBG'])}B has no anchor and is in none." if res["outside"]["CRBG"] >= 5e6 else ""
     wm.foot(fig, " ".join(notes) + "  Red outline: a detached M1 piece.  WH $ = wirehouse $ outside CA under the channel rule (#155), Wells WH where no national is assigned; "
