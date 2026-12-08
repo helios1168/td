@@ -5,7 +5,9 @@
 Owner, 2026-12-08: "let's begin producing a pdf for the entire national, wirehouse, and regional map. At a high level: 1) the shortlisted wholesalers and their current
 territories 2) what the open items are across the three channels 3) the scenarios or options (which we are going through for WH now)".  Landscape, one idea per page.
   0 cover: the channel rule (#155, quoted), the settled frame, the scenario shown;
-  1 the shortlisted wholesalers and their territories today: a map per channel (national and regional one per firm, their two firms overlap) and a table per channel;
+  1 the shortlisted wholesalers and their territories today: one map per channel, the two firms' people together, the dashboard's "held" view (tools/maps/dashboard.js: a ZIP one
+    person holds in their colour, two or more in the CONTESTED fill, none white), the largest contested pairs and zooms of the dense places; and a table per channel.
+    Owner, 2026-12-08: "Can we condense the channel level summary slides ... to be one map per channel? Showing the eqh and crbg shortlisted folks on one map? With the overlaps filled.";
   2 the open items: the map of what no one covers under the plan (07's OPEN classes), then the open decisions, each with its issue;
   3 the scenarios (gap_summary.csv) and the options: the WH options are `wh_review_pdf.py`'s pages, read from --results, so they follow the WH plan; national and regional next;
   closing: what was not checked, the data date.
@@ -45,7 +47,8 @@ TERR_OF = {"NATIONAL": ("WH", "FI"), "WIFI": ("WH", "FI"), "WH": ("WH",)}  # 04'
 FIRMS = ("CRBG", "EQH")
 VIOLET, DARK, LIGHT = wm.VIOLET, wm.DARK, wm.LIGHT
 BRAND = ["#4F00CA", "#C053EF", "#902BF8", "#3562FF", "#42ACF6", "#008368", "#4CD6BB", "#EC602F", "#FA9454"]   # the Corebridge colours (scenario_maps.BRAND without the dark)
-PALETTE = BRAND + [tuple(0.55 * v + 0.45 for v in to_rgb(c)) for c in BRAND]                                  # and their tints: up to 18 people on a page
+PALETTE = (BRAND + [tuple(0.55 * v + 0.45 for v in to_rgb(c)) for c in BRAND]                                 # and their tints, and deeper shades of the light ones: up to 25 colours
+           + [tuple(0.8 * v for v in to_rgb(c)) for c in BRAND if c not in ("#4F00CA", "#008368")])
 TINT = lambda c: tuple(0.55 * v + 0.45 for v in to_rgb(c))  # noqa: E731
 OPEN_HELD, OPEN_UNHELD = "#EC602F", "#FA9454"                      # open $ where someone holds the ZIPs today / no one does
 BAD, WARN = "#FEE4D4", "#B3261E"
@@ -238,19 +241,115 @@ def spread(anchors, size=(0.27e6, 0.14e6), box=wm.BOX):
     return out
 
 
-def territory_map(geo, d, channel, firm, title):
-    """The page of the people of `channel` (and `firm`), each one's territory today in their colour, labelled with R-key and $, assigned states outlined."""
-    people = people_of(d, channel, firm)
-    fig = page(title, f"Each person's territory today (ZIPs in their role), in their own colour.  {EST} estimate, no fixed annuity, scenario {SCEN}.")
+CONTESTED = "#20113E"                 # the dashboard's CONTESTED fill (dashboard.js:22): two or more holders
+CONTESTED_LABEL = "Contested: two or more cover it today"
+TOP_PAIRS = 8
+
+
+def holders_of(d, channel):
+    """{ZIP: [R-keys]}: each ZIP of the channel's shortlisted people's in-role territories today, with every one of them who holds it (the dashboard's `held` view, by person)."""
+    out = collections.defaultdict(list)
+    for p in people_of(d, channel):
+        for zz in d.today[p.key].values():
+            for z in zz:
+                out[z].append(p.key)
+    return out
+
+
+def contested(d, channel):
+    """(zips, usd, pairs): the ZIPs held by two or more shortlisted people of the channel, their channel $ counted once each, and
+    pairs = [(usd, A, B, n ZIPs)] biggest first: a ZIP counts in full for each pair of its holders (07's TD_GAP_PAIR; the dashboard's 'Contested pairs'), so pairs do not add up."""
+    held = holders_of(d, channel)
+    zips = {z for z, ks in held.items() if len(ks) > 1}
+    pairs = collections.defaultdict(lambda: [0.0, 0])
+    for z in zips:
+        ks = sorted(held[z], key=rkey)
+        for i, a in enumerate(ks):
+            for c in ks[i + 1:]:
+                pairs[a, c][0] += d.cell[z][channel] if z in d.cell else 0.0
+                pairs[a, c][1] += 1
+    return zips, sum(d.cell[z][channel] for z in zips if z in d.cell), sorted(((u, a, c, n) for (a, c), (u, n) in pairs.items()), key=lambda r: (-r[0], rkey(r[1]), rkey(r[2])))
+
+
+def legend(fig, d, people, col, channel, zips, usd, top=0.885, bottom=0.085, x=0.778, width=0.215):
+    """The right-hand legend: one row per person (swatch, R-key, firm, $B today, assigned states), the largest type that fits, then the contested row."""
+    for fs in (10.5, 10, 9.5, 9, 8.5, 8):
+        chars = int(width * wr.SIZE[0] * 72 / (0.56 * fs))
+        line = fs * 1.3 / 72 / wr.SIZE[1]
+        rows = [textwrap.fill(f"{p.key} · {p.firm} · ${b(d.today_usd[p.key])}B · {' '.join(p.states) or 'no state'}", chars, subsequent_indent="    ") for p in people]
+        head = textwrap.fill("Person · firm · $B today in their territory · assigned states", chars)
+        tail = textwrap.fill(f"${b(usd)}B in {len(zips):,} ZIP{'s' if len(zips) != 1 else ''}, each ZIP's $ counted once" if zips else "No ZIP: no two of these people hold the same ZIP", chars)
+        need = sum((r.count("\n") + 1) * line + 0.45 * line for r in rows) + (head.count("\n") + tail.count("\n") + 6) * line
+        if top - need >= bottom or fs == 8:
+            break
+    y = top
+    fig.text(x, y, head, fontsize=fs, fontweight="bold", color=DARK, va="top")
+    y -= (head.count("\n") + 1.5) * line
+    for p, r in zip(people, rows):
+        fig.add_artist(Rectangle((x, y - 0.8 * line), 0.014, 0.8 * line, transform=fig.transFigure, facecolor=col[p.key], edgecolor="none"))
+        fig.text(x + 0.019, y, r, fontsize=fs, color=DARK, va="top", linespacing=1.3)
+        y -= (r.count("\n") + 1) * line + 0.45 * line
+    y -= 0.3 * line
+    fig.add_artist(Rectangle((x, y - 0.8 * line), 0.014, 0.8 * line, transform=fig.transFigure, facecolor=CONTESTED, edgecolor="none"))
+    fig.text(x + 0.019, y, CONTESTED_LABEL, fontsize=fs, fontweight="bold", color=DARK, va="top")
+    fig.text(x + 0.019, y - 1.25 * line, tail, fontsize=fs, color=DARK, va="top")
+
+
+def pairs_table(fig, pairs, y, x=0.02):
+    """The `TOP_PAIRS` largest contested pairs under the map (A, B, ZIPs, $B), the biggest first."""
+    fig.text(x, y, f"Largest contested pairs (top {TOP_PAIRS} only)", fontsize=11, fontweight="bold", color=DARK, va="top")
+    fig.text(x, y - 0.019, "A ZIP counts for each pair of its holders: pairs overlap.", fontsize=9, color=DARK, va="top")
+    rows = [[a, c, f"{n:,}", b(u)] for u, a, c, n in pairs[:TOP_PAIRS]]
+    wr.grid(fig, x, y - 0.040, [0.055, 0.055, 0.055, 0.065], 0.0138, ["A", "B", "ZIPs", "$B"], rows, [["white"] * 4 for _ in rows], fs=9, header_fs=9)
+
+
+# the two dense places that get a zoom under the map (EPSG:5070 metres: lon/lat boxes projected, see INSETS)
+INSET_MIN = 40                        # a zoom is drawn on a page only where the box holds this many contested ZIPs
+INSETS = (("New York City", (1.795e6, 2.150e6, 1.880e6, 2.218e6)), ("San Francisco Bay", (-2.317e6, 1.880e6, -2.187e6, 1.984e6)))
+
+
+def inset(fig, geo, rect, box, colours, held, zips, name, col):
+    """A zoom of `box` at figure `rect`: the ZIPs in it by the map's rules, each person's R-key in it, and a frame."""
+    bx = shapely.box(*box)
+    ax = wm.axes(fig, rect, box)
+    ax.set_anchor("SW")
+    wm.draw(ax, [g for g in geo.states.values() if g.intersects(bx)], facecolor="white", edgecolor="none", zorder=0)
+    by = collections.defaultdict(list)
+    for z, ks in held.items():
+        if z in geo.zips and geo.zips[z].intersects(bx):
+            by[CONTESTED if len(ks) > 1 else col[ks[0]]].append(z)
+    for c, zs in by.items():
+        wm.draw(ax, [geo.zips[z] for z in zs], facecolor=c, edgecolor="white", linewidth=0.15, zorder=1)
+    wm.state_lines(ax, geo)
+    ax.add_patch(Rectangle(box[:2], box[2] - box[0], box[3] - box[1], fill=False, edgecolor=DARK, linewidth=2.2, zorder=8, clip_on=False))
+    anchors = {}
+    for k in {k for ks in held.values() for k in ks}:
+        zs = [geo.zips[z] for z, ks in held.items() if k in ks and z in geo.zips and geo.zips[z].intersects(bx)]
+        if zs:
+            g = shapely.union_all(zs).intersection(bx)
+            if not g.is_empty:
+                anchors[k] = figs.label_point(g)
+    w, h = box[2] - box[0], box[3] - box[1]
+    for k, (x, y, to) in spread(anchors, size=(0.17 * w, 0.1 * h), box=box).items():
+        wm.callout(ax, k, (x, y), to, colour=col[k], fs=8.5)
+    fig.text(rect[0], rect[1] + rect[3] + 0.004, f"{name} (zoom)", fontsize=9.5, fontweight="bold", color=DARK, va="bottom")
+    return ax
+
+
+def channel_map(geo, d, channel, title):
+    """One page per channel: the shortlisted people of both firms on one map, the dashboard's `held` view: a ZIP held today by one of them in their colour, by two or more
+    in the CONTESTED fill, by none white.  Assigned states outlined; legend and the largest contested pairs."""
+    people = sorted(people_of(d, channel), key=lambda p: (FIRMS.index(p.firm), rkey(p.key)))
+    fig = page(title, f"Each person's territory today (ZIPs in their role), in their own colour; ZIPs two or more hold in dark.  {EST} estimate, no fixed annuity, scenario {SCEN}.")
     ax = wm.axes(fig, (0.004, 0.075, 0.765, 0.83), wm.BOX)
     col = person_colours(geo, d, people)
     wm.draw(ax, geo.states.values(), facecolor="white", edgecolor="none", zorder=0)
-    holders = collections.Counter(z for p in people for zz in d.today[p.key].values() for z in zz)
-    shared = {z for z, c in holders.items() if c > 1}
+    held = holders_of(d, channel)
+    zips, usd, pairs = contested(d, channel)
     for p in people:
-        zs = sorted(z for zz in d.today[p.key].values() for z in zz if z in geo.zips and z not in shared)
+        zs = sorted(z for z, ks in held.items() if ks == [p.key] and z in geo.zips)
         wm.draw(ax, [geo.zips[z] for z in zs], facecolor=col[p.key], edgecolor=col[p.key], linewidth=0.2, zorder=1)
-    wm.draw(ax, [geo.zips[z] for z in sorted(shared) if z in geo.zips], facecolor=wm.OVERLAP, edgecolor=wm.OVERLAP, linewidth=0.2, zorder=2)
+    wm.draw(ax, [geo.zips[z] for z in sorted(zips) if z in geo.zips], facecolor=CONTESTED, edgecolor=CONTESTED, linewidth=0.2, zorder=2)
     wm.state_lines(ax, geo)
     owner = collections.defaultdict(list)
     for p in people:
@@ -263,27 +362,29 @@ def territory_map(geo, d, channel, firm, title):
             else:
                 wm.draw(ax, [geo.states[s]], facecolor="none", edgecolor=DARK, linewidth=1.6, linestyle=(0, (4, 2)), zorder=5)
     anchors = {}
-    for p in people:
-        zs = [z for zz in d.today[p.key].values() for z in zz if z in geo.zips]
-        if zs:
-            anchors[p.key] = figs.label_point(figs.dissolve(geo, zs))
+    for p in people:                                   # a label sits on the person's own ZIPs, not on the contested ones, when there are any
+        own = [z for z, ks in held.items() if ks == [p.key] and z in geo.zips] or [z for zz in d.today[p.key].values() for z in zz if z in geo.zips]
+        if own:
+            anchors[p.key] = figs.label_point(figs.dissolve(geo, own))
     labels = []
     for k, (x, y, to) in spread(anchors).items():
         labels.append(wm.callout(ax, f"{k}\n${b(d.today_usd[k])}B", (x, y), to, colour=col[k], fs=9.5))
+    shown = [(n, bx) for n, bx in INSETS if sum(1 for z in zips if z in geo.zips and geo.zips[z].intersects(shapely.box(*bx))) >= INSET_MIN]
+    for _, box in shown:
+        ax.add_patch(Rectangle(box[:2], box[2] - box[0], box[3] - box[1], fill=False, edgecolor=DARK, linewidth=1.6, zorder=8))
     wm.codes(ax, geo, labels)
     ax.set_rasterization_zorder(7)
-    y = wm.note(fig, 0.875, "Person · $B today in their territory · assigned states")
-    for p in people:
-        y = wm.key(fig, y - 0.004, [col[p.key]], f"{p.key} · ${b(d.today_usd[p.key])}B · {' '.join(p.states) or 'no state'}", fs=10.5)
-    notes = "Bold outline: the person's assigned states (dashed dark: a state shared by two people on this page).  "
-    if shared:
-        notes += f"Dark ZIPs: {len(shared):,} ZIP{'s' if len(shared) > 1 else ''} held by two people on this page, ${b(sum(d.cell[z][channel] for z in shared if z in d.cell))}B."
+    legend(fig, d, people, col, channel, zips, usd)
+    if pairs:
+        pairs_table(fig, pairs, 0.236)
     else:
-        notes += "No ZIP on this page is held by two of these people."
-    wm.note(fig, y - 0.004, notes, width=52)
+        fig.text(0.02, 0.236, "No contested pairs: no ZIP of this channel is held by two of these people.", fontsize=11, fontweight="bold", color=DARK, va="top")
+    for i, (name, box) in enumerate(shown):
+        inset(fig, geo, (0.30 + 0.16 * i, 0.075, 0.134, 0.15), box, None, held, zips, name, col)
     outside = sum(1 for p in people for zz in d.today[p.key].values() for z in zz if z not in geo.zips)
-    wm.foot(fig, f"$ today = the {CH_NAME[channel]} dollars (channel rule, #155) in the ZIPs of the person's territory today.  {outside:,} ZIPs that are not ZCTAs have no shape: their $ is counted, "
-                 "they are not drawn.  Where the two firms both hold a ZIP, each firm's people are on their own page.")
+    wm.foot(fig, f"$ today = the {CH_NAME[channel]} dollars (channel rule, #155) in the ZIPs of the person's territory today.  Contested $ is shown once on the map (each ZIP's $ counted once); the pairs overlap: "
+                 f"a ZIP held by three people is in three pairs.  Bold outline: a person's assigned states (dashed dark: a state shared by two or more people on this page).  "
+                 f"{outside:,} ZIPs that are not ZCTAs have no shape: their $ is counted, they are not drawn.")
     return fig
 
 
@@ -344,7 +445,7 @@ def cover(d, page_of):
         y = wr.para(fig, 0.035, y, "•  " + t, 140, 14.5, gap=0.008)
     y -= 0.01
     y = wr.para(fig, 0.02, y, "What is in this PDF", 200, 17, bold=True, gap=0.004)
-    toc = [f"1  The shortlisted wholesalers and their territories today: national p.{page_of['nat_map_CRBG']}, WH p.{page_of['wh_map']}, regional p.{page_of['reg_map_CRBG']}.",
+    toc = [f"1  The shortlisted wholesalers and their territories today: national p.{page_of['nat_map']}, WH p.{page_of['wh_map']}, regional p.{page_of['reg_map']}.",
            f"2  Open items: what no one covers p.{page_of['open_map']}, the open decisions p.{page_of['open_list_1']} to {page_of['open_list_4']}.",
            f"3  Scenarios and options: the three scenarios p.{page_of['scen']}, the WH options p.{page_of['wh_cover']} to {page_of['wh_notes']}, national and regional p.{page_of['next']}.",
            f"   What was not checked, and the data date: p.{page_of['end']}."]
@@ -542,7 +643,7 @@ def closing(d, page_of):
              ("The draft assignment is older.", "results/draft/2026-11-19-exfixed/ was built on the 2026-11-19 run, not the 2026-11-24 one." +
               (f"  It has national {d.m1['NATIONAL'][1]} of {d.m1['NATIONAL'][0]}, WH {d.m1['WH'][1]} of {d.m1['WH'][0]}, regional {d.m1['WIFI'][1]} of {d.m1['WIFI'][0]} one piece." if d.m1 else "")),
              ("The NEW_DIST check has not been run.", "Until it is, the WH $ rests on NEW_DIST as the table has it (open decision, page " + str(page_of["open_list_4"]) + ")."),
-             ("Today's territories are the owner's run.", f"Everything on pages {page_of['nat_map_CRBG']} to {page_of['open_list_4']} comes from the run of {RUN} (gap_person, gap_cell, gap_summary, seat_plan, territory_today), "
+             ("Today's territories are the owner's run.", f"Everything on pages {page_of['nat_map']} to {page_of['open_list_4']} comes from the run of {RUN} (gap_person, gap_cell, gap_summary, seat_plan, territory_today), "
               f"scenario {SCEN}, the {EST} estimate, no fixed annuity.  A ZIP that is not a ZCTA has no shape: its $ is counted, not drawn."),
              ("Masking.", "R-keys, NEW-k and opportunity $ only.  No wholesaler names, no sales.")]
     y = 0.885
@@ -557,8 +658,8 @@ def closing(d, page_of):
 def plan_pages(d):
     """The page keys in order, (key, section)."""
     out = [("cover", "cover")]
-    for ch, maps in (("NATIONAL", ("nat_map_CRBG", "nat_map_EQH")), ("WH", ("wh_map",)), ("REGIONAL", ("reg_map_CRBG", "reg_map_EQH"))):
-        out += [(m, "today") for m in maps]
+    for ch, m in (("NATIONAL", "nat_map"), ("WH", "wh_map"), ("REGIONAL", "reg_map")):
+        out.append((m, "today"))
         n = len(people_of(d, ch))
         out += [(f"{ch}_table_{i}", "today") for i in range((n + ROWS_PER_PAGE - 1) // ROWS_PER_PAGE)]
     out += [("open_map", "open"), ("open_list_1", "open"), ("open_list_2", "open"), ("open_list_3", "open"), ("open_list_4", "open"), ("scen", "scen")]
@@ -581,11 +682,8 @@ def build(data, draft, results, ref, png=None):
     wr_pages = {"cover": {n: page_of[f"wh_{n}"] for n in (*wr.ORDER, "b10")} | {"compare": page_of["wh_compare"], "notes": page_of["wh_notes"]}}
     made = {}
     made["cover"] = cover(d, page_of)
-    made["nat_map_CRBG"] = territory_map(geo, d, "NATIONAL", "CRBG", "National: the shortlist's territories today, CRBG people")
-    made["nat_map_EQH"] = territory_map(geo, d, "NATIONAL", "EQH", "National: the shortlist's territories today, EQH people")
-    made["wh_map"] = territory_map(geo, d, "WH", None, "WH: the shortlist's territories today")
-    made["reg_map_CRBG"] = territory_map(geo, d, "REGIONAL", "CRBG", "Regional: the shortlist's territories today, CRBG people")
-    made["reg_map_EQH"] = territory_map(geo, d, "REGIONAL", "EQH", "Regional: the shortlist's territories today, EQH people")
+    for k, ch, name in (("nat_map", "NATIONAL", "National"), ("wh_map", "WH", "WH"), ("reg_map", "REGIONAL", "Regional")):
+        made[k] = channel_map(geo, d, ch, f"{name}: the shortlist's territories today, CRBG and EQH together")
     for ch in ("NATIONAL", "WH", "REGIONAL"):
         for i, f in enumerate(table_pages(d, ch)):
             made[f"{ch}_table_{i}"] = f

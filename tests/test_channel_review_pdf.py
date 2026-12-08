@@ -3,9 +3,11 @@ prints SKIP).  Checks, each against a second read of the CSVs by `csv` only:
   masking   no names file or dashboard is opened while the pages are made, no column of the files read looks like a name, the source names no such file, and every person
             label on the pages is an R-key or NEW-k that the run's files carry;
   section 1 every R-key of gap_person.csv for the scenario (CRBG estimate) is on a table page, once, under its own channel;
+  section 1b the contested $ on each channel's map page is the sum of the channel's $ over the ZIPs two or more of its shortlisted people hold today (counted here from territory_today.csv
+            and gap_cell.csv); each person is in the legend once with their firm; the pairs table's top 8 are the ZIP-level pairs counted here, each ZIP in full for each pair;
   section 2 the open $ of the map (per state and in all) is the sum of the gap_cell.csv rows with CHANNEL OPEN, and the OPEN SEAT classes of gap_summary.csv agree;
   section 3 the scenario page's covered/overlap/held/gap/open per scenario and its total are the gap_cell.csv sums by CLASS, for all three scenarios.
-The full 26-page build (about a minute) runs with TD_SLOW=1."""
+The full 24-page build (about a minute) runs with TD_SLOW=1."""
 import builtins
 import collections
 import csv
@@ -106,6 +108,66 @@ def test_section_1_every_person_once():
     assert {k: v for k, v in seen.items()} == {k: [c] for k, c in want.items()}, {k: v for k, v in seen.items() if v != [want[k]]}
 
 
+def test_section_1_contested_dollars():
+    if not have_data():
+        return
+    import channel_review_pdf as cr
+    try:
+        import wh_grow_figs as figs
+        geo = figs.geo_shapes()
+    except Exception as e:                                             # no shapes in this checkout
+        print(f"SKIP  test_section_1_contested_dollars: {e!r}")
+        return
+    d = cr.read(DATA, DRAFT)
+    people = {r["HOLDER"]: r for r in rows("gap_person.csv") if r["EST_SOURCE"] == EST}
+    chan = {"NATIONAL": "NATIONAL", "WH": "WH", "WIFI": "REGIONAL"}
+    terr = {"NATIONAL": {"WH", "FI"}, "WIFI": {"WH", "FI"}, "WH": {"WH"}}
+    holders = collections.defaultdict(lambda: collections.defaultdict(set))             # channel -> ZIP -> {R-keys}
+    for r in rows("territory_today.csv"):
+        p = people.get(r["HOLDER"])
+        if p and r["KEPT"] == "Y" and r["TERR_CHANNEL"] in terr[p["ROLE"]]:
+            holders[chan[p["ROLE"]]][r["ZIP_CODE"]].add(r["HOLDER"])
+    usd = collections.defaultdict(collections.Counter)                                  # channel -> ZIP -> $
+    for r in rows("gap_cell.csv"):
+        if r["EST_SOURCE"] == EST and r["CHANNEL"] != "OPEN":
+            usd[r["CHANNEL"]][r["ZIP_CODE"]] += float(r["MM_OPP"])
+    keys = set(people) | {r["HOLDER"] for r in rows("seat_plan.csv") if r["HOLDER"]}
+    for ch, title in (("NATIONAL", "National"), ("WH", "WH"), ("REGIONAL", "Regional")):
+        multi = {z: ks for z, ks in holders[ch].items() if len(ks) > 1}
+        want_usd, want_n = sum(usd[ch][z] for z in multi), len(multi)
+        fig = cr.channel_map(geo, d, ch, title)
+        t = texts(fig)
+        assert cr.CONTESTED_LABEL in t, (ch, t[:20])
+        if multi:
+            m = [re.fullmatch(r"\$([\d.]+)B in ([\d,]+) ZIPs?, each ZIP's \$ counted\s+once", re.sub(r"\s+", " ", x)) for x in t]
+            m = [x for x in m if x]
+            assert len(m) == 1, (ch, [x for x in t if "counted" in x])
+            assert abs(float(m[0].group(1)) - want_usd / 1e9) < 0.006 and int(m[0].group(2).replace(",", "")) == want_n, (ch, m[0].groups(), want_usd / 1e9, want_n)
+        else:
+            assert want_n == 0 and any(x.startswith("No ZIP") for x in t) and any(x.startswith("No contested pairs") for x in t), ch
+        # the pairs: each ZIP in full for each pair of its holders, the top 8 by $
+        pair = collections.defaultdict(lambda: [0.0, 0])
+        for z, ks in multi.items():
+            ks = sorted(ks, key=lambda k: int(k[1:]))
+            for i, a in enumerate(ks):
+                for c in ks[i + 1:]:
+                    pair[a, c][0] += usd[ch][z]
+                    pair[a, c][1] += 1
+        top = sorted(pair.items(), key=lambda kv: (-kv[1][0], int(kv[0][0][1:]), int(kv[0][1][1:])))[:8]
+        got = cr.contested(d, ch)[2][:8]
+        assert [(a, c, n) for _, a, c, n in got] == [(a, c, v[1]) for (a, c), v in top], (ch, got, top)
+        assert all(abs(u - v[0]) < 1 for (u, *_), (_, v) in zip(got, top))
+        for tt in t:
+            assert not re.search(r"own page", tt), tt                                   # the old "each firm's people are on their own page" note is gone
+        # the legend: one row per person, with the firm tag
+        legend = [x for x in t if re.match(r"R\d+ · (CRBG|EQH) · \$", x)]
+        assert sorted(x.split(" · ")[0] for x in legend) == sorted(k for k, p in people.items() if chan[p["ROLE"]] == ch), ch
+        assert all(x.split(" · ")[1] == people[x.split(" · ")[0]]["SOURCE"] for x in legend), ch
+        for x in t:
+            for tok in re.findall(r"\b[RN][A-Z]*-?\d+\b", x):
+                assert tok in keys or re.fullmatch(r"NEW-\d+", tok), (ch, tok)
+
+
 def test_section_2_open_dollars_tie():
     if not have_data():
         return
@@ -165,7 +227,8 @@ def test_full_build():
     ref = os.path.join(TD_REPO, "reference", "2025")
     pages, d = cr.build(DATA, DRAFT, res, ref)
     keys = [k for k, _, _ in pages]
-    assert keys[0] == "cover" and keys[-1] == "end" and len(keys) == len(set(keys)), keys
+    assert keys[0] == "cover" and keys[-1] == "end" and len(keys) == len(set(keys)) == 24, keys
+    assert [k for k in keys if "map" in k] == ["nat_map", "wh_map", "reg_map", "open_map"], keys                    # one map page per channel
     assert {"wh_cover", "wh_b12w", "wh_b10", "next"} <= set(keys)
     for k, _, fig in pages:
         assert any(t.startswith("page ") or "page " in t for t in texts(fig)), k                # every page carries its number
