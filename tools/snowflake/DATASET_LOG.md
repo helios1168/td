@@ -2147,3 +2147,12 @@ attributed $ / 11 and / 12, which was too low while seats are open: the 7 WH peo
 estimate, without FIXED), so WH's base was $0.30B and R68 (NJ) showed a load of 5.57; on the $1.0B base it is 0.74 before the
 area adjustment. Loads in runs before this change are not comparable for national and WH.
 
+### 2026-12-08: California national and regional only; WH stays at 12
+
+Owner, 2026-12-08 (#154): "the California is targeting 5 wholesalers in national", then "Yes let's do CA as 5 national
+and the rest regional. For wirehouses we still want 12 WH". Read as: CA has no WH person; its NEW_DIST WH opportunity
+($1.18B, CRBG estimate, without FIXED) goes to national with Wells FI, Wells WH and National (Chase) (5 nationals, about
+$1.05B each), and its FI to regional. Not yet built: 07 attributes CA's WH cells to REGIONAL (no WH person there). The
+WH channel is planned without CA at K 12: $10.15B, $0.846B per territory, under the settled WH band's floor ($0.85B,
+#130) on average, so the band or the target needs the owner's word.
+
