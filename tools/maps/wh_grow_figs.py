@@ -145,7 +145,7 @@ def draw_variant(graph, res, adj, out, date):
             y = y_top
         flag = "in band" if r["IN_BAND"] == "Y" else ("BELOW BAND" if r["CRBG_USD"] < lo else "ABOVE BAND")
         flag += "; $1.0B band " + ("in" if r["IN_BAND_1B"] == "Y" else "out")
-        m1 = "M1 PASS" if r["PIECES"] == 1 else f"M1 FAIL {r['PIECES']} pieces, largest detached {r['LARGEST_DETACHED_TAU']:.3f} tau"
+        m1 = "M1 PASS" if r["PIECES"] == 1 else f"M1 FAIL {r['PIECES']} pieces, detached {r['LARGEST_DETACHED_TAU']:.2f} τ"
         split = set(r["SPLIT_STATES"].split())
         states = " ".join(s + ("*" if s in split else "") for s in r["STATES"].split())
         y = wm.key(fig, y, [col[t]], f"{t} · ${b(r['CRBG_USD'])}B · load {r['LOAD']:.2f}", f"{flag} · {m1}\n{textwrap.fill(states, 38)}", x, 10)

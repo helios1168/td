@@ -1501,3 +1501,68 @@ territory that holds the anchor. All $ is in a territory.
 
 **Not done, and caveats.** The `td.audit` neck checks and `tools/mandates` were not run on these maps. `tools/snowflake/explore/new_dist_check.sql` (not
 yet run) may change the WH $ (a missing NEW_DIST override); then the variants are re-run.
+
+## 2026-12-08: WH plan under the channel rule, 12 territories, target re-centred (#154, #155)
+
+Supersedes the 2026-12-07 entry above (its figures and `results/wh/2026-12-07/` stay as they were). `tools/maps/wh_grow.py` on the owner's 2026-11-24 run
+without FIXED (`data/safe/wh_2026-11-24/`, keys and $ only), scenario CA1_R105R, under the owner's 2026-12-08 decisions: **CA has no WH territory** (its ZIPs are
+in none, its wirehouse $ is not counted; `tools/channel_rule.csv`, `tests/test_channel_rule.py`), **12 WH territories** (the 7 shortlisted + 5 new),
+**τ = WH $ / 12** (#154, "Let's go with A for now"). WH $ (channel rule: wirehouse $ outside CA, plus Wells WH where no national is assigned) is
+$10.3239B CRBG ($10.3099B EQH); τ = $0.8603B, **IN_BAND** = τ ± 15% = $0.731B-$0.989B; **IN_BAND_1B** = the settled $0.85B-$1.15B (#130), beside it, information
+only. LOAD = CRBG $ / τ. Variants a12 (R68 keeps the 69 Manhattan ZCTAs it holds today) and b12 (R131 takes them) only.
+
+Results `results/wh/2026-12-08/<a12|b12>/` (`wh_ledger.csv.gz`, `wh_summary.csv` with a GROWTH column, `wh_m1.csv` one row per piece), `wh_run.json`.
+Figures: [a12](figures/2026-12-08_wh_a12.png), [b12](figures/2026-12-08_wh_b12.png), [side by side](figures/2026-12-08_wh_compare.png).
+Regenerate (about 7 minutes, the core's solves): `"$TD_PY" -u tools/maps/wh_grow.py --variant all --out results/wh/2026-12-08 --figs docs/figures --cache <pickle>`.
+
+**In band, not in band, M1.** CRBG $B (load); EQH is in the summary.
+
+| Territory | a12 | b12 | states (a12; b12 where it differs) |
+|---|---|---|---|
+| R13 | 0.762 (0.885) | same | TX OK |
+| R16 | 0.838 (0.974) | same | NC SC VA |
+| R18 | 0.770 (0.895) | same | MD DC DE WV |
+| R37 | 0.765 (0.889) | same | OH KY IN |
+| R68 | **1.497 (1.740) OUT** | **1.131 (1.315) OUT** | NJ* NY* PA*; b PA NJ* NY* |
+| R72 | 0.753 (0.876) | 0.942 (1.095) | New England + NY*; b + NJ* |
+| R131 | 0.759 (0.882) | 0.936 (1.088) | NJ* PA* NY*; b NY* NJ* |
+| NEW-1 | 0.766 (0.890) | same | CO AZ WA KS NV UT NM OR |
+| NEW-2 | 0.931 (1.082) | same | MI MN WI IA ID MT ND |
+| NEW-3 | 0.834 (0.969) | same | IL TN MO NE SD WY |
+| NEW-4 | 0.775 (0.900) | same | FL* LA AL MS AR |
+| NEW-5 | 0.875 (1.017), **M1 FAIL** | same, **M1 FAIL** | FL* GA |
+| in band (τ ± 15%) | 11 of 12 | 11 of 12 | |
+| in the $1.0B band (info) | 2 of 12 (NEW-2, NEW-5) | 5 of 12 (R68, R72, R131, NEW-2, NEW-5) | |
+| M1 one piece | **11 of 12** | **11 of 12** | |
+
+(* = part of the state. The new ones are numbered west to east.) The 12 sum to $10.3239B CRBG, $10.3099B EQH; all $ is in a territory; the committed ledgers
+hold one territory per ZCTA of the 31,497 outside CA and none for the 1,803 CA ZCTAs, plus the 26 ZIPs that are no ZCTA, with their anchor.
+
+**M1 fails for NEW-5 (FL GA), in both variants.** Two pieces: 399 ZCTAs (the south of FL) $0.613B, and 751 ZCTAs (GA) $0.262B, **0.305 τ** detached
+(red on the map). The realizer's own cause is *corridor* (`td.realize`: GA is held whole by NEW-5 and the FL share the core drew for NEW-5 does not reach it, because the
+other FL share, NEW-4's, takes the north of FL). **NEW-5 is not an eligible territory and neither variant is a shippable map.** Two further runs of the core, kept in
+`results/wh/2026-12-08/tried/` (summary, M1 and run files only), did not remove it: with the support FL+GA banned (`--ban FL+GA`, the core's own tool) the master
+chose FL+GA+TN, which left a corridor piece of 1,389 ZCTAs, $0.432B, 0.502 τ, and NEW-1 at $0.717B (out of band); with `--free-share 0.25` the plan was FL+GA again at δ 0.182,
+the same piece. Whether FL (1.013B, over any band) can be drawn with GA is a core question; no other fix was made. No greedy fallback was used anywhere.
+
+**Growth of the four, by the rule** (start at the assigned state; add a whole neighbouring state: first one the person holds WH territory in today, most $ held first,
+else the one that brings the total closest to τ; stop in τ ± 15% or when the next would not bring the total nearer τ; the person with the least $ goes first; no state shared; the Northeast
+and CA are not taken; neighbour = 25 km of state line, `wh_maps.neighbours`). The reasons are printed and in the GROWTH column.
+- R13: TX 0.715, OK (holds $0.046B there today) = 0.762, in band.
+- R16: NC 0.426, SC (holds $0.132B) = 0.558, VA (holds $0.116B) = 0.838, in band.
+- R18: MD 0.396, DC (holds $0.261B) = 0.656, DE (holds $0.075B) = 0.730 (just under $0.731B), WV (holds none; closest to τ) = 0.770, in band. R16 took VA before R18 could (least $ goes first), so R18 does not hold the $0.16B in VA it holds today.
+- R37: OH 0.434, KY (holds $0.189B) = 0.624, IN (holds $0.131B) = 0.765, in band. MI ($0.329B) is left to the rest.
+
+**Northeast** (NJ NY PA CT MA RI NH ME VT, $3.009B, at ZIP level among R68, R131, R72, aiming at τ each): **three territories cannot all be in band here**: 3 × $0.989B =
+$2.967B < $3.009B. a12: R68 $1.497B (greedy $1.257B, the Manhattan piece joined by a 6-ZIP bridge, swap pass moved 2 ZIPs), R131 $0.759B, R72 $0.753B; the pinned
+Manhattan ZIPs leave R131 nothing it holds today. b12: R68 $1.131B, R131 $0.936B, R72 $0.942B (4 swaps). R68 is out of the τ band in both and in the $1.0B band only in b12.
+
+**The rest** (27 states, every CONUS ZCTA outside CA, the grown 4 and the Northeast; $4.180B), K = 5 by the td core, τ = $0.836B. **The uniform band δ 0.15 is proved
+infeasible** (`td.master.plan`), so the plan was made at the core's smallest feasible δ, `td.master.smallest_delta` 0.1628 (lower bound 0.1628), rounded up to **δ 0.163**:
+band $0.700B-$0.972B, proved optimal at `mip_rel_gap` 0 in 358 s; the five came out $0.766B-$0.931B. Free (splittable) states: FL and IL (> 0.5 of the core's τ).
+**Caps** (raised from the WH scenarios' 6 states and 900 km, as on 2026-12-07): support size 8, distance 3,500 km; η 0.25. The 5 new are (supports) FL+GA, AL+AR+FL+LA+MS,
+IL+MO+NE+SD+TN+WY, IA+ID+MI+MN+MT+ND+WI, AZ+CO+KS+NM+NV+OR+UT+WA. The δ used for the new five (0.163) is above 0.15; the 7 are judged on τ ± 15% regardless. 26 ZIPs that are no ZCTA
+($0.168B) go with their anchor as before.
+
+**Not done.** The `td.audit` neck checks and `tools/mandates` were not run; M1 here is `audit.district_pieces` only. The unit-level connectivity of the core's supports is not
+evidence for the ZIP level, as NEW-5 shows. `tools/snowflake/explore/new_dist_check.sql` (a possibly missing NEW_DIST override) has not been run; it could change the WH $.

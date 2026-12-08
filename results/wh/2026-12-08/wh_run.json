@@ -1,0 +1,294 @@
+{
+ "tau": 860327145.105,
+ "wh_usd_crbg": 10323925741.26,
+ "wh_usd_eqh": 10309857900.76,
+ "no_wh_states": [
+  "CA"
+ ],
+ "grown": {
+  "R18": {
+   "states": [
+    "MD",
+    "DC",
+    "DE",
+    "WV"
+   ],
+   "why": [
+    [
+     "MD",
+     "assigned"
+    ],
+    [
+     "DC",
+     "holds $0.261B there today; state $0.260B, total $0.656B"
+    ],
+    [
+     "DE",
+     "holds $0.075B there today; state $0.075B, total $0.730B"
+    ],
+    [
+     "WV",
+     "none held today; closest to \u03c4; state $0.040B, total $0.770B"
+    ],
+    [
+     "-",
+     "stop: $0.770B is in $0.731B-$0.989B"
+    ]
+   ]
+  },
+  "R16": {
+   "states": [
+    "NC",
+    "SC",
+    "VA"
+   ],
+   "why": [
+    [
+     "NC",
+     "assigned"
+    ],
+    [
+     "SC",
+     "holds $0.132B there today; state $0.132B, total $0.558B"
+    ],
+    [
+     "VA",
+     "holds $0.116B there today; state $0.280B, total $0.838B"
+    ],
+    [
+     "-",
+     "stop: $0.838B is in $0.731B-$0.989B"
+    ]
+   ]
+  },
+  "R37": {
+   "states": [
+    "OH",
+    "KY",
+    "IN"
+   ],
+   "why": [
+    [
+     "OH",
+     "assigned"
+    ],
+    [
+     "KY",
+     "holds $0.189B there today; state $0.189B, total $0.624B"
+    ],
+    [
+     "IN",
+     "holds $0.131B there today; state $0.141B, total $0.765B"
+    ],
+    [
+     "-",
+     "stop: $0.765B is in $0.731B-$0.989B"
+    ]
+   ]
+  },
+  "R13": {
+   "states": [
+    "TX",
+    "OK"
+   ],
+   "why": [
+    [
+     "TX",
+     "assigned"
+    ],
+    [
+     "OK",
+     "holds $0.046B there today; state $0.046B, total $0.762B"
+    ],
+    [
+     "-",
+     "stop: $0.762B is in $0.731B-$0.989B"
+    ]
+   ]
+  }
+ },
+ "rest": {
+  "delta_asked": 0.15,
+  "delta_star": 0.162844913492124,
+  "delta_star_lower": 0.1627825595431331,
+  "k": 5,
+  "tau": 835986965.034,
+  "band": [
+   699721089.733458,
+   972252840.334542
+  ],
+  "free": [
+   "FL",
+   "IL"
+  ],
+  "status": "optimal",
+  "seconds": 358.5,
+  "allocation": [
+   5
+  ],
+  "max_size": 8,
+  "max_dist_km": 3500.0,
+  "delta": 0.163,
+  "supports": {
+   "FL+GA#1": [
+    "FL",
+    "GA"
+   ],
+   "AL+AR+FL+LA+MS#1": [
+    "AL",
+    "AR",
+    "FL",
+    "LA",
+    "MS"
+   ],
+   "IL+MO+NE+SD+TN+WY#1": [
+    "IL",
+    "MO",
+    "NE",
+    "SD",
+    "TN",
+    "WY"
+   ],
+   "IA+ID+MI+MN+MT+ND+WI#1": [
+    "IA",
+    "ID",
+    "MI",
+    "MN",
+    "MT",
+    "ND",
+    "WI"
+   ],
+   "AZ+CO+KS+NM+NV+OR+UT+WA#1": [
+    "AZ",
+    "CO",
+    "KS",
+    "NM",
+    "NV",
+    "OR",
+    "UT",
+    "WA"
+   ]
+  },
+  "realize_pieces": [
+   [
+    "FL+GA#1",
+    751,
+    262170978.15,
+    "corridor"
+   ]
+  ],
+  "method": "td core on the whole rest, uniform band widened from 0.15 to 0.163 (the core's smallest feasible delta)",
+  "states": [
+   "AL",
+   "AR",
+   "AZ",
+   "CO",
+   "FL",
+   "GA",
+   "IA",
+   "ID",
+   "IL",
+   "KS",
+   "LA",
+   "MI",
+   "MN",
+   "MO",
+   "MS",
+   "MT",
+   "ND",
+   "NE",
+   "NM",
+   "NV",
+   "OR",
+   "SD",
+   "TN",
+   "UT",
+   "WA",
+   "WI",
+   "WY"
+  ],
+  "free_share": 0.5,
+  "plan_band": {
+   "NEW-5": "0.700-0.972",
+   "NEW-4": "0.700-0.972",
+   "NEW-2": "0.700-0.972",
+   "NEW-1": "0.700-0.972",
+   "NEW-3": "0.700-0.972"
+  }
+ },
+ "a12": {
+  "ne": {
+   "reason": {
+    "seed": 2384,
+    "grown": 3719
+   },
+   "pinned": 69,
+   "seeds": {
+    "R68": 360,
+    "R131": 178,
+    "R72": 1846
+   },
+   "greedy": {
+    "R68": 1256549001.3,
+    "R131": 999463651.3499999,
+    "R72": 753350159.21
+   },
+   "repaired": 1,
+   "bridge": [
+    [
+     69,
+     6,
+     0.0,
+     true
+    ]
+   ],
+   "repaired_usd": {
+    "R68": 1511839274.2699995,
+    "R131": 744173378.38,
+    "R72": 753350159.21
+   },
+   "swap_needed": true,
+   "after": {
+    "R68": 1497216126.2699995,
+    "R131": 758796526.38,
+    "R72": 753350159.21
+   }
+  },
+  "ne_swaps": 2,
+  "seconds": 0.2
+ },
+ "b12": {
+  "ne": {
+   "reason": {
+    "seed": 2384,
+    "grown": 3719
+   },
+   "pinned": 69,
+   "seeds": {
+    "R68": 291,
+    "R131": 247,
+    "R72": 1846
+   },
+   "greedy": {
+    "R68": 1143122521.3500001,
+    "R131": 929361052.7800004,
+    "R72": 936879237.73
+   },
+   "repaired": 0,
+   "bridge": [],
+   "repaired_usd": {
+    "R68": 1143122521.3500001,
+    "R131": 929361052.7800004,
+    "R72": 936879237.73
+   },
+   "swap_needed": true,
+   "after": {
+    "R68": 1130997987.1900003,
+    "R131": 936262142.2500005,
+    "R72": 942102682.4200001
+   }
+  },
+  "ne_swaps": 4,
+  "seconds": 0.2
+ }
+}
