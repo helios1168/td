@@ -339,24 +339,25 @@ def core_instance(graph, states, usd, k, delta=BAND_FRAC, max_size=8, max_dist_k
     return tdspec.build(tdspec.parse(raw), ext, graph=sub), free, {"max_size": max_size, "max_dist_km": max_dist_km, "delta": delta}
 
 
-def carve_core(graph, states, usd, k, log=print, time_limit=1800.0, widen=False, **kw):
+def carve_core(graph, states, usd, k, log=print, time_limit=1800.0, widen=False, banned=(), **kw):
     """({zip: district} over the ZCTAs of `states`, info) from the td core (`core_instance`): td.master.plan at mip_rel_gap 0 (trap 12),
-    td.realize.realize, td.territory.own_territory.  Raises RuntimeError with the solver's status when the master has no plan at the band asked,
+    td.realize.realize, td.territory.own_territory.  `banned`: supports (sets of states) the master may not use (td.master `banned`, the core's own
+    tool for a support whose ZIP realization fails; each is declared in info).  Raises RuntimeError with the solver's status when the master has no plan at the band asked,
     unless `widen`: then the core's smallest feasible δ (td.master.smallest_delta) is rounded up to three decimals and the plan is made there; the
     asked δ, δ* and the δ used are in info, never hidden (OD1: a run at another δ declares it)."""
     from td import master, realize, territory
     inst, free, caps = core_instance(graph, states, usd, k, **kw)
     t0 = time.time()
-    plan, rep = master.plan(inst, "WH", mip_rel_gap=0.0, time_limit=time_limit)
-    info = {"delta_asked": caps["delta"]}
+    plan, rep = master.plan(inst, "WH", mip_rel_gap=0.0, time_limit=time_limit, banned=banned)
+    info = {"delta_asked": caps["delta"], "banned": [sorted(b) for b in banned]}
     if plan is None and widen and rep["status"] == "infeasible":
-        star = master.smallest_delta(inst, "WH", time_limit=time_limit)
+        star = master.smallest_delta(inst, "WH", time_limit=time_limit, banned=banned)
         if star.delta is None:
             raise RuntimeError(f"td.master.smallest_delta: no feasible delta for K={k} ({star.status})")
         used = math.ceil(star.delta * 1000 - 1e-9) / 1000
         info.update(delta_star=star.delta, delta_star_lower=star.lower)
         inst, free, caps = core_instance(graph, states, usd, k, **{**kw, "delta": used})
-        plan, rep = master.plan(inst, "WH", mip_rel_gap=0.0, time_limit=time_limit)
+        plan, rep = master.plan(inst, "WH", mip_rel_gap=0.0, time_limit=time_limit, banned=banned)
     ch = inst.channels["WH"]
     info.update(k=k, tau=ch.tau, band=ch.band, free=free, status=rep["status"], seconds=round(time.time() - t0, 1),
                 allocation=inst.report["components"]["WH"]["allocation"], **caps)
@@ -368,6 +369,7 @@ def carve_core(graph, states, usd, k, log=print, time_limit=1800.0, widen=False,
     d = realize.realize(inst, plan, xy)
     territory.own_territory(inst, plan, d, xy, dict(zip(rows.index, rows["state"])))
     info["supports"] = {c.name: sorted(c.support) for c in plan.copies}
+    info["realize_pieces"] = [(p.district, len(p.zips), round(p.mass, 2), p.cause) for p in d.pieces]    # the realizer's own detached pieces, with the cause
     log(f"core K={k} on {len(states)} states: {info['status']} in {info['seconds']} s, tau ${ch.tau / 1e9:.3f}B, delta {caps['delta']:g} "
         f"(asked {info['delta_asked']:g}), delta* {info.get('delta_star', float('nan')):.4f}, band ${ch.band[0] / 1e9:.3f}B-${ch.band[1] / 1e9:.3f}B, free {free}, max_size {caps['max_size']}, "
         f"max_dist_km {caps['max_dist_km']:g}")
@@ -558,7 +560,7 @@ def rest_states(graph, grown, no_wh=NO_WH):
     return [s for s in tdspec.CONUS_STATES if s not in used]
 
 
-def carve(graph, adj, d, grown, k, method, log=print):
+def carve(graph, adj, d, grown, k, method, log=print, free_share=0.5, banned=()):
     """({zip: 'NEW-n'}, info) for the rest at K_new = k.  'core': the td core on the whole rest, uniform band δ 0.15 around the rest's $ / k; when
     the master is proved infeasible the plan is made at the core's smallest feasible δ (`carve_core`, widen), info holds δ asked, δ* and δ used.
     'greedy': `carve_greedy`, the labelled fallback.  info['plan_band'] {territory: text} is the band each was planned in."""
@@ -573,9 +575,9 @@ def carve(graph, adj, d, grown, k, method, log=print):
         return owner, info
     ref = geo.read_reference().set_index("zcta")
     xy = dict(zip(ref.index, zip(ref["x"].astype(float), ref["y"].astype(float))))
-    raw, info = carve_core(graph, states, d.eff, k, log=log, widen=True)
-    info["method"] = "td core on the whole rest, uniform band" + (f" widened from {info['delta_asked']:g} to {info['delta']:g} (the core's smallest feasible delta)" if "delta_star" in info else "")
-    info["states"] = states
+    raw, info = carve_core(graph, states, d.eff, k, log=log, widen=True, free_share=free_share, banned=banned)
+    info["method"] = "td core on the whole rest, uniform band" + (f" widened from {info['delta_asked']:g} to {info['delta']:g} (the core's smallest feasible delta)" if "delta_star" in info else "") + (f", supports {', '.join('+'.join(sorted(b)) for b in banned)} banned" if banned else "")
+    info["states"], info["free_share"] = states, free_share
     names = rename(raw, xy)
     info["plan_band"] = {names[j]: f"{info['band'][0] / 1e9:.3f}-{info['band'][1] / 1e9:.3f}" for j in set(raw.values())}
     return {z: names[j] for z, j in raw.items()}, info
@@ -605,7 +607,7 @@ def run_variant(name, graph, adj, d, grown, why, rest, tau, out, log=print):
     check_ties(rows, outside, d)
     write_all(os.path.join(out, name), graph, owner, strays, d, rows, m1_rows(pieces, tau))
     res = dict(name=name, owner=owner, strays=strays, stray_usd=sum(d.usd.get(z, 0.0) for z in strays), rows=rows, pieces=pieces, outside=outside, ne=ne, rest=info,
-               tau=tau, why=why, seconds=round(time.time() - t0, 1))
+               tau=tau, mass=d.eff, why=why, seconds=round(time.time() - t0, 1))
     log(report(res))
     return res
 
@@ -657,6 +659,8 @@ def main(argv=None):
     ap.add_argument("--figs", default=os.path.join(ROOT, "docs", "figures"), help="where the PNGs go; 'none' draws no figure")
     ap.add_argument("--ref", default=os.path.join(os.environ.get("TD_REPO", ROOT), "reference", "2025"))
     ap.add_argument("--cache", help="a pickle for the carve of the rest (read when it exists, else written): the K=5 solve takes minutes")
+    ap.add_argument("--free-share", type=float, default=0.5, help="a rest state is splittable when its $ exceeds this share of the core's tau (0.5; the 2026-12-07 K=5 run used 0.25)")
+    ap.add_argument("--ban", action="append", default=[], metavar="FL+GA", help="a support the core's master may not use (repeatable), after its ZIP realization left a corridor piece")
     ap.add_argument("--rest", default="core", choices=["core", "greedy"], help="how the rest is carved; greedy is the labelled fallback")
     a = ap.parse_args(argv)
     no_wh = a.no_wh_states.split()
@@ -673,9 +677,9 @@ def main(argv=None):
     grown, why = grow_states(SEED_STATE, by_state, held_by_state(d), state_nbrs(states), tau, barred=set(NORTHEAST) | set(no_wh))
     for p in sorted(grown, key=da.keynum):
         print(f"  {p}: " + " ".join(grown[p]) + f" = ${sum(by_state[s] for s in grown[p]) / 1e9:.3f}B\n      " + growth_text(why[p]), flush=True)
-    key = (tuple(sorted((p, tuple(v)) for p, v in grown.items())), tuple(no_wh), a.rest)
+    key = (tuple(sorted((p, tuple(v)) for p, v in grown.items())), tuple(no_wh), a.rest, a.free_share, tuple(a.ban))
     cached = pickle.load(open(a.cache, "rb")) if a.cache and os.path.exists(a.cache) else None
-    rest = cached["rest"] if cached and cached["key"] == key else carve(graph, adj, d, grown, 5, a.rest)
+    rest = cached["rest"] if cached and cached["key"] == key else carve(graph, adj, d, grown, 5, a.rest, free_share=a.free_share, banned=[b.split("+") for b in a.ban])
     if a.cache:
         pickle.dump({"key": key, "rest": rest}, open(a.cache, "wb"))
     results = {n: run_variant(n, graph, adj, d, grown, why, rest, tau, a.out) for n in names}

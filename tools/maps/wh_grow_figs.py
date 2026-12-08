@@ -1,9 +1,10 @@
 """tools/maps/wh_grow_figs.py (issue #154): the maps `wh_grow.py` draws, one PNG per variant and one comparison table.  Keys and $ only.
 
-`draw_variant(graph, res, adj, out, date)` -> <out>/<date>_wh_<variant>.png: the 11 or 12 territories at ZIP level in distinct brand colours, labelled
-"R18 · $0.98B · load 0.98" and "NEW-1 · $1.07B", the key beside it with the M1 verdict of each, a Northeast inset with the New York City box.
+`draw_variant(graph, res, adj, out, date)` -> <out>/<date>_wh_<variant>.png: the 12 territories at ZIP level in distinct brand colours, labelled
+"R18 · $0.77B · load 0.90" (load against τ) and "NEW-1 · $0.84B", the key beside it with the band and M1 verdict of each, a Northeast inset with the
+New York City box; CA is white and labelled "no WH territory".
 `draw_compare(results, out, date)` -> <out>/<date>_wh_compare.png: one table, a row per territory, the $ and load of each variant, failures flagged
-(outside the settled $0.85B-$1.15B band, or more than one M1 piece).  Style, shapes, palette and labels come from wh_maps.py."""
+(outside τ ± 15%, or more than one M1 piece), the count in the settled $1.0B band beside it.  Style, shapes, palette and labels come from wh_maps.py."""
 import collections
 import os
 import sys
@@ -21,7 +22,6 @@ from matplotlib.patches import Rectangle  # noqa: E402
 from shapely.ops import polylabel  # noqa: E402
 
 NEW_COLOURS = ["#4F00CA", "#999999", "#A77FE4", "#902BF8", "#333333"]      # Violet, 40% black, Violet 50%, Dark Orchid, 80% black (pm docs/brand.md)
-BAND = (0.85e9, 1.15e9)
 CRAMPED = {"R18": (2.15e6, 1.78e6), "R131": (2.24e6, 2.03e6)}               # labels set in the Atlantic, with a leader to the territory
 TWO_LINES = {"R18", "R68", "R131", "R72"}                                  # the Northeast's labels: two lines, to fit
 _GEO = {}
@@ -58,10 +58,9 @@ def label_point(g):
 
 
 def pieces_zips(res, adj):
-    """{territory: [ZIPs of each non-main piece]}: the M1 pieces to mark on the map."""
+    """{territory: [ZIPs of each non-main piece]}: the M1 pieces to mark on the map; the main piece is the heaviest in WH $ (`res['mass']`), as the summary's."""
     from td import audit
-    mass = {}
-    return {t: [set(c) for c in cs[1:]] for t, cs in audit.district_pieces(res["owner"], adj, mass).items() if len(cs) > 1}
+    return {t: [set(c) for c in cs[1:]] for t, cs in audit.district_pieces(res["owner"], adj, res["mass"]).items() if len(cs) > 1}
 
 
 def layers(ax, geo, by_colour, edge, lines=True):
@@ -73,18 +72,20 @@ def layers(ax, geo, by_colour, edge, lines=True):
 
 
 def draw_variant(graph, res, adj, out, date):
-    from wh_grow import SUMMARY_COLS, VARIANTS
+    from wh_grow import COL, SUMMARY_COLS, VARIANTS, band
     geo = geo_shapes()
+    tau = res["tau"]
+    lo, hi = band(tau)
     name = res["name"]
     side, k = VARIANTS[name]
     rows = {r[0]: dict(zip(SUMMARY_COLS, r)) for r in res["rows"]}
     col = colours(res)
     fig = Figure(figsize=(16, 11.4), dpi=wm.DPI, facecolor="white")
     FigureCanvasAgg(fig)
-    fig.text(0.012, 0.968, f"WH territories, variant {name}: the 7 grown to about $1.0B, the rest carved ({len(rows)} in all)", fontsize=21, fontweight="bold",
+    fig.text(0.012, 0.968, f"WH territories, variant {name}: the 7 grown towards τ ${tau / 1e9:.2f}B, the rest carved ({len(rows)} in all)", fontsize=21, fontweight="bold",
              color=wm.DARK, va="center")
-    fig.text(0.012, 0.938, f"CRBG estimate, without fixed annuity, scenario CA1_R105R · {'R68 keeps' if side == 'a' else 'R131 takes'} the Manhattan ZIPs R68 holds today "
-             f"· {len(rows)} territories", fontsize=12.5, color=wm.VIOLET, va="center")
+    fig.text(0.012, 0.938, f"CRBG, no fixed annuity, CA1_R105R · {'R68 keeps' if side == 'a' else 'R131 takes'} the Manhattan ZIPs R68 holds today "
+             f"· τ = WH $ / 12, band ${lo / 1e9:.2f}B-${hi / 1e9:.2f}B", fontsize=12.5, color=wm.VIOLET, va="center")
     by_colour = collections.defaultdict(list)
     for z, t in res["owner"].items():
         if z in geo.zips:
@@ -107,6 +108,8 @@ def draw_variant(graph, res, adj, out, date):
         at = (min(max(at[0], wm.BOX[0] + 0.45e6), wm.BOX[2] - 0.45e6), at[1])
         text = f"{t} · ${b(rows[t]['CRBG_USD'])}B" + ("" if t.startswith("NEW") else f" · load {rows[t]['LOAD']:.2f}")
         labels.append(wm.callout(ax, text.replace(" · load", "\nload") if t in TWO_LINES else text, at, to, colour=col[t], fs=10))
+    ca = geo.states["CA"].representative_point()
+    ax.text(ca.x, ca.y, "CA\nno WH\nterritory", ha="center", va="center", fontsize=11, fontweight="bold", color=wm.DARK, zorder=7)
     wm.codes(ax, geo, labels)
     # the Northeast, and the New York City box zoomed
     ins = wm.axes(fig, (0.655, 0.34, 0.335, 0.58), wm.NE_BOX)
@@ -140,25 +143,27 @@ def draw_variant(graph, res, adj, out, date):
         x = x0s[i // 4]
         if i % 4 == 0:
             y = y_top
-        flag = "in band" if BAND[0] <= r["CRBG_USD"] <= BAND[1] else ("BELOW BAND" if r["CRBG_USD"] < BAND[0] else "ABOVE BAND")
+        flag = "in band" if r["IN_BAND"] == "Y" else ("BELOW BAND" if r["CRBG_USD"] < lo else "ABOVE BAND")
+        flag += "; $1.0B band " + ("in" if r["IN_BAND_1B"] == "Y" else "out")
         m1 = "M1 PASS" if r["PIECES"] == 1 else f"M1 FAIL {r['PIECES']} pieces, largest detached {r['LARGEST_DETACHED_TAU']:.3f} tau"
         split = set(r["SPLIT_STATES"].split())
         states = " ".join(s + ("*" if s in split else "") for s in r["STATES"].split())
         y = wm.key(fig, y, [col[t]], f"{t} · ${b(r['CRBG_USD'])}B · load {r['LOAD']:.2f}", f"{flag} · {m1}\n{textwrap.fill(states, 38)}", x, 10)
-    fig.text(0.012, y_top + 0.012, "Territory · WH $ (CRBG) · load against $1.0B · settled band $0.85B-$1.15B · M1 pieces · its states (* = part of the state)",
+    fig.text(0.012, y_top + 0.012, f"Territory · WH $ (CRBG) · load against τ ${tau / 1e9:.3f}B · band τ ± 15% (and the settled $1.0B band) · M1 pieces · its states (* = part of the state)",
              fontsize=9.5, color=wm.DARK, va="bottom")
     i = res["rest"]
-    notes = [f"Method: {i.get('method', 'td core')}; K_new = {k}."]
-    if k == 5:
-        notes.append(f"FINDING for the 11-or-12 decision, not a pass: with the 7 grown as specified, 12 territories force the 4 main-component new ones to average "
-                     f"${i['tau'] / 1e9:.3f}B, below the settled $0.85B floor; the core could only be planned at delta {i['delta']:g} (delta* {i.get('delta_star', 0):.4f}; "
-                     f"delta 0.15 is proved infeasible), band ${i['band'][0] / 1e9:.3f}B-${i['band'][1] / 1e9:.3f}B.")
+    nin = sum(r["IN_BAND"] == "Y" for r in rows.values())
+    notes = [f"{nin} of {len(rows)} in band.  Method: {i.get('method', 'td core')}, K_new = {k}; the four grown by a whole-state rule, the Northeast by ZIP-level growth."]
+    if "delta_star" in i:
+        notes.append(f"The core's uniform band delta {i['delta_asked']:g} was proved infeasible; delta* {i['delta_star']:.4f}, planned at delta {i['delta']:g}, band ${i['band'][0] / 1e9:.3f}B-${i['band'][1] / 1e9:.3f}B.")
     else:
-        notes.append(f"Core band: tau ${i['tau'] / 1e9:.3f}B x (1 +- {i['delta']:g}) = ${i['band'][0] / 1e9:.3f}B-${i['band'][1] / 1e9:.3f}B; support size cap {i['max_size']}, "
-                     f"distance cap {i['max_dist_km']:g} km (raised from 6 and 900).")
+        notes.append(f"Core band: tau ${i['tau'] / 1e9:.3f}B x (1 +- {i['delta']:g}) = ${i['band'][0] / 1e9:.3f}B-${i['band'][1] / 1e9:.3f}B.")
+    if i.get("banned"):
+        notes.append(f"Supports banned in the master: {', '.join('+'.join(x) for x in i['banned'])} (its first plan, with them allowed, left a corridor piece).")
+    notes.append(f"Caps: support size {i['max_size']}, distance {i['max_dist_km']:g} km (raised from 6 and 900).")
     outside = f" ${b(res['outside']['CRBG'])}B has no anchor and is in none." if res["outside"]["CRBG"] >= 5e6 else ""
-    wm.foot(fig, " ".join(notes) + "  Red outline: a detached M1 piece.  WH $ = the opportunity of NewCo's WH channel (Wells WH is not counted); "
-            f"${b(sum(r[5] for r in res['rows']))}B is in the territories, {len(res['strays'])} ZIPs (${b(res['stray_usd'])}B) that are no ZCTA are drawn with their anchor "
+    wm.foot(fig, " ".join(notes) + "  Red outline: a detached M1 piece.  WH $ = wirehouse $ outside CA under the channel rule (#155), Wells WH where no national is assigned; "
+            f"${b(sum(r[COL['CRBG_USD']] for r in res['rows']))}B is in the territories, {len(res['strays'])} ZIPs (${b(res['stray_usd'])}B) that are no ZCTA are drawn with their anchor "
             f"ZCTA's territory (the ZCTA with most $ among those with their first three digits, else their state).{outside}")
     path = os.path.abspath(os.path.join(out, f"{date}_wh_{name}.png"))
     os.makedirs(out, exist_ok=True)
@@ -169,15 +174,17 @@ def draw_variant(graph, res, adj, out, date):
 
 def draw_compare(results, out, date):
     """One table: a row per territory, per variant its $B and load; a cell outside the settled band, or of a territory with more than one M1 piece, is flagged."""
-    from wh_grow import SUMMARY_COLS, order
+    from wh_grow import COL, SUMMARY_COLS, band, order
     names = list(results)
     terr = order({t for r in results.values() for t in r["pieces"]})
-    n = len(terr) + 4
+    n = len(terr) + 5
     fig = Figure(figsize=(12.5, 1.5 + 0.27 * n), dpi=wm.DPI, facecolor="white")
     FigureCanvasAgg(fig)
     top = 1 - 0.45 / fig.get_figheight()
-    fig.text(0.015, top, "WH territories: the four variants side by side", fontsize=19, fontweight="bold", color=wm.DARK, va="center")
-    fig.text(0.015, top - 0.33 / fig.get_figheight(), "CRBG WH $B (load against $1.0B); shaded: outside the settled $0.85B-$1.15B band; FAIL: more than one M1 piece", fontsize=11.5, color=wm.VIOLET, va="center")
+    tau = next(iter(results.values()))["tau"]
+    lo, hi = band(tau)
+    fig.text(0.015, top, "WH territories (12): variants a12 and b12 side by side", fontsize=19, fontweight="bold", color=wm.DARK, va="center")
+    fig.text(0.015, top - 0.33 / fig.get_figheight(), f"CRBG WH $B (load against τ ${tau / 1e9:.3f}B); shaded: outside τ ± 15% = ${lo / 1e9:.3f}B-${hi / 1e9:.3f}B; FAIL: more than one M1 piece; CA has no WH territory", fontsize=11.5, color=wm.VIOLET, va="center")
     ax = fig.add_axes((0.015, 0.01, 0.97, 1 - 1.0 / fig.get_figheight()))
     ax.axis("off")
     cells, shade = [], []
@@ -189,16 +196,17 @@ def draw_compare(results, out, date):
                 row.append("")
                 sh.append("#F2F2F2")
                 continue
-            ok = BAND[0] <= r["CRBG_USD"] <= BAND[1]
+            ok = r["IN_BAND"] == "Y"
             row.append(f"{b(r['CRBG_USD'])}  ({r['LOAD']:.2f})" + ("" if r["PIECES"] == 1 else f"  M1 FAIL {r['PIECES']}"))
             sh.append("white" if ok and r["PIECES"] == 1 else "#FEE4D4")
         cells.append(row)
         shade.append(sh)
-    foot_rows = [["in the settled band"] + [f"{sum(r[8] == 'Y' for r in results[nm]['rows'])} of {len(results[nm]['rows'])}" for nm in names],
-                 ["M1 pass (one piece)"] + [f"{sum(r[10] == 1 for r in results[nm]['rows'])} of {len(results[nm]['rows'])}" for nm in names],
-                 ["total CRBG $B"] + [b(sum(r[5] for r in results[nm]["rows"])) for nm in names]]
+    foot_rows = [["in band (tau ± 15%)"] + [f"{sum(r[COL['IN_BAND']] == 'Y' for r in results[nm]['rows'])} of {len(results[nm]['rows'])}" for nm in names],
+                 ["in the $1.0B band (info)"] + [f"{sum(r[COL['IN_BAND_1B']] == 'Y' for r in results[nm]['rows'])} of {len(results[nm]['rows'])}" for nm in names],
+                 ["M1 pass (one piece)"] + [f"{sum(r[COL['PIECES']] == 1 for r in results[nm]['rows'])} of {len(results[nm]['rows'])}" for nm in names],
+                 ["total CRBG $B"] + [b(sum(r[COL["CRBG_USD"]] for r in results[nm]["rows"])) for nm in names]]
     cells += foot_rows
-    shade += [["#E0E0FB"] * (len(names) + 1)] * 3
+    shade += [["#E0E0FB"] * (len(names) + 1)] * 4
     tbl = ax.table(cellText=cells, colLabels=["territory"] + [f"{nm} ({len(results[nm]['rows'])})" for nm in names], loc="upper left", cellLoc="center",
                    colWidths=[0.2] + [0.19] * len(names), cellColours=shade, colColours=["#E0E0FB"] * (len(names) + 1))
     tbl.auto_set_font_size(False)
@@ -209,7 +217,7 @@ def draw_compare(results, out, date):
         c.get_text().set_color(wm.DARK)
         if i == 0 or j == 0:
             c.get_text().set_fontweight("bold")
-    fig.text(0.015, 0.012, "NEW-k is numbered west to east inside each variant: it is not the same territory in the 11- and the 12-territory variants.  Grey: no such territory.",
+    fig.text(0.015, 0.012, "NEW-k is numbered west to east inside each variant: the same name in a and b is the same territory only when its states match.  Grey: no such territory.",
              fontsize=9.5, color=wm.DARK, va="bottom")
     path = os.path.abspath(os.path.join(out, f"{date}_wh_compare.png"))
     os.makedirs(out, exist_ok=True)
