@@ -2156,3 +2156,11 @@ $1.05B each), and its FI to regional. Not yet built: 07 attributes CA's WH cells
 WH channel is planned without CA at K 12: $10.15B, $0.846B per territory, under the settled WH band's floor ($0.85B,
 #130) on average, so the band or the target needs the owner's word.
 
+### 2026-12-08 (correction): CA's wirehouse business is NOT decided
+
+The entry above ("its NEW_DIST WH opportunity ... goes to national") recorded the session's reading as the owner's
+decision. Owner, 2026-12-08: "Wait what do you mean CA's wirehouse business goes to national", then: "This is a core
+definition and merging with the channel structures that we have to get right. It has previously been decided." What
+stands is only the owner's words: "CA as 5 national and the rest regional. For wirehouses we still want 12 WH". Who takes
+CA's NEW_DIST WH dollars is open until the previously decided channel-interaction rule is reconstructed and confirmed.
+
