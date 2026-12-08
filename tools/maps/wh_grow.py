@@ -396,6 +396,45 @@ def carve_greedy(adj, states_zips, usd, k):
     return owner, {"k": k, "method": "greedy fallback", "seed_states": top}
 
 
+def repair_fl_ga(owner, adj, mass, state):
+    """`owner` ({zip: territory}, the rest's carve) changed in place when the territory holding GA also holds part of FL and is not one piece (the
+    core's FL+GA corridor failure, #154): GA goes whole to the territory `b` that holds the rest of FL, and the territory `a` that held GA keeps
+    south FL only, grown from the FL ZCTAs it holds along the ZIP rook graph `adj` (a FL ZCTA of `b` next to `a`, the one with most edges into `a`,
+    then the lowest id; never one whose removal splits `b`) while that brings the two $ nearer equal (the last step is undone when it does not).
+    Nothing else moves.  Returns the log {a, b, ga_zips, moved, before, after, ...} or None when the failure is not there."""
+    ga = {z for z in owner if state.get(z) == "GA"}
+    a = {owner[z] for z in ga}
+    fl = {z: owner[z] for z in owner if state.get(z) == "FL"}
+    if len(a) != 1 or len(set(fl.values())) != 2 or a.isdisjoint(fl.values()):
+        return None
+    a = a.pop()
+    b = next(t for t in set(fl.values()) if t != a)
+    if len(da.pieces_of({z: t for z, t in owner.items() if t == a}, adj, mass)[a]) == 1:
+        return None
+    before = totals(owner, mass)
+    for z in ga:
+        owner[z] = b
+    moved, load = [], {t: msum(mass, [z for z, o in owner.items() if o == t]) for t in (a, b)}
+    cnt = collections.Counter(w for z, t in owner.items() if t == a for w in adj[z] if owner.get(w) == b and state.get(w) == "FL")
+    arts = articulation(owner, adj, b)
+    while load[a] < load[b] and cnt:
+        z = min((w for w in cnt if w not in arts), key=lambda w: (-cnt[w], w), default=None)
+        if z is None:
+            break
+        w = mass.get(z, 0.0)
+        if abs(load[a] + w - load[b] + w) > abs(load[a] - load[b]):
+            break
+        owner[z] = a
+        load[a], load[b] = load[a] + w, load[b] - w
+        moved.append(z)
+        cnt.pop(z)
+        cnt.update(v for v in adj[z] if owner.get(v) == b and state.get(v) == "FL")
+        arts = articulation(owner, adj, b)
+    return {"a": a, "b": b, "ga_zips": len(ga), "fl_zips_moved_to_a": len(moved), "before": {t: before[t] for t in (a, b)},
+            "after": load, "how": f"GA whole to {b}; {a} keeps south FL, grown from its FL ZCTAs along the ZIP rook graph, most edges into {a} first, "
+                                  f"never a ZIP whose removal splits {b}, until the two $ are as near equal as a ZIP allows"}
+
+
 def _load(name, path):
     if name in sys.modules:
         return sys.modules[name]
@@ -603,6 +642,9 @@ def run_variant(name, graph, adj, d, grown, why, rest, tau, out, log=print):
     pieces = audit_pieces(owner, adj, d.eff)
     grow_txt = growth_of(grown, why, ne, info, tau)
     grow_txt.update({t: f"core band ${b}B" for t, b in info.get("plan_band", {}).items()})
+    if info.get("southeast_repair"):
+        fix = info["southeast_repair"]
+        grow_txt.update({t: grow_txt[t] + f"; repaired after the core (FL+GA corridor): {fix['how']}" for t in (fix["a"], fix["b"])})
     rows, outside = summary(graph, owner, strays, d, pieces, info.get("plan_band", {}), tau, grow_txt)
     check_ties(rows, outside, d)
     write_all(os.path.join(out, name), graph, owner, strays, d, rows, m1_rows(pieces, tau))
@@ -661,6 +703,7 @@ def main(argv=None):
     ap.add_argument("--cache", help="a pickle for the carve of the rest (read when it exists, else written): the K=5 solve takes minutes")
     ap.add_argument("--free-share", type=float, default=0.5, help="a rest state is splittable when its $ exceeds this share of the core's tau (0.5; the 2026-12-07 K=5 run used 0.25)")
     ap.add_argument("--ban", action="append", default=[], metavar="FL+GA", help="a support the core's master may not use (repeatable), after its ZIP realization left a corridor piece")
+    ap.add_argument("--no-southeast-repair", action="store_true", help="leave the core's FL+GA territory as drawn (M1 fails there); the default repairs it, `repair_fl_ga`")
     ap.add_argument("--rest", default="core", choices=["core", "greedy"], help="how the rest is carved; greedy is the labelled fallback")
     a = ap.parse_args(argv)
     no_wh = a.no_wh_states.split()
@@ -682,6 +725,10 @@ def main(argv=None):
     rest = cached["rest"] if cached and cached["key"] == key else carve(graph, adj, d, grown, 5, a.rest, free_share=a.free_share, banned=[b.split("+") for b in a.ban])
     if a.cache:
         pickle.dump({"key": key, "rest": rest}, open(a.cache, "wb"))
+    rest = (dict(rest[0]), dict(rest[1]))                     # the cache keeps the core's carve as drawn; the repair is made on a copy
+    rest[1]["southeast_repair"] = None if a.no_southeast_repair else repair_fl_ga(rest[0], adj, d.eff, graph["state"])
+    if rest[1]["southeast_repair"]:
+        print("repair_fl_ga: " + json.dumps(rest[1]["southeast_repair"], default=str), flush=True)
     results = {n: run_variant(n, graph, adj, d, grown, why, rest, tau, a.out) for n in names}
     if a.figs != "none":
         import wh_grow_figs as figs

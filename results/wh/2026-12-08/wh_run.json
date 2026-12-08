@@ -214,6 +214,21 @@
    "NEW-2": "0.700-0.972",
    "NEW-1": "0.700-0.972",
    "NEW-3": "0.700-0.972"
+  },
+  "southeast_repair": {
+   "a": "NEW-5",
+   "b": "NEW-4",
+   "ga_zips": 751,
+   "fl_zips_moved_to_a": 339,
+   "before": {
+    "NEW-5": 875177340.5500001,
+    "NEW-4": 774594017.6199998
+   },
+   "after": {
+    "NEW-5": 824907444.32,
+    "NEW-4": 824863913.8499999
+   },
+   "how": "GA whole to NEW-4; NEW-5 keeps south FL, grown from its FL ZCTAs along the ZIP rook graph, most edges into NEW-5 first, never a ZIP whose removal splits NEW-4, until the two $ are as near equal as a ZIP allows"
   }
  },
  "a12": {
@@ -243,13 +258,13 @@
     ]
    ],
    "repaired_usd": {
-    "R68": 1511839274.2699995,
+    "R68": 1511839274.2699997,
     "R131": 744173378.38,
     "R72": 753350159.21
    },
    "swap_needed": true,
    "after": {
-    "R68": 1497216126.2699995,
+    "R68": 1497216126.2699997,
     "R131": 758796526.38,
     "R72": 753350159.21
    }

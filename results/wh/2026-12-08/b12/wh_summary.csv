@@ -9,5 +9,5 @@ R131,R131,NY NJ,NY NJ,"ZIP level among R68 R131 R72 over NJ NY PA CT MA RI NH ME
 NEW-1,,CO AZ WA KS NV UT NM OR,,core band $0.700-0.972B,3536,765705953.75,764601993.73,0.89,Y,N,1538292.3,1,0.0,0.0,765705953.75,0.700-0.972
 NEW-2,,MI MN WI IA ID MT ND,,core band $0.700-0.972B,4663,930827821.47,931289061.49,1.082,Y,Y,1340038.2,1,0.0,0.0,930827821.47,0.700-0.972
 NEW-3,,IL TN MO NE SD WY,,core band $0.700-0.972B,4209,833629691.78,834886637.71,0.969,Y,N,988347.4,1,0.0,0.0,833629691.78,0.700-0.972
-NEW-4,,FL LA AL MS AR,FL,core band $0.700-0.972B,2852,774594017.62,753354042.75,0.9,Y,N,571862.4,1,0.0,0.0,774594017.62,0.700-0.972
-NEW-5,,FL GA,FL,core band $0.700-0.972B,1155,875177340.55,866511595.22,1.017,Y,Y,184585.6,2,0.304734,0.0,875177340.55,0.700-0.972
+NEW-4,,GA LA FL AL MS AR,FL,"core band $0.700-0.972B; repaired after the core (FL+GA corridor): GA whole to NEW-4; NEW-5 keeps south FL, grown from its FL ZCTAs along the ZIP rook graph, most edges into NEW-5 first, never a ZIP whose removal splits NEW-4, until the two $ are as near equal as a ZIP allows",3263,824863913.85,812590791.81,0.959,Y,N,673821.4,1,0.0,0.0,824863913.85,0.700-0.972
+NEW-5,,FL,FL,"core band $0.700-0.972B; repaired after the core (FL+GA corridor): GA whole to NEW-4; NEW-5 keeps south FL, grown from its FL ZCTAs along the ZIP rook graph, most edges into NEW-5 first, never a ZIP whose removal splits NEW-4, until the two $ are as near equal as a ZIP allows",744,824907444.32,807274846.16,0.959,Y,N,82626.6,1,0.0,0.0,824907444.32,0.700-0.972

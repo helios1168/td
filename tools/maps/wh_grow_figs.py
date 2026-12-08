@@ -160,6 +160,9 @@ def draw_variant(graph, res, adj, out, date):
         notes.append(f"Core band: tau ${i['tau'] / 1e9:.3f}B x (1 +- {i['delta']:g}) = ${i['band'][0] / 1e9:.3f}B-${i['band'][1] / 1e9:.3f}B.")
     if i.get("banned"):
         notes.append(f"Supports banned in the master: {', '.join('+'.join(x) for x in i['banned'])} (its first plan, with them allowed, left a corridor piece).")
+    if i.get("southeast_repair"):
+        f = i["southeast_repair"]
+        notes.append(f"Repaired after the core: GA (whole) moved from {f['a']} to {f['b']}, {f['fl_zips_moved_to_a']} FL ZIPs from {f['b']} to {f['a']} (south FL only), the core's FL+GA piece was detached.")
     notes.append(f"Caps: support size {i['max_size']}, distance {i['max_dist_km']:g} km (raised from 6 and 900).")
     outside = f" ${b(res['outside']['CRBG'])}B has no anchor and is in none." if res["outside"]["CRBG"] >= 5e6 else ""
     wm.foot(fig, " ".join(notes) + "  Red outline: a detached M1 piece.  WH $ = wirehouse $ outside CA under the channel rule (#155), Wells WH where no national is assigned; "

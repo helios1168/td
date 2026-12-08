@@ -1529,21 +1529,24 @@ Regenerate (about 7 minutes, the core's solves): `"$TD_PY" -u tools/maps/wh_grow
 | NEW-1 | 0.766 (0.890) | same | CO AZ WA KS NV UT NM OR |
 | NEW-2 | 0.931 (1.082) | same | MI MN WI IA ID MT ND |
 | NEW-3 | 0.834 (0.969) | same | IL TN MO NE SD WY |
-| NEW-4 | 0.775 (0.900) | same | FL* LA AL MS AR |
-| NEW-5 | 0.875 (1.017), **M1 FAIL** | same, **M1 FAIL** | FL* GA |
+| NEW-4 | 0.825 (0.959) | same | GA LA AL MS AR + north FL* (repaired) |
+| NEW-5 | 0.825 (0.959) | same | south FL* only (repaired) |
 | in band (τ ± 15%) | 11 of 12 | 11 of 12 | |
-| in the $1.0B band (info) | 2 of 12 (NEW-2, NEW-5) | 5 of 12 (R68, R72, R131, NEW-2, NEW-5) | |
-| M1 one piece | **11 of 12** | **11 of 12** | |
+| in the $1.0B band (info) | 1 of 12 (NEW-2) | 4 of 12 (R68, R72, R131, NEW-2) | |
+| M1 one piece | **12 of 12** | **12 of 12** | |
 
 (* = part of the state. The new ones are numbered west to east.) The 12 sum to $10.3239B CRBG, $10.3099B EQH; all $ is in a territory; the committed ledgers
 hold one territory per ZCTA of the 31,497 outside CA and none for the 1,803 CA ZCTAs, plus the 26 ZIPs that are no ZCTA, with their anchor.
 
-**M1 fails for NEW-5 (FL GA), in both variants.** Two pieces: 399 ZCTAs (the south of FL) $0.613B, and 751 ZCTAs (GA) $0.262B, **0.305 τ** detached
-(red on the map). The realizer's own cause is *corridor* (`td.realize`: GA is held whole by NEW-5 and the FL share the core drew for NEW-5 does not reach it, because the
-other FL share, NEW-4's, takes the north of FL). **NEW-5 is not an eligible territory and neither variant is a shippable map.** Two further runs of the core, kept in
-`results/wh/2026-12-08/tried/` (summary, M1 and run files only), did not remove it: with the support FL+GA banned (`--ban FL+GA`, the core's own tool) the master
-chose FL+GA+TN, which left a corridor piece of 1,389 ZCTAs, $0.432B, 0.502 τ, and NEW-1 at $0.717B (out of band); with `--free-share 0.25` the plan was FL+GA again at δ 0.182,
-the same piece. Whether FL (1.013B, over any band) can be drawn with GA is a core question; no other fix was made. No greedy fallback was used anywhere.
+**Repair of NEW-4 and NEW-5 (FL, GA), `wh_grow.repair_fl_ga`, on by default, `--no-southeast-repair` leaves the core's draw.** As the core drew them, NEW-5 (FL+GA) failed M1 in both
+variants: two pieces, 399 ZCTAs (south FL) $0.613B and 751 ZCTAs (GA) $0.262B, **0.305 τ** detached; the realizer's cause was *corridor* (GA is held whole by NEW-5, the other FL share, NEW-4's,
+takes the north of FL and cuts GA off). Two further core runs (`--ban FL+GA`: FL+GA+TN, a corridor piece 0.502 τ and NEW-1 out of band; `--free-share 0.25`: FL+GA again) did not remove it
+(`results/wh/2026-12-08/tried/`). The repair, after the core and before the audit (the core's carve is untouched in the cache; wh_run.json `rest.southeast_repair` holds both sides' $ before and after
+and the how): **GA (751 ZCTAs, whole) goes to NEW-4; NEW-5 keeps south FL only, grown from its 399 FL ZCTAs along the ZIP rook graph (`td.geo.polygon_graph` with the M1 connectors) by taking FL ZCTAs of NEW-4 next to it, most edges into NEW-5 first, never one whose removal splits NEW-4,
+while that brings the two $ nearer equal: 339 ZCTAs moved to NEW-5.** NEW-4 $0.7746B → **$0.8249B** (load 0.959), NEW-5 $0.8752B → **$0.8249B** (0.959), both in band; 1,092 ZCTAs (+ their stray ZIPs) changed
+territory in each variant, all between these two, nothing else. **M1: `audit.district_pieces` gives one piece for every territory in both variants (12 of 12)**: NEW-4 3,262 ZCTAs, NEW-5 738 ZCTAs. 11 of 12 in band
+(τ ± 15%) in both: only R68 is out (above). What the repair does not do: it does not re-plan the core (the five new now have the supports AL+AR+FL+LA+MS+GA and FL, not the master's FL+GA; the δ 0.163 band was planned on the old
+supports and NEW-4 and NEW-5 are inside it at 0.825), and the line across FL was chosen by the $-equalising growth, not by a look-and-feel criterion (the figures show the south FL piece as one compact blob). No greedy fallback was used anywhere.
 
 **Growth of the four, by the rule** (start at the assigned state; add a whole neighbouring state: first one the person holds WH territory in today, most $ held first,
 else the one that brings the total closest to τ; stop in τ ± 15% or when the next would not bring the total nearer τ; the person with the least $ goes first; no state shared; the Northeast
@@ -1560,7 +1563,7 @@ Manhattan ZIPs leave R131 nothing it holds today. b12: R68 $1.131B, R131 $0.936B
 **The rest** (27 states, every CONUS ZCTA outside CA, the grown 4 and the Northeast; $4.180B), K = 5 by the td core, τ = $0.836B. **The uniform band δ 0.15 is proved
 infeasible** (`td.master.plan`), so the plan was made at the core's smallest feasible δ, `td.master.smallest_delta` 0.1628 (lower bound 0.1628), rounded up to **δ 0.163**:
 band $0.700B-$0.972B, proved optimal at `mip_rel_gap` 0 in 358 s; the five came out $0.766B-$0.931B. Free (splittable) states: FL and IL (> 0.5 of the core's τ).
-**Caps** (raised from the WH scenarios' 6 states and 900 km, as on 2026-12-07): support size 8, distance 3,500 km; η 0.25. The 5 new are (supports) FL+GA, AL+AR+FL+LA+MS,
+**Caps** (raised from the WH scenarios' 6 states and 900 km, as on 2026-12-07): support size 8, distance 3,500 km; η 0.25. The 5 new are (the master's supports, before the FL+GA repair above) FL+GA, AL+AR+FL+LA+MS,
 IL+MO+NE+SD+TN+WY, IA+ID+MI+MN+MT+ND+WI, AZ+CO+KS+NM+NV+OR+UT+WA. The δ used for the new five (0.163) is above 0.15; the 7 are judged on τ ± 15% regardless. 26 ZIPs that are no ZCTA
 ($0.168B) go with their anchor as before.
 

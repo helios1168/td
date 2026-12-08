@@ -115,6 +115,25 @@ def test_repair_never_moves_a_pinned_zip():
     assert wg.repair(owner, line(3)[1], dict.fromkeys(z[:3], 1.0), pinned={"z0", "z2"}) == set() and owner["z0"] == owner["z2"] == "R1"
 
 
+def test_repair_fl_ga_gives_ga_to_the_northern_territory_and_equalises_on_fl():
+    """FL f0 (south) .. f4 (north) in a line, GA g0 next to f4 and g1 next to g0, AL a0 next to f4.  T5 holds f0 f1 g0 g1 (GA cut off from f0 f1 by T4's f2 f3 f4),
+    T4 holds f2 f3 f4 a0.  FL ZIPs $2, GA and AL $1: T5 $6, T4 $7.  After GA goes to T4 (T5 $4, T4 $9) f2 moves to T5 ($6, $7); f3 would make $8, $5, further apart."""
+    names = "f0 f1 f2 f3 f4 g0 g1 a0".split()
+    adj = {z: set() for z in names}
+    for x, y in (("f0", "f1"), ("f1", "f2"), ("f2", "f3"), ("f3", "f4"), ("f4", "g0"), ("g0", "g1"), ("f4", "a0")):
+        adj[x].add(y)
+        adj[y].add(x)
+    state = {z: {"f": "FL", "g": "GA", "a": "AL"}[z[0]] for z in names}
+    mass = {z: 2.0 if state[z] == "FL" else 1.0 for z in names}
+    owner = dict(zip(names, ("T5", "T5", "T4", "T4", "T4", "T5", "T5", "T4")))
+    log = wg.repair_fl_ga(owner, adj, mass, state)
+    assert log["a"] == "T5" and log["b"] == "T4" and log["fl_zips_moved_to_a"] == 1 and log["after"] == {"T5": 6.0, "T4": 7.0}, log
+    assert {z for z, t in owner.items() if t == "T5"} == {"f0", "f1", "f2"}, owner
+    assert all(len(cs) == 1 for cs in wg.da.pieces_of(owner, adj, mass).values()), owner
+    before = dict(owner)
+    assert wg.repair_fl_ga(owner, adj, mass, state) is None and owner == before     # one piece each now: nothing to repair
+
+
 def test_swap_pass_keeps_pieces_and_pins():
     z, adj = line(6)                                           # every ZIP $0.3B: R1 z0-z3 $1.2B (over the band), R2 z4 z5 $0.6B (under it)
     mass = {x: 0.3 * B for x in z}                             # one move, z3 to R2, leaves both at $0.9B, inside the band
