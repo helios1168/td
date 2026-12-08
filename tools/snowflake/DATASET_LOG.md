@@ -2164,3 +2164,14 @@ definition and merging with the channel structures that we have to get right. It
 stands is only the owner's words: "CA as 5 national and the rest regional. For wirehouses we still want 12 WH". Who takes
 CA's NEW_DIST WH dollars is open until the previously decided channel-interaction rule is reconstructed and confirmed.
 
+### 2026-12-08: the channel rule, confirmed from the basics (#155)
+
+Owner, 2026-12-08, to five plain statements (the exact text is on #155): "Yes that does actually thank you". In each state a
+dollar goes to the most specialised person assigned there who can cover it: a national-firm dollar (National (Chase),
+Wells WH, Wells FI) to national; with no national in the state Wells WH counts as a wirehouse and Chase and Wells FI as
+banks; a wirehouse dollar (WH) to WH, else regional; a bank dollar (FI) to regional; nobody who can cover it: open.
+"Has national" is assignment to the state (07), not today's holder of the ZIP (04's FIT_CHANNEL, a today view only).
+No FI role. California: national-firm dollars to the 5 nationals, wirehouses and banks to regional. This is 07's
+attribution as built (4531861); the session's "CA's wirehouse business goes to national" contradicted it and is
+withdrawn (correction entry above).
+
