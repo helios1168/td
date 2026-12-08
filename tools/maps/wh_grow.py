@@ -2,8 +2,9 @@
 
     $TD_REPO/.venv/bin/python3 tools/maps/wh_grow.py --data DIR --variant {a11,a12,b11,b12,all} --out results/wh/<date> [--figs docs/figures]
 
-Inputs (the owner's 2026-11-24 run, scenario CA1_R105R, without FIXED; keys and $ only): gap_cell.csv (WH $ = MM_OPP of the rows with NEW_DIST
-'WH', CRBG planned on, EQH reported beside it), territory_today.csv (a person's WH territory today: TERR_CHANNEL WH).  The graph is M1's:
+Inputs (the owner's 2026-11-24 run, scenario CA1_R105R, without FIXED; keys and $ only): gap_cell.csv (WH $ = MM_OPP of the rows `takes_wh` picks:
+NEW_DIST 'WH', and 'WELLS WH' where gap_person.csv has no NATIONAL person, in every state but --no-wh-states (default CA); #155;
+CRBG planned on, EQH reported beside it), territory_today.csv (a person's WH territory today: TERR_CHANNEL WH).  The graph is M1's:
 td.geo.polygon_graph with draft_assign.m1_adjacency (polygon rook edges, approved connectors, approved land gaps).
 
 Per variant (a = R68 keeps the Manhattan ZIPs it holds today, b = R131 takes them; 11 or 12 territories = 7 + K_new of 4 or 5):
@@ -47,6 +48,7 @@ GROWN = {"R18": "MD DC DE VA", "R16": "NC SC GA TN", "R37": "OH IN KY MI WV", "R
 NORTHEAST = "NJ NY PA CT MA RI NH ME VT".split()
 NE_SEEDS = {"R68": ("NJ",), "R131": ("NY",), "R72": ("CT", "MA", "RI", "NH", "ME", "VT")}
 PEOPLE = tuple(GROWN) + tuple(NE_SEEDS)
+NO_WH = ("CA",)                                  # states with no WH person in the plan: their wirehouse $ is not WH $ (owner, 2026-12-08)
 TARGET = 1.0e9                                    # the settled WH target (#130) and M1's τ share
 BAND = (0.85e9, 1.15e9)                           # target ± 15%
 VARIANTS = {"a11": ("a", 4), "a12": ("a", 5), "b11": ("b", 4), "b12": ("b", 5)}
@@ -353,14 +355,30 @@ def _load(name, path):
 
 # ---------------------------------------------------------------- reading, assembling, auditing
 
-def read(data):
+def takes_wh(new_dist, has_national, has_wh):
+    """The channel rule of #155 (tools/channel_rule.csv) for WH: a cell is WH $ when a WH person is assigned to its state and it is a wirehouse
+    dollar: NEW_DIST WH, or Wells WH where no national is assigned (a national takes it otherwise)."""
+    return has_wh and (new_dist == "WH" or (new_dist == "WELLS WH" and not has_national))
+
+
+def national_states(data):
+    """{state} with a NATIONAL person assigned in the scenario (gap_person.csv ASSIGNED_STATES, either estimate)."""
+    with open(os.path.join(data, "gap_person.csv"), newline="") as f:
+        return {s for r in csv.DictReader(f) if SCENARIO in r["SCENARIO"].split() and r["ROLE"] == "NATIONAL"
+                for s in r["ASSIGNED_STATES"].replace(",", " ").split()}
+
+
+def read(data, no_wh_states=NO_WH):
     """SimpleNamespace of the run's inputs: usd, eqh {zip: WH $}, state {zip: STATE of gap_cell.csv} and today {person: set of ZIPs}, the
-    person's WH territory today (territory_today.csv, TERR_CHANNEL WH, either estimate's rows, as wh_maps does)."""
+    person's WH territory today (territory_today.csv, TERR_CHANNEL WH, either estimate's rows, as wh_maps does).  WH $ is what `takes_wh` says
+    per state: every state but `no_wh_states` is planned with a WH person (the WH plan, owner 2026-12-08: "CA as 5 national and the rest regional.
+    For wirehouses we still want 12 WH"), a national is assigned where gap_person.csv says."""
     from types import SimpleNamespace
+    nat = national_states(data)
     d = SimpleNamespace(usd=collections.Counter(), eqh=collections.Counter(), state={}, today=collections.defaultdict(set))
     with open(os.path.join(data, "gap_cell.csv"), newline="") as f:
         for r in csv.DictReader(f):
-            if SCENARIO in r["SCENARIO"].split() and r["NEW_DIST"] == "WH":
+            if SCENARIO in r["SCENARIO"].split() and takes_wh(r["NEW_DIST"], r["STATE"] in nat, r["STATE"] not in no_wh_states):
                 {"CRBG": d.usd, "EQH": d.eqh}[r["EST_SOURCE"]][r["ZIP_CODE"]] += float(r["MM_OPP"])
                 d.state[r["ZIP_CODE"]] = r["STATE"]
     with open(os.path.join(data, "territory_today.csv"), newline="") as f:
@@ -553,6 +571,7 @@ def report(res):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--data", default=os.path.join(os.environ.get("TD_REPO", ROOT), "data", "safe", "wh_2026-11-24"))
+    ap.add_argument("--no-wh-states", default=" ".join(NO_WH), help="states planned with no WH person, space separated; their wirehouse $ is not WH $")
     ap.add_argument("--variant", default="all", choices=[*VARIANTS, "all"])
     ap.add_argument("--out", required=True, help="results folder; one sub-folder per variant")
     ap.add_argument("--figs", default=os.path.join(ROOT, "docs", "figures"), help="where the PNGs go; 'none' draws no figure")
@@ -564,7 +583,7 @@ def main(argv=None):
     names = list(VARIANTS) if a.variant == "all" else [a.variant]
     graph = geo.polygon_graph(a.ref)
     adj = da.m1_adjacency(graph)
-    d = prepare(graph, read(a.data))
+    d = prepare(graph, read(a.data, a.no_wh_states.split()))
     rest = pickle.load(open(a.cache, "rb")) if a.cache and os.path.exists(a.cache) else {}
     for k in sorted({VARIANTS[n][1] for n in names} - set(rest)):
         rest[k] = carve(graph, adj, d, k, a.rest)
