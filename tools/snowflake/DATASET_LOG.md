@@ -2190,3 +2190,18 @@ CRBG WH without fixed $11.33B, plus Wells WH $0.25B, minus California's $1.21B, 
 rows on its key passes, company 46 → FI included. EDJ and AMER stay out (2026-10-30). Detail:
 `notes/2026-12-09_wh-total.md`.
 
+### 2026-12-09: WH totals with California, one California WH among the 12, R13 off the shortlist, sales in the plans (#154, #149)
+
+- **WH totals include California.** Owner: "lets ensure that in all totals we include all wirehouse dollars including
+  california". That is about $11.6B CRBG without fixed.
+- **One California WH, among the 12.** Owner, on the question "a WH wholesaler in California: (a) one of the 12, or
+  (b) a 13th": "a". California's wirehouse $ goes to WH, and the other 11 WH are re-planned. This amends 2026-12-08
+  ("CA as 5 national and the rest regional"), which made California regional-only for wirehouses. Who takes California
+  is not yet said; it is planned as a new seat, NEW-CA, until the owner names someone.
+- **R13 off the shortlist.** Owner: "one of the wholesalers is for sure not going to be in the shortlist anymore",
+  then "its R13". R13 was WH in TX.
+- **Sales in the plans.** Owner: "yes go ahead on that basis but don't let this hold up updating the dashboard. worst
+  case we should implement just the front end view for sales if we can't implement 149 in time fully". The basis: the
+  #149 bargaining (d = 0.665 × S, decided 2026-11-19) for contested and not-yet-split areas, and growth favouring ZIPs
+  a person sells in. Sales stay in Snowflake or on the owner's PC; only ZIP → key results return.
+
