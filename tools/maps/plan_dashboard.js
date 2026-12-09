@@ -50,7 +50,7 @@ function makeEngine(P) {
   const shortKey = (key) => short[key] || key;
   const fill = (text) => String(text).replace(/\{(R\d+)\}/g, (_, key) => shortKey(key));     // a choice's name or words: {R161} becomes the last name, else R161
   const optOf = (g, id) => g.options.find((o) => o.id === id);
-  // 2025 sales (the owner's run; this page only): seller -> [ZIP, $], credited to the seller, FIXED out, main-map products, as dashboard.html has them.  Without them every sales figure is null: never 0.
+  // 2025 sales (the owner's run; this page only): seller -> [ZIP, $], credited to the seller, the products of the source page (P.products), as dashboard.html has them.  Without them every sales figure is null: never 0.
   const HAS_SALES = P.sales.k.length > 0, SALES = new Map();
   for (let i = 0; i < P.sales.k.length; i++) (SALES.get(P.sales.k[i]) || SALES.set(P.sales.k[i], []).get(P.sales.k[i])).push([P.sales.z[i], P.sales.v[i]]);
   const salesToday = (k, inArea) => !HAS_SALES ? null : (SALES.get(k) || []).reduce((a, [z, v]) => P.zst[z] >= 0 && (!inArea || inArea(z)) ? a + v : a, 0);       // all their sales on the page's ZIPs of the area
@@ -432,7 +432,7 @@ function makeEngine(P) {
     const out = [];
     for (const [k, zs] of todayBy(firm, ci)) {
       const g = gap(now, base, k, ci), on = zs.filter((z) => P.zst[z] >= 0 && centre(z));
-      if (g.need > 0.5 && on.length) out.push({kind: 'gap', ci, k, need: g.need, at: anchor(on, (z) => base.usd[ci][z] + base.openNat[ci][z], centre), text: `${shortKey(P.keys[k])}\n${needText(g.need)}`});
+      if (g.need > 0.5 && on.length) out.push({kind: 'gap', ci, k, need: g.need, zs: on, at: anchor(on, (z) => base.usd[ci][z] + base.openNat[ci][z], centre), text: `${shortKey(P.keys[k])}\n${needText(g.need)}`});
     }
     return out;
   }
@@ -469,10 +469,11 @@ function writeHash() {
   const h = new URLSearchParams(Object.entries(S).filter(([k, v]) => v !== DEF[k])).toString();
   if (location.hash.slice(1) !== h) history.replaceState(null, '', h ? '#' + h : location.pathname + location.search);
 }
-function present(k) {                           // does the person have a place on the page: a role in the plan, or ZIPs held today?
-  if (S.tab === 'ALL') return false;
+function present(k, tab = S.tab) {              // does the person have a place on the page (on the tab): a role in the plan, or ZIPs held today?
+  if (tab === 'ALL') return false;
   return S.mode !== 'today' && CHS.some((_, ci) => NOW.per[ci].has(k)) || S.mode !== 'plan' && CHS.some((_, ci) => E.todayBy('both', ci).has(k));
 }
+const goTo = (k) => { const key = P.keys[k], tab = present(k) ? S.tab : CHS.find((c) => present(k, c)); return tab && tab !== S.tab ? `tab=${tab}&sel=${key}` : `sel=${key}`; };       // select a person from anywhere: on All (or a tab they have no place on) in the first channel where they do, as Find does
 const placed = (k) => CHS.some((_, ci) => NOW.per[ci].has(k)) || E.heldZ.has(k);       // does the person have a place anywhere: a role under the choices, or ZIPs held today?
 function commit() {                             // the engine for the choices, a selection they leave without a place is let go, so is a person of the filter, then the hash says what is left
   NOW = E.run(choicesOf());
@@ -576,6 +577,7 @@ async function startMap(v) {
     return this.box = box;
   }, onRemove() { this.box.remove(); }}, 'bottom-right');
   m.on('moveend', () => layoutLabels(v));
+  m.on('idle', () => layoutLabels(v));              // the state names the library placed are known once a frame is drawn
   m.on('mousemove', (e) => hover(v, e));
   m.on('mouseout', () => hover(v, null));
   m.on('idle', () => { if (v.ready) { v.busy = false; const c = m.getCenter(); document.body.dataset[v.i ? 'cam2' : 'cam'] = [c.lng, c.lat, m.getZoom()].map((x) => x.toFixed(3)).join(' '); mapState(); } });       // (the camera is on the body for the tests)
@@ -630,7 +632,7 @@ function zipTip(z, kind, v) {
     const ch = changed(), cis = S.tab === 'ALL' ? [0, 1, 2] : [ci];
     const lines = cis.filter((c) => ch.typ[c][z] >= 0).map((c) => { const t = ch.typ[c][z], h = E.holdersOf(S.firm, c)[z] || [], o = NOW.own[c][z];
       return `<p>${S.tab === 'ALL' ? CH_TAB[CHS[c]] + ': ' : ''}<b>${CHG[t][0]}</b> ${money(ch.usd[c][z])}<br><span class="sub">today ${h.length ? h.map((k) => esc(label(k))).join(' and ') : 'no one'} → plan ${o >= 0 ? esc(label(o)) : o === SHARED ? 'shared, not yet split' : 'no one'}</span></p>`; }).join('');
-    return `<h3>ZIP ${P.zips[z]}${esc(where)}</h3>${lines || '<p class="sub">No opportunity here</p>'}`;
+    return `<h3>ZIP ${P.zips[z]}${esc(where)}</h3>${lines || '<p class="sub">No opportunity here</p>'}${areaBlock(v, z)}`;       // the area block too: the label and the hover say the same
   }
   if (S.tab === 'ALL') {
     const lines = CHS.map((c, i) => {
@@ -668,15 +670,19 @@ function picked(z, kind, who) {                 // does one of the filter's peop
   for (const ci of S.tab === 'ALL' ? [0, 1, 2] : [CI()]) if (kind === 'plan' ? ownsOrShares(z, ci, (x) => who.has(x)) : todayAt(z, CHS[ci]).some((k) => who.has(k))) return true;
   return false;
 }
+function dimmer(kind) {                         // is a ZIP dimmed on the map (null: nothing is picked, none is): the selection, an area, the filter or Changes only leaves it out; the labels use the same
+  const {key, state} = sel(), who = whoSet(), chg = chgOn();
+  const area = S.mode !== 'compare' && S.area && key === undefined && state === undefined ? new Set(pickedStates()) : null;       // an area picked: the rest is dimmed (Compare shows both maps whole)
+  if (!(key !== undefined || state !== undefined || who.size > 0 || area !== null || chg)) return null;
+  return (z) => !(keeps(z, key, state, kind) && (!area || area.has(P.zst[z])) && (!who.size || picked(z, kind, who)) && (!chg || chgAt(z) >= C_OVLP));
+}
 function paint(v, animate) {
   if (!v.map || !active(v)) return;
-  const kind = kindOf(v), {key, state} = sel(), who = whoSet(), col = [], pt = v.painted, chg = chgOn();
-  const area = S.mode !== 'compare' && S.area && key === undefined && state === undefined ? new Set(pickedStates()) : null;       // an area picked: the rest is dimmed (Compare shows both maps whole)
-  const lit = key !== undefined || state !== undefined || who.size > 0 || area !== null || chg;
+  const kind = kindOf(v), {key, state} = sel(), col = [], pt = v.painted, isDim = dimmer(kind);
   let changed = false;
   for (let z = 0; z < NSHAPE; z++) {
     col[z] = zipColour(z, kind);
-    const dim = lit && !(keeps(z, key, state, kind) && (!area || area.has(P.zst[z])) && (!who.size || picked(z, kind, who)) && (!chg || chgAt(z) >= C_OVLP));
+    const dim = isDim !== null && isDim(z);
     if (col[z] !== pt.col[z] || dim !== pt.dim[z]) { v.map.setFeatureState({source: 'zips', id: z}, {c: col[z], dim}); changed = true; }
     pt.dim[z] = dim;
   }
@@ -703,31 +709,36 @@ function paint(v, animate) {
 const centre = (z) => { const b = ZBOX[z]; return b ? [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] : null; };       // a ZIP's middle, for the engine's clusters and labels (null: no shape)
 function paintLabels(v) {                       // the floating labels of a view: the plan's (contested or shared areas, the option territories) or Today's (people short of target); the area behind a ZIP's tooltip is kept always
   const kind = kindOf(v), ci = CI(), on = ci >= 0 && labelsOn();
-  const key = JSON.stringify([kind, S.tab, kind === 'today' ? S.firm : '', on, choicesOf(), ZBOX.length]);
+  const key = JSON.stringify([kind, S.tab, S.firm, S.mode, S.sel, S.who, S.area, chgOn(), on, choicesOf(), ZBOX.length]);       // everything the dimming reads too: a label is kept only where something is still bright
   if (v.lab && v.lab.key === key) return;
-  const plan = kind === 'plan' && ci >= 0, areas = plan ? E.areas(NOW, BASE, ci, centre) : [];
-  const list = !on ? [] : kind === 'today' ? E.gapLabels(NOW, BASE, ci, S.firm, centre).map((c) => ({at: c.at, text: c.text, tier: 1, sort: -c.need}))
-    : [...E.territories(NOW, ci, centre).map((c) => ({at: c.at, text: c.text, tier: 0, sort: -1e12 - c.usd})), ...areas.map((c) => ({at: c.at, text: E.areaText(c), tier: c.total >= 5e8 ? 0 : c.total >= 1e8 ? 1 : 2, sort: -2e12 - c.total}))]       // contested and shared areas first, then the option territories;
+  const plan = kind === 'plan' && ci >= 0, areas = plan ? E.areas(NOW, BASE, ci, centre) : [], isDim = dimmer(kind), bright = (c) => isDim === null || c.zs.some((z) => !isDim(z));
+  const list = !on ? [] : kind === 'today' ? E.gapLabels(NOW, BASE, ci, S.firm, centre).filter(bright).map((c) => ({at: c.at, text: c.text, tier: 1, sort: -c.need}))
+    : [...E.territories(NOW, ci, centre).filter(bright).map((c) => ({at: c.at, text: c.text, tier: 0, sort: -1e12 - c.usd})), ...areas.filter(bright).map((c) => ({at: c.at, text: E.areaText(c), tier: c.total >= 5e8 ? 0 : c.total >= 1e8 ? 1 : 2, sort: -2e12 - c.total}))]       // contested and shared areas first, then the option territories;
   v.areaAt = new Map(areas.flatMap((c) => c.zs.map((z) => [z, c])));
   v.lab = {key, list: list.sort((a, b) => a.sort - b.sort), shown: null};
   document.body.dataset[v.i ? 'labs2' : 'labs'] = JSON.stringify(v.lab.list.map((l) => l.text));
   layoutLabels(v);
 }
 const LABEL_ZOOM = [3, 4, 6];                // a label's tier (by $) shows from this zoom
-function layoutLabels(v) {                      // greedy: in priority order a label is placed if it is in view, past its zoom, and its box (estimated from its text) meets none placed; below it, above it, then it is dropped
+function layoutLabels(v) {                      // greedy: in priority order a label is placed if it is in view, past its zoom, and its box (estimated from its text) meets none placed; below it, above it, beside it, two lines off, then it is dropped
   const m = v.map, lab = v.lab;
   if (!m || !lab) return;
-  const zoom = m.getZoom(), cv = m.getCanvas(), W = cv.clientWidth, H = cv.clientHeight, placed = [], out = [];
+  const zoom = m.getZoom(), cv = m.getCanvas(), W = cv.clientWidth, H = cv.clientHeight, out = [];
+  const sz = 11 + 3 * Math.min(1, Math.max(0, (zoom - 3) / 4)), sw_ = 2 * 0.62 * sz + 8, sh_ = sz * 1.2 + 6;       // a state name on the map: 2 letters, text-size 11 at zoom 3 to 14 at 7, padding 3
+  let shownStates; try { shownStates = new Map(m.queryRenderedFeatures({layers: ['labels']}).map((f) => [f.properties.t, f.geometry.coordinates])); } catch (e) { shownStates = null; }       // the names the library placed (it drops one that meets another)
+  const placed = ST.filter((s) => !shownStates || shownStates.has(s.id)).map((s) => { const p = m.project(s.pt); return [p.x - sw_ / 2, p.y - sh_ / 2, p.x + sw_ / 2, p.y + sh_ / 2]; })
+    .filter((b) => b[2] >= 0 && b[0] <= W && b[3] >= 0 && b[1] <= H), states = placed.length;       // their boxes are taken first: a floating label goes below or above a name, or is dropped
   for (const l of lab.list) {
     if (zoom < LABEL_ZOOM[l.tier]) continue;
     const p = m.project(l.at), lines = l.text.split('\n'), w = 6.6 * Math.max(...lines.map((t) => t.length)) + 10, h = 14.5 * lines.length + 6;
-    for (const dy of [0, h, -h]) {
-      const box = [p.x - w / 2, p.y + dy - h / 2, p.x + w / 2, p.y + dy + h / 2];
+    for (const [dx, dy] of [[0, 0], [0, h], [0, -h], [w / 2 + 6, 0], [-w / 2 - 6, 0], [0, 2 * h], [0, -2 * h]]) {       // on the spot, below, above, beside it, then two lines off
+      const box = [p.x + dx - w / 2, p.y + dy - h / 2, p.x + dx + w / 2, p.y + dy + h / 2];
       if (box[2] < 0 || box[0] > W || box[3] < 0 || box[1] > H || placed.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
-      placed.push(box); out.push({...l, dy, at: dy ? m.unproject([p.x, p.y + dy]).toArray() : l.at}); break;
+      placed.push(box); out.push({...l, dy: dx + ',' + dy, at: dx || dy ? m.unproject([p.x + dx, p.y + dy]).toArray() : l.at}); break;
     }
   }
   const id = out.map((l) => l.text + l.dy).join('|') + zoom.toFixed(1);
+  document.body.dataset[v.i ? 'boxes2' : 'boxes'] = JSON.stringify({states: placed.slice(0, states).map((b) => b.map(Math.round)), labels: placed.slice(states).map((b) => b.map(Math.round))});       // for the tests: no label's box meets a state name's
   if (lab.shown === id) return;
   lab.shown = id;
   m.getSource('plabels').setData({type: 'FeatureCollection', features: out.map((l) => ({type: 'Feature', properties: {text: l.text}, geometry: {type: 'Point', coordinates: l.at}}))});
@@ -969,7 +980,7 @@ function renderTable(tr = tableRows()) {
     <p class="small" id="recon" data-chan-plan="${rest.chan.plan}" data-chan-today="${rest.chan.today}">The area's ${what} (everyone in it, whatever the filter): under the plan ${money(rest.chan.plan)} = owned by people ${money(rest.plan.owned)} + shared, not yet split ${money(rest.plan.shared)} + open or no owner ${money(rest.plan.open)}; today ${money(rest.chan.today)} = held by one person ${money(rest.today.one)} + held by two or more ${money(rest.today.multi)} (in each holder's row) + held by no one ${money(rest.today.none)}.</p>
     ${wh ? `<p class="small" id="whrecon" data-total="${wh.total}" data-terr="${wh.terr}" data-ca="${wh.ca}" data-outside="${wh.outside}" data-nostate="${wh.nostate}">WH total in ${esc(areaName())}: ${money(wh.total)} = ${money(wh.terr)} in WH territories${whParts(wh)}. WH τ for load is the plan's WH $ in territories / ${NOW.counts[1]} = ${money(NOW.target[1])}.</p>` : ''}
     <p class="small">Today $ is the ${ci < 0 ? 'channel' : CH_WORD[S.tab]} $ in the ZIPs of the area the person holds today (their own holdings, whichever firm the map shows), open seats' $ included; plan $ is what they own there under the choices; shared, not yet split is the $ of ZIPs in the area that several are assigned and none is given; kept share is the part of today's ZIPs still theirs. Load vs target is the person's whole plan book (not the area's) against the target; click a row to select the person. To target is the target less their own book today in the whole channel (${money(P.target)} national and regional; the WH target is the plan's τ, the settled ${money(P.whSettled)} beside it).${chgOn() ? ' Gains $ is the plan $ of ZIPs they get and did not hold, with the $ added to ZIPs they keep; Gives up $ is the today $ of ZIPs they hold and do not own, with the $ taken from ZIPs they keep: today $ − gives up $ + gains $ = plan $.' : ''}</p>
-    <p class="small" id="sales-note">${E.HAS_SALES ? `2025 sales: actual, credited to the seller, FIXED left out, main-map products${P.products ? ' (' + esc(P.products) + ')' : ''}, on this page only. “Today” is all of the person's sales in the area's ZIPs (once per person in the total); “in the plan” is their sales on the ZIPs they own in the row's channel, and the share is of today's. ${money(P.salesNoKey + P.salesOff)} of sales belongs to a seller with no key, no place on this page or a ZIP it does not have, and is in no row.` : '2025 sales: sales not in this build (the run\'s dashboard.html has none), so no sales figure is shown; n/a is not 0.'}</p></div>`;
+    <p class="small" id="sales-note">${E.HAS_SALES ? `2025 sales: ${P.madeUp.some((t) => /sales/i.test(t)) ? 'MADE-UP, not the run\'s' : 'actual'}, credited to the seller, ${esc(P.products || 'products not recorded')}, on this page only. “Today” is all of the person's sales in the area's ZIPs (once per person in the total); “in the plan” is their sales on the ZIPs they own in the row's channel, and the share is of today's. ${money(P.salesNoKey + P.salesOff)} of sales belongs to a seller with no key, no place on this page or a ZIP it does not have, and is in no row.` : '2025 sales: sales not in this build (the run\'s dashboard.html has none), so no sales figure is shown; n/a is not 0.'}</p></div>`;
 }
 function changeSide(tr) {                       // Changes only: the $ of each change type in the area (the map's holders), the total changed, and what the gains and give-ups of the table below are made of: its rows as rendered (view, area, filter)
   const ci = CI(), cis = ci < 0 ? [0, 1, 2] : [ci], x = E.changeSums(changed(), tr.rows, cis, inArea()), what = ci < 0 ? 'All channels' : CH_TAB[S.tab], g = x.gain, l = x.give;
@@ -1025,7 +1036,7 @@ function impactBlock(title, x, id) {
   </tbody></table>
     <p class="small" data-sum="${sumD}">$ is what the channel's people own or share (the list's “people share” total less $ no one owns); open is $ no one can cover. The channel changes and open add up to ${signed(sumD) === '–' ? '$0' : signed(sumD)}: $ only moves. WH total (territories and outside them): ${money(x.wh.before)} → ${money(x.wh.after)}.</p>
     ${x.people.length ? `<table class="imp people" data-block="${esc(id)}"><thead><tr><th class="l">Person</th><th class="l">Role</th><th class="l">$ before → after</th></tr></thead><tbody>${x.people.slice(0, 12).map((p) =>
-      `<tr data-k="${esc(P.keys[p.k])}"><td class="l"><button class="who" data-go="sel=${esc(P.keys[p.k])}" title="${esc(P.keys[p.k])}">${esc(label(p.k))}</button><div class="sub">${esc(P.keys[p.k])}</div></td><td class="l">${p.roles0.join() === p.roles1.join() ? roleText(p.roles1) : `${roleText(p.roles0)} → <b>${roleText(p.roles1)}</b>`}</td><td class="l">${CHS.map((c, i) => p.before[i] === null && p.after[i] === null ? '' : `<div>${CH_TAB[c]} ${fromTo(p.before[i], p.after[i])}</div>`).join('')}</td></tr>`).join('')}</tbody></table>${more > 0 ? `<p class="small">and ${more} more whose $ changes less.</p>` : ''}` : '<p class="small">No role or $ changes.</p>'}`;
+      `<tr data-k="${esc(P.keys[p.k])}"><td class="l"><button class="who" data-go="${goTo(p.k)}" title="${esc(P.keys[p.k])}">${esc(label(p.k))}</button><div class="sub">${esc(P.keys[p.k])}</div></td><td class="l">${p.roles0.join() === p.roles1.join() ? roleText(p.roles1) : `${roleText(p.roles0)} → <b>${roleText(p.roles1)}</b>`}</td><td class="l">${CHS.map((c, i) => p.before[i] === null && p.after[i] === null ? '' : `<div>${CH_TAB[c]} ${fromTo(p.before[i], p.after[i])}</div>`).join('')}</td></tr>`).join('')}</tbody></table>${more > 0 ? `<p class="small">and ${more} more whose $ changes less.</p>` : ''}` : '<p class="small">No role or $ changes.</p>'}`;
 }
 function renderImpact() {
   const ch = choicesOf(), off = P.groups.filter((g) => ch[g.id] !== g.default), key = JSON.stringify(ch);
@@ -1127,5 +1138,6 @@ $('c-find').placeholder = Object.keys(P.names).length ? 'ZIP, key, name, state' 
 readHash();
 commit();
 render();
+window.planTest = {tip: (z) => zipTip(z, kindOf(VIEWS[0]), VIEWS[0]), areaZips: () => [...(VIEWS[0].areaAt || new Map()).keys()]};       // for the tests: the hover block of a ZIP on the first map, the ZIPs in a labelled area
 setTimeout(moversNote, 0);                      // after the first paint: it runs every option once
 })();
