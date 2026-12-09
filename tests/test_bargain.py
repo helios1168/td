@@ -1,0 +1,465 @@
+"""tools/bargain/ (issue #149): the Nash bargaining for the contested and not-yet-split ZIPs, with made-up sales (no sales, name or key of the owner is here).
+
+(a) the coefficients against DATASET_LOG.md and the archived model; the archived N-way model's two-rep reduction (restored from the tag, where it sat in tests/test_model.py);
+(b) the solver against the archived two-player exact solver, then hand-worked cases: two people (d = 0 and d = 0.665 S, which flip the winner), three people, an infeasible state named;
+(c) a toy run folder end to end: what is contested, one winner per contested ZIP, total $ unchanged, M1 reported, a rerun the same; (d) the masked files hold no sales and the
+.ps1 and the run write only under data\\safe; (e) bargain_sales.sql in DuckDB (the `duckdb` CLI: missing is an error, not a skip); (f) the plan's own constants and ledgers, and the real run folder when present."""
+import collections
+import csv
+import gzip
+import io
+import math
+import os
+import pathlib
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import networkx as nx
+import numpy as np
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+BARGAIN = ROOT / "tools" / "bargain"
+for p in (str(ROOT), str(BARGAIN)):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+import bargain as bg  # noqa: E402
+import nash  # noqa: E402
+import run_bargain as rb  # noqa: E402
+from nway import model  # noqa: E402
+from nway.solvers import base, brute  # noqa: E402
+
+THETA, LAM = 0.40, 0.30
+TD_REPO = pathlib.Path(os.environ.get("TD_REPO", ROOT))
+
+
+# ------------------------------------------------------------------ (a) the coefficients, the restored model
+def test_coefficients_confirmed_against_the_log_and_the_archived_model():
+    assert (round(bg.C1, 12), round(bg.C2, 12), bg.LAM, bg.THETA, bg.ALPHA) == (0.70, 0.28, 0.30, 0.40, 0.665)
+    assert model.coefficients(0.40, 0.30, "theta") == (1.0 - 0.30, 0.40 * (1.0 - 0.30), 0.40 * (1.0 - 0.30))
+    log = (ROOT / "tools" / "snowflake" / "DATASET_LOG.md").read_text()
+    assert "u_k(z) = 0.70 S_k(z) + 0.28 (T(z) - S_k(z)) + 0.30 M(z)" in log
+    assert "d_i = 0.665 S_i(Z) (alpha = c1 x 0.95, no floor)" in log
+    assert "c1 = 1 - lambda = 0.70 and\n--c2 = theta * (1 - lambda) = 0.28" in (ROOT / "tools" / "snowflake" / "08_seat_fit.sql").read_text()
+    archived = (ROOT / "tools" / "maps" / "legacy" / "td" / "model.py").read_text()
+    assert "u_i(z) = c1*S_i(z) + c2*(T_z - S_i(z)) + lam*M_z" in archived and "theta: float = 0.40, lam: float = 0.30" in archived
+    assert abs(bg.ALPHA - bg.C1 * (1 - 0.05)) < 1e-12
+
+
+def two_rep_path(n=8):
+    """The `test_base.path_instance` shape: legacy rep_a/rep_b + A/B, no `cand`/`S`."""
+    G = nx.path_graph(n)
+    for i in range(n):
+        G.nodes[i].update(rep_a="A1", rep_b="B1", A=1.0 + 0.9 * (n - 1 - i) / (n - 1), B=1.0 + 0.9 * i / (n - 1), M=4.0 + 0.1 * i)
+    return G
+
+
+def test_two_rep_reduction():
+    """The archived load-bearing test (tag archive/pre-support-2026-09, tests/test_model.py): every N-way primitive equals its base.py counterpart on a two-rep graph."""
+    G = two_rep_path(8)
+    nodes = sorted(G)
+    ua, ub = base.utilities(G, nodes, THETA, LAM)
+    U, R = model.utilities(G, nodes, theta=THETA, lam=LAM)
+    assert R == ["A1", "B1"], R
+    assert np.allclose(U[0], ua) and np.allclose(U[1], ub)
+    for to_a in ({0, 1, 2}, {0, 1, 2, 3, 4}, set(), set(nodes), {0, 5}):
+        to_owner = model.to_owner_from_to_a(nodes, to_a, "A1", "B1")
+        oi = model.owner_index(nodes, to_owner, R)
+        x = base.mask(nodes, to_a)
+        ga, gb = base.gains(ua, ub, x)
+        g = model.gains(U, oi)
+        assert math.isclose(g[0], ga, rel_tol=0, abs_tol=1e-12) and math.isclose(g[1], gb, rel_tol=0, abs_tol=1e-12)
+        assert model.perimeter(G, nodes, to_owner) == base.perimeter(G, nodes, to_a)
+        for rho in (0.0, 2e-3):
+            per = base.perimeter(G, nodes, to_a)
+            o_base, o_nway = base.objective(ua, ub, x, rho, per), model.objective(U, oi, rho, per)
+            assert (math.isinf(o_base) and math.isinf(o_nway)) or math.isclose(o_nway, o_base, rel_tol=0, abs_tol=1e-12)
+        pb, pn = base.pieces(G, nodes, to_a), model.pieces(G, nodes, to_owner)
+        assert pn["pair_components"] == pb["pair_components"] and pn["excess_pieces"] == pb["excess_pieces"], (pn, pb, to_a)
+        assert model.is_feasible(G, nodes, to_owner) == base.is_feasible(G, nodes, to_a)
+
+
+# ------------------------------------------------------------------ (b) the solver
+def pair_instance(rng):
+    G = nx.convert_node_labels_to_integers(nx.path_graph(rng.randint(4, 9)) if rng.random() < 0.5 else nx.grid_2d_graph(2, rng.randint(2, 5)))
+    for i in G:
+        G.nodes[i].update(rep_a="A", rep_b="B", A=rng.uniform(0, 5), B=rng.uniform(0, 5), M=10 + rng.random())
+    return G
+
+
+def test_two_players_at_d_zero_equals_the_archived_exact_solver():
+    rng = random.Random(7)
+    for trial in range(15):
+        G = pair_instance(rng)
+        nodes = sorted(G)
+        ua, ub = base.utilities(G, nodes, THETA, LAM)
+        want = brute.solve(G, nodes, theta=THETA, lam=LAM, rho=0, respect_state=False, time_limit=10, seed=0).LB
+        U, adj = np.array([ua, ub]), {z: set(G[z]) for z in G}
+        res = nash.solve(U, np.ones_like(U, bool), [0.0, 0.0], nodes, adj, [set(), set()])
+        assert res.status == "OPTIMAL" and res.feasible and res.m1
+        assert abs(math.log(res.g[0]) + math.log(res.g[1]) - want) < 1e-9, (trial, res.g, want)
+        old = nash.ENUM_LIMIT
+        nash.ENUM_LIMIT = 0                                    # the search without the enumeration: never above the exact optimum, and a feasible allocation
+        try:
+            loc = nash.solve(U, np.ones_like(U, bool), [0.0, 0.0], nodes, adj, [set(), set()])
+        finally:
+            nash.ENUM_LIMIT = old
+        assert loc.status == "LOCAL" and loc.feasible and math.log(loc.g[0]) + math.log(loc.g[1]) <= want + 1e-9
+
+
+Z = ["10001", "10002", "10003", "10004"]
+PATH = {Z[i]: {Z[j] for j in (i - 1, i + 1) if 0 <= j < 4} for i in range(4)}
+
+
+def solve_toy(people, zips, adj, sales, M, base=None):
+    return bg.solve_state(people, zips, adj, base or {}, sales, M)
+
+
+def test_two_players_hand_worked_and_the_disagreement_point_flips_the_winner():
+    """Path z1-z2-z3-z4, M = 100, 2000, 2000, 100 (lambda M = 30, 600, 600, 30); R1 sold 1000 in z1, R2 sold 10 in z4.
+    u_R1 = 730, 600, 600, 32.8 and u_R2 = 310, 600, 600, 37 (z1: 0.70*1000 and 0.28*1000, plus 30; z4: 0.28*10 + 30 and 0.70*10 + 30).
+    d = 0.665 * (1000, 10) = (665, 6.65).  R1 prefix k ZIPs, R2 the rest:
+      k=1  g = (730, 1237)      d = 0: 730*1237  = 902010        d>0: 65*1230.35   =  79972.75
+      k=2  g = (1330, 637)      d = 0: 1330*637  = 847210        d>0: 665*630.35   = 419182.75
+      k=3  g = (1930, 37)       d = 0: 71410                      d>0: 1265*30.35   =  38392.75
+    d = 0 takes k=1, d > 0 takes k=2: the reserve protects R1's book."""
+    sales = {Z[0]: {"R1": 1000.0}, Z[3]: {"R2": 10.0}}
+    M = dict(zip(Z, (100.0, 2000.0, 2000.0, 100.0)))
+    res, owner, d, g, s = solve_toy(["R1", "R2"], Z, PATH, sales, M)
+    assert res.status == "OPTIMAL" and res.feasible and res.m1
+    assert owner == {Z[0]: "R1", Z[1]: "R1", Z[2]: "R2", Z[3]: "R2"}, owner
+    assert abs(d["R1"] - 665) < 1e-9 and abs(d["R2"] - 6.65) < 1e-9 and s == {"R1": 1000.0, "R2": 10.0}
+    assert abs(g["R1"] - 1330) < 1e-9 and abs(g["R2"] - 637) < 1e-9
+    U, C, _ = bg.utility_matrix(["R1", "R2"], Z, sales, M)
+    assert np.allclose(U, [[730, 600, 600, 32.8], [310, 600, 600, 37]])
+    zero = nash.solve(U, C, [0.0, 0.0], Z, PATH, [set(), set()])
+    assert zero.status == "OPTIMAL" and {z: i for z, i in zero.owner.items()} == {Z[0]: 0, Z[1]: 1, Z[2]: 1, Z[3]: 1}
+    assert abs(zero.g[0] - 730) < 1e-9 and abs(zero.g[1] - 1237) < 1e-9
+
+
+def test_three_players_hand_worked():
+    """Path z1-z2-z3-z4, M = 0, 0, 0, 100; each of R1, R2, R3 sold 100 in z1, z2, z3.  u_own = 0.70*100 = 70, u_other = 0.28*100 = 28, z4 is 30 to all; d = 66.5 each.
+    Only the identity gives everyone 70 > 66.5 (any other ZIP is 28); z4 touches only z3's territory (R2 on z4 would be two pieces): g = (70, 70, 100)."""
+    sales = {Z[0]: {"R1": 100.0}, Z[1]: {"R2": 100.0}, Z[2]: {"R3": 100.0}}
+    M = dict(zip(Z, (0.0, 0.0, 0.0, 100.0)))
+    res, owner, d, g, _ = solve_toy(["R1", "R2", "R3"], Z, PATH, sales, M)
+    assert res.status == "OPTIMAL" and res.feasible and res.m1
+    assert owner == {Z[0]: "R1", Z[1]: "R2", Z[2]: "R3", Z[3]: "R3"}, owner
+    assert all(abs(d[k] - 66.5) < 1e-9 for k in d)
+    assert abs(g["R1"] - 70) < 1e-9 and abs(g["R2"] - 70) < 1e-9 and abs(g["R3"] - 100) < 1e-9
+
+
+def test_an_infeasible_state_is_named_and_nothing_is_clipped():
+    """One contested ZIP z, R1 and R2 both sold 100 in it: d = 66.5 each.  With M = 0 even splitting it gives 49 < 66.5 (the relaxation proves it); with M = 500 splitting gives 124
+    but it cannot be split: one of them has nothing.  Either way no allocation, so no winner."""
+    adj = {"20001": set()}
+    for m, note in ((0.0, "even when ZIPs are split"), (500.0, "do not split")):
+        res, owner, d, g, _ = solve_toy(["R1", "R2"], ["20001"], adj, {"20001": {"R1": 100.0, "R2": 100.0}}, {"20001": m})
+        assert res.status == "INFEASIBLE" and not res.feasible and owner == {} and g == {} and note in res.note, (m, res.status, res.note)
+    old = nash.ENUM_LIMIT
+    nash.ENUM_LIMIT = 0
+    try:
+        res, owner, *_ = solve_toy(["R1", "R2"], ["20001"], adj, {"20001": {"R1": 100.0, "R2": 100.0}}, {"20001": 500.0})
+    finally:
+        nash.ENUM_LIMIT = old
+    assert res.status == "NOT FOUND" and not res.feasible and owner == {}, res.status
+
+
+def test_the_search_keeps_every_territory_in_one_piece_from_the_bases():
+    """A 3 x 10 grid, R1 holds the left column, R2 the right column, the 24 ZIPs between are contested (more assignments than the enumeration takes: the search runs): R1's and R2's
+    territories, columns included, are one piece each."""
+    G = nx.convert_node_labels_to_integers(nx.grid_2d_graph(3, 10), label_attribute="rc")
+    rc = nx.get_node_attributes(G, "rc")
+    name = {n: f"{rc[n][0]}{rc[n][1]}" for n in G}
+    adj = {name[n]: {name[m] for m in G[n]} for n in G}
+    mid = sorted(name[n] for n in G if 0 < rc[n][1] < 9)
+    base_sets = [{name[n] for n in G if rc[n][1] == 0}, {name[n] for n in G if rc[n][1] == 9}]
+    sales = {z: {"R1": 10.0 + i, "R2": 20.0 - i} for i, z in enumerate(mid)}
+    M = {z: 100.0 for z in mid}
+    U, C, _ = bg.utility_matrix(["R1", "R2"], mid, sales, M)
+    res = nash.solve(U, C, [0.0, 0.0], mid, adj, base_sets)
+    assert res.status == "LOCAL" and res.feasible and res.m1
+    from td import audit
+    full = {**{z: "R1" for z in base_sets[0]}, **{z: "R2" for z in base_sets[1]}, **{z: ["R1", "R2"][i] for z, i in res.owner.items()}}
+    pcs = audit.district_pieces(full, adj, {})
+    assert {k: len(v) for k, v in pcs.items()} == {"R1": 1, "R2": 1}, pcs
+
+
+# ------------------------------------------------------------------ (c) a toy run folder
+def toy_inputs(tmp, isolated=False):
+    """The run folder and results of a toy plan; returns (folder, results, adj, graph_state, sales rows).
+    State AA (R1 and R2 regional): ZIPs 10001-10008 in a chain; R1 holds 10001-10002, R2 holds 10007-10008, both hold 10003, R8 (not assigned) holds 10004, no one holds 10005-10006:
+    the contested chain is 10003-10006 (+ 10010 alone with `isolated`).  State BB (R3 only) is R3's whole.  State CC (R1, R2): 30001 R1's, 30003 R2's, 30002 both hold: contested.
+    Every cell is 100 FI $ (a regional ZIP under #155) except 30002's, none."""
+    folder, results = pathlib.Path(tmp) / "run", pathlib.Path(tmp) / "results"
+    folder.mkdir(parents=True)
+    aa = [f"1000{i}" for i in range(1, 9)] + (["10010"] if isolated else [])
+    zips = {"AA": aa, "BB": ["20001", "20002", "20003"], "CC": ["30001", "30002", "30003"]}
+    scen = bg.BASE_SCENARIO
+
+    def write(name, cols, rows):
+        with open(folder / name, "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(cols)
+            w.writerows(rows)
+    write("gap_cell.csv", ["SCENARIO", "EST_SOURCE", "ZIP_CODE", "STATE", "NEW_DIST", "MM_OPP"],
+          [[scen, bg.EST, z, s, "FI", 100.0] for s, zs in zips.items() for z in zs if z != "30002"])
+    write("gap_person.csv", ["SCENARIO", "EST_SOURCE", "SOURCE", "HOLDER", "ROLE", "ASSIGNED_STATES"],
+          [[scen, bg.EST, "CRBG", "R1", "WIFI", "AA CC"], [scen, bg.EST, "CRBG", "R2", "WIFI", "AA CC"], [scen, bg.EST, "CRBG", "R3", "WIFI", "BB"],
+           [scen, bg.EST, "CRBG", "R9", "NATIONAL", "CA"]])
+    held = {"10001": ["R1"], "10002": ["R1"], "10003": ["R1", "R2"], "10004": ["R8"], "10007": ["R2"], "10008": ["R2"], "20001": ["R3"],
+            "30001": ["R1"], "30002": ["R1", "R2"], "30003": ["R2"]}
+    write("territory_today.csv", ["SCENARIO", "SOURCE", "HOLDER", "KEPT", "ROLE", "ZIP_CODE", "STATE", "TERR_CHANNEL"],
+          [[scen, "CRBG", k, "Y", "WIFI", z, next(s for s, zs in zips.items() if z in zs), "FI"] for z, ks in held.items() for k in ks])
+    (results / "ca" / bg.DATE).mkdir(parents=True)
+    (results / "ny" / bg.DATE).mkdir(parents=True)
+    (results / "wh" / bg.DATE / "b12w").mkdir(parents=True)
+    (results / "ca" / bg.DATE / "ledger_B.csv").write_text("ZIP,CHANNEL,PERSON,USD\n90001,NATIONAL,R9,0.0\n")
+    for o in ("N2", "G1"):
+        (results / "ny" / bg.DATE / f"{o}_ledger.csv").write_text("ZIP,CHANNEL,PERSON,USD\n06390,NATIONAL,R9,0.0\n")
+    with gzip.open(results / "wh" / bg.DATE / "b12w" / "wh_ledger.csv.gz", "wt") as f:
+        f.write("ZIP,TERRITORY,STATE\n98001,R9,WA\n")
+    chain = {z: set() for zs in zips.values() for z in zs} | {"90001": set(), "06390": set(), "98001": set()}
+    for zs in zips.values():
+        for a, b in zip(zs, zs[1:]):
+            if b != "10010":                                  # 10010 touches nothing
+                chain[a].add(b)
+                chain[b].add(a)
+    for a, b in (("10001", "30001"), ("10008", "30003")):    # CC lies between R1's ZIPs and R2's, so each of them is one piece across AA and CC
+        chain[a].add(b)
+        chain[b].add(a)
+    state = {z: s for s, zs in zips.items() for z in zs} | {"90001": "CA", "06390": "NY", "98001": "WA"}
+    sales = [("R1", "10003", "FI", 1000.0), ("R2", "10006", "FI", 1000.0), ("R8", "10004", "FI", 2000.0),
+             ("R1", "30002", "FI", 1000.0), ("R2", "30002", "FI", 1000.0)]
+    return str(folder), str(results), chain, state, sales
+
+
+def toy_run(tmp, isolated=False):
+    folder, results, adj, state, sales = toy_inputs(tmp, isolated)
+    inp = bg.load_inputs(folder, results, adj, state, names={"R1": "Pat Zzq", "R2": "Sam Zzq"})
+    return inp, bg.bargain(inp, rb.by_zip(sales), adj), adj, sales
+
+
+def test_what_is_contested_follows_the_plan():
+    with tempfile.TemporaryDirectory() as tmp:
+        inp, res, adj, _ = toy_run(tmp)
+        R = bg.roles(inp["people"], inp["options"])
+        own, asg, code = bg.owners(R, inp["options"], inp["held"], inp["zstate"])
+        reg = own["REGIONAL"]
+        assert {z for z, p in reg.items() if p == bg.SHARED} == {"10003", "10004", "10005", "10006", "30002"}
+        assert reg["10001"] == "R1" and reg["10008"] == "R2" and reg["30001"] == "R1" and reg["30003"] == "R2"
+        assert {reg[z] for z in ("20001", "20002", "20003")} == {"R3"}              # one assignee: the state whole, held or not
+        assert asg["REGIONAL"]["AA"] == ["R1", "R2"] and code["AA"] == 1
+        assert [u for u in bg.contested_units(["10003", "10004", "10005", "10006", "30002"], adj)] == [["10003", "10004", "10005", "10006"], ["30002"]]
+        assert {r["UNIT"] for r in res["ledger"]} == {"AA-REGIONAL-1", "CC-REGIONAL-1"}
+
+
+def test_toy_run_hand_worked_one_winner_each_total_unchanged_and_the_infeasible_state_named():
+    """AA's chain 10003-10006 (R1 sold 1000 in 10003, R2 1000 in 10006, R8 2000 in 10004; M = 100, lambda M = 30; d = 665 each): u_R1 = 730, 590, 30, 310 and u_R2 = 310, 590, 30, 730.
+    R1 takes the first k ZIPs: k=1 g = (730, 1350), k=2 g = (1320, 760), k=3 g = (1350, 730); products of (g - d): 65*685 = 44525, 655*95 = 62225, 685*65 = 44525: k=2.
+    CC's one contested ZIP: both sold 1000 in it, M = 0: u = 980 each, d = 665 each, one of them would have nothing: infeasible."""
+    with tempfile.TemporaryDirectory() as tmp:
+        inp, res, adj, _ = toy_run(tmp)
+        won = {(r["ZIP"]): r["WINNER"] for r in res["ledger"]}
+        assert won == {"10003": "R1", "10004": "R1", "10005": "R2", "10006": "R2", "30002": ""}, won
+        bg.check_ledger(res["ledger"], inp)                                       # every contested ZIP once, nothing else
+        assert set(won.values()) - {""} <= {"R1", "R2"} and {r["PERSON"] for r in res["summary"]} == {"R1", "R2"}      # only the assigned bargain: R8 holds 10004 and is not a party
+        try:
+            bg.check_ledger([r for r in res["ledger"] if r["ZIP"] != "10005"], inp)
+            raise AssertionError("a ledger missing a contested ZIP passed")
+        except AssertionError as e:
+            assert "1 contested ZIPs missing" in str(e), e
+        s = {(r["UNIT"], r["PERSON"]): r for r in res["summary"]}
+        a1, a2 = s["AA-REGIONAL-1", "R1"], s["AA-REGIONAL-1", "R2"]
+        assert (a1["N_ZIPS_BEFORE"], a2["N_ZIPS_BEFORE"], a1["N_ZIPS_AFTER"], a2["N_ZIPS_AFTER"]) == (1, 1, 2, 2)
+        assert (a1["OPP_BEFORE_USD"], a1["OPP_AFTER_USD"], a2["OPP_AFTER_USD"]) == ("100.00", "200.00", "200.00")
+        assert a1["FEASIBLE"] == "YES" and a1["STATUS"] == "OPTIMAL" and a1["M1"] == "PASS" and a1["N_PIECES_AFTER"] == 1
+        total = sum(float(r["OPP_AFTER_USD"]) for r in res["summary"] if r["UNIT"] == "AA-REGIONAL-1")
+        assert total == sum(res["opp"]["REGIONAL"][z] for z in ("10003", "10004", "10005", "10006")) == 400.0     # no $ is made or lost
+        c1 = s["CC-REGIONAL-1", "R1"]
+        assert c1["FEASIBLE"] == "NO" and c1["STATUS"] == "INFEASIBLE" and c1["OPP_AFTER_USD"] == "" and c1["M1"] == ""
+        assert any(l.startswith("REGIONAL CC: RESERVES NOT MET") for l in res["report"]), res["report"]
+        assert [r["M1"] for r in res["ledger"] if r["UNIT"] == "AA-REGIONAL-1"] == ["PASS"] * 4
+        names = {(r["UNIT"], r["PERSON"]): r for r in res["names"]}
+        n1 = names["AA-REGIONAL-1", "R1"]
+        assert n1["NAME"] == "Pat Zzq" and n1["SALES_IN_STATE_CONTESTED_ZIPS"] == "1000.00" and n1["D"] == "665.00" and n1["G"] == "1320.00" and n1["G_MINUS_D"] == "655.00"
+
+
+def test_a_winner_set_that_breaks_m1_is_reported_never_passed():
+    """A contested ZIP (10010) that touches no one's territory goes to someone as a second piece: M1 FAIL in the ledger and the summary, with the pieces; the ZIP still has a winner."""
+    with tempfile.TemporaryDirectory() as tmp:
+        inp, res, _, _ = toy_run(tmp, isolated=True)
+        bg.check_ledger(res["ledger"], inp)
+        aa = [r for r in res["ledger"] if r["STATE"] == "AA"]
+        assert {r["UNIT"] for r in aa} == {"AA-REGIONAL-1", "AA-REGIONAL-2"} and all(r["WINNER"] for r in aa)
+        assert {r["M1"] for r in aa} == {"FAIL"}, aa
+        fail = [r for r in res["summary"] if r["STATE"] == "AA" and r["M1"] == "FAIL"]
+        assert len(fail) == 2 and all(int(r["N_PIECES_AFTER"]) == 2 and float(r["EXTRA_TAU_SHARE"]) > 0 for r in fail), fail          # the two units each name the person in two pieces
+        assert {r["PERSON"] for r in fail} == {next(p for p in ("R1", "R2") if p in {r["WINNER"] for r in aa if r["ZIP"] == "10010"})}, fail
+        assert all(r["N_PIECES_BEFORE"] == 1 for r in res["summary"] if r["STATE"] == "AA")
+
+
+def test_a_rerun_writes_the_same_files():
+    with tempfile.TemporaryDirectory() as tmp:
+        outs = []
+        for k in range(2):
+            _, res, _, _ = toy_run(os.path.join(tmp, f"t{k}"))
+            outs.append({f: pathlib.Path(p).read_bytes() for f, p in ((os.path.basename(p), p) for p in rb.write_outputs(os.path.join(tmp, f"o{k}"), res))})
+        assert outs[0] == outs[1]
+
+
+def test_main_runs_end_to_end_on_the_toy_plan_and_prints_every_path():
+    """run_bargain.main on the toy folder with the toy graph in place of the 2025 reference and made-up sales from a file: the ledger as the docstring of bargain.py documents it."""
+    from td import geo
+    import contextlib
+    with tempfile.TemporaryDirectory() as tmp:
+        folder, results, adj, state, sales = toy_inputs(tmp)
+        sf = os.path.join(tmp, "sales.csv")
+        with open(sf, "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["HOLDER", "ZIP_CODE", "CHANNEL", "AMT"])
+            w.writerows(sales)
+        graph = {"vertices": sorted(adj), "edges": [(a, b, 0) for a in adj for b in adj[a] if a < b], "state": state, "gaps": {}}
+        real, out, buf = geo.polygon_graph, os.path.join(tmp, "out"), io.StringIO()
+        geo.polygon_graph = lambda ref: graph
+        try:
+            with contextlib.redirect_stdout(buf):
+                assert rb.main(["--run", folder, "--results", results, "--sales-file", sf, "--out", out]) == 0
+        finally:
+            geo.polygon_graph = real
+        text = buf.getvalue()
+        for name in ("bargain_ledger.csv", "bargain_summary.csv", "SCREEN_ONLY_bargain_names.csv"):
+            assert os.path.abspath(os.path.join(out, name)) in text, (name, text)
+        assert "YOUR SCREEN ONLY" in text and "no winner (reserves not met): CC-REGIONAL-1" in text and "2 units, 5 contested ZIPs" in text, text
+        led = list(csv.DictReader(open(os.path.join(out, "bargain_ledger.csv"), newline="")))
+        assert list(led[0]) == ["ZIP", "CHANNEL", "STATE", "WINNER", "UNIT", "M1"]
+        assert all(re.fullmatch(r"\d{5}", r["ZIP"]) and r["CHANNEL"] in bg.CHANNELS and re.fullmatch(r"[A-Z]{2}-[A-Z]+-\d+", r["UNIT"]) and r["M1"] in ("PASS", "FAIL", "") for r in led)
+        assert [(r["CHANNEL"], r["STATE"], r["ZIP"]) for r in led] == sorted((r["CHANNEL"], r["STATE"], r["ZIP"]) for r in led)
+        assert [r["ZIP"] for r in led if r["WINNER"] == ""] == ["30002"]
+
+
+# ------------------------------------------------------------------ (d) what leaves the machine
+SALES_WORDS = re.compile(r"sale|amt|\bd\b|\bg\b|\bu\b|gain|reserve|claim", re.I)
+
+
+def test_masked_outputs_have_no_sales_and_the_run_writes_only_under_data_safe():
+    with tempfile.TemporaryDirectory() as tmp:
+        _, res, _, sales = toy_run(os.path.join(tmp, "t"))
+        out = os.path.join(tmp, "o")
+        cwd, before = os.getcwd(), set(os.listdir(tmp))
+        paths = rb.write_outputs(out, res)
+        assert sorted(os.listdir(out)) == ["SCREEN_ONLY_bargain_names.csv", "bargain_ledger.csv", "bargain_summary.csv"] and set(os.listdir(tmp)) == before | {"o"}
+        for p in paths[:2]:
+            text = pathlib.Path(p).read_text()
+            header = text.splitlines()[0].split(",")
+            assert not [h for h in header if SALES_WORDS.search(h)], header
+            assert not re.search(r"(?<![\d.])(1000|2000)(\.\d+)?(?!\d)", text), p                  # the made-up sales: 1000 and 2000 (the opportunity $ are 100s)
+            assert "Zzq" not in text
+        assert "Pat Zzq" in pathlib.Path(paths[2]).read_text() and os.path.basename(paths[2]).startswith("SCREEN_ONLY")
+        assert os.getcwd() == cwd
+    assert os.path.relpath(rb.OUT_DIR, ROOT) == os.path.join("data", "safe", "bargain")
+    assert os.path.relpath(os.path.join(rb.OUT_DIR, "2026-12-09"), ROOT).startswith(os.path.join("data", "safe"))
+    src = pathlib.Path(rb.__file__).read_text()
+    assert re.findall(r'open\([^)]*"w"', src) == ['open(path, "w"'] and src.count("os.makedirs(") == 1          # one writer (write_csv), one folder made, both of `out`
+    assert 'datetime.date.today().isoformat()))' in src and "bargain_sales.sql" in src
+
+
+def test_the_ps1_writes_nothing_itself_and_only_calls_the_run():
+    text = (BARGAIN / "run_bargain.ps1").read_text()
+    code = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
+    assert not re.search(r"Set-Content|Add-Content|Out-File|New-Item|Copy-Item|Move-Item|Remove-Item|Export-Csv|Tee-Object|Out-String|\s>>?\s|\sgit\s|Invoke-WebRequest|curl|Start-Process", code), code
+    assert code.count("run_bargain.py") == 1 and "tools\\bargain\\run_bargain.py" in code and "data\\safe\\bargain" in text and "SCREEN_ONLY" in text
+    assert not re.search(r"(?i)password|token|snowflake\s+sql", text)
+
+
+# ------------------------------------------------------------------ (e) bargain_sales.sql in DuckDB
+def run_sales_sql(exclude="FIXED", mutate=None):
+    sql = (BARGAIN / "bargain_sales.sql").read_text()
+    if mutate:
+        assert sql.count(mutate[0]) == 1, mutate[0]
+        sql = sql.replace(*mutate)
+    if not shutil.which("duckdb"):
+        raise RuntimeError("the duckdb CLI is not installed: tests/test_bargain.py cannot check bargain_sales.sql")
+    head = """ATTACH ':memory:' AS ssdb_integration; CREATE SCHEMA ssdb_integration.lr_strategy;
+CREATE MACRO UUID_STRING(ns, nm) AS md5(ns || nm);
+CREATE TABLE ssdb_integration.lr_strategy.union_t (source TEXT, zip_code TEXT, channel TEXT, sales_wholesaler TEXT, actual_sales_amount DOUBLE, product_v2 TEXT);
+INSERT INTO ssdb_integration.lr_strategy.union_t VALUES
+  ('A','501','FI','Ann  Zzq',100,'INDEX'), ('A','00501','WH','ann zzq',50,'INDEX'), ('B','00501','FI','Bob Zzq',30,'INDEX'), ('A','00501','FI','Open',7,'INDEX'),
+  ('A','00501','FI','  ',3,'INDEX'), ('A','00501','FI','Nobody Zzq',5,'INDEX'), ('A','00501','IFA','Ann Zzq',1000,'INDEX'), ('A','00501','FI','Ann Zzq',0,'INDEX'),
+  ('A','00501','FI','Ann Zzq',40,'FIXED'), ('A','00502','National','Ann Zzq',60,NULL), ('B','00501-1234','FI','Bob Zzq',1,'INDEX'), ('A','00503','FI','Ann Zzq',0,'INDEX');
+CREATE TABLE ssdb_integration.lr_strategy.hk_t (source TEXT, holder_id TEXT, holder_n INTEGER);
+INSERT INTO ssdb_integration.lr_strategy.hk_t SELECT source, UUID_STRING('6ba7b810-9dad-11d1-80b4-00c04fd430c8', nm), n
+FROM (VALUES ('A','ANN ZZQ',10), ('B','BOB ZZQ',20)) v(source, nm, n);
+"""
+    with tempfile.TemporaryDirectory() as tmp:
+        src = pathlib.Path(tmp) / "sales.sql"
+        src.write_text(sql)
+        sed = ["sed", "-e", r"s/\\\\s+', ' ')/\\s+', ' ', 'g')/g", "-e", "/^use /d", "-e", "/^SET /d", "-e", f"s/[$]exclude_products/'{exclude}'/g",
+               "-e", "s/IDENTIFIER($union_tbl)/ssdb_integration.lr_strategy.union_t/g", "-e", "s/IDENTIFIER($holder_tbl)/ssdb_integration.lr_strategy.hk_t/g",
+               "-e", "s/^SELECT COALESCE/CREATE TABLE res AS SELECT COALESCE/", str(src)]
+        body = subprocess.run(sed, check=True, capture_output=True, text=True).stdout
+        script = head + body + "\nCOPY (SELECT holder, zip_code, channel, amt FROM res ORDER BY 1, 2, 3) TO '/dev/stdout' (FORMAT csv, HEADER false);\n"
+        p = subprocess.run(["duckdb", "-bail", "-noheader", "-csv"], input=script, capture_output=True, text=True)
+    if p.returncode:
+        raise RuntimeError("duckdb failed on bargain_sales.sql: " + p.stderr[-2000:])
+    return [(h, z, c, float(a)) for h, z, c, a in csv.reader(io.StringIO(p.stdout))]
+
+
+def test_sales_sql_in_duckdb():
+    """Rows as 04 step 3b and 08 read them: channel NATIONAL, WH or FI (the IFA row and the 0 row are out), the seller keyed as R<n> by source and name (names matched in upper case,
+    single spaces; both firms), a blank or OPEN seller or one with no key under '' (7 + 3 + 5 = 15 in 00501 FI), ZIP+4 cut to 5, FIXED left out by default, a NULL product kept."""
+    want = [("", "00501", "FI", 15.0), ("R10", "00501", "FI", 100.0), ("R10", "00501", "WH", 50.0), ("R10", "00502", "NATIONAL", 60.0), ("R20", "00501", "FI", 31.0)]
+    assert run_sales_sql() == want
+    assert "SET exclude_products = '';" in rb.sales_sql(True) and "SET exclude_products = 'FIXED';" in rb.sales_sql(False)     # -IncludeFixed, as 04's switch
+    allp = run_sales_sql(exclude="")
+    assert allp == [want[0], ("R10", "00501", "FI", 140.0)] + want[2:], allp                    # every product: Ann's FIXED 40 is in
+    assert run_sales_sql(exclude="RILA  VARIABLE") == allp                                      # a double space and no such product: the same as an empty list
+    for old, new, ex, ref in (("AND actual_sales_amount <> 0", "", "FIXED", want), (" OR COALESCE(TRIM(product_v2), '') = ''", "", "", allp),     # (the blank guard bites with an empty list)
+                              ("IN ('NATIONAL', 'WH', 'FI')", "IN ('NATIONAL', 'WH', 'FI', 'IFA')", "FIXED", want)):
+        assert run_sales_sql(exclude=ex, mutate=(old, new)) != ref, f"mutation not caught: {old}"
+    body = re.sub(r"--.*", "", (BARGAIN / "bargain_sales.sql").read_text())
+    assert not re.search(r"(?i)\b(create|insert|update|delete|drop|alter|merge|truncate|grant|copy)\b", body), "bargain_sales.sql must be read-only"
+    for other in ("04_assigned_coverage.sql", "08_seat_fit.sql"):                          # the same union table as 04 and 08 read
+        assert re.search(r"SET union_tbl\s*=\s*'([\w.]+)'", (ROOT / "tools" / "snowflake" / other).read_text()).group(1) == \
+            re.search(r"SET union_tbl\s*=\s*'([\w.]+)'", body).group(1), other
+
+
+# ------------------------------------------------------------------ (f) the plan's constants, its ledgers, the real run folder
+def test_constants_are_the_plan_dashboards():
+    sys.path.insert(0, str(ROOT / "tools" / "maps"))
+    import plan_dashboard as pd
+    assert (bg.BASE_SCENARIO, bg.EST, bg.DATE, bg.CHANNELS, bg.TAKERS, bg.DISTS, bg.ROLE_CH) == (pd.BASE_SCENARIO, pd.EST, pd.DATE, pd.CHANNELS, pd.TAKERS, pd.DISTS, pd.ROLE_CH)
+    assert bg.TAU == {"NATIONAL": pd.TARGET, "REGIONAL": pd.TARGET, "WH": pd.WH_SETTLED}
+    assert bg.DEFAULTS == {g[0]: g[2] for g in pd.GROUPS} and bg.OPTIONS == {g[0]: tuple(o[0] for o in g[3]) for g in pd.GROUPS}
+    assert bg.LEDGER_KIND == {g[0]: next(o[4] for o in g[3] if o[0] == g[2]) for g in pd.GROUPS if g[0] != "tx"}
+    assert bg.LEDGER_STATES == pd.LEDGER_STATES
+    assert (bg.TX_STATE, bg.TX_PERSON) == (pd.TX_STATE, pd.TX_PERSON)
+    assert bg.rule_table() == pd.rule_table()
+
+
+def test_the_default_options_ledgers_are_in_results():
+    for g in bg.LEDGER_KIND:
+        p = bg.ledger_path(str(ROOT / "results"), g, bg.DEFAULTS[g])
+        rows = bg.read_ledger(p, g)
+        assert rows and {c for _, c, *_ in rows} <= set(bg.CHANNELS), p
+
+
+def test_the_real_run_folder_has_contested_zips_where_several_are_assigned():
+    run, ref = TD_REPO / "data" / "safe" / f"run_{bg.DATE}", TD_REPO / "reference" / "2025"
+    if not (run / "gap_cell.csv").exists() or not (ref / "POLYGON_GRAPH.json").exists():
+        print(f"SKIP test_the_real_run_folder: {run} or {ref} is not here")
+        return
+    from td import audit, geo
+    graph = geo.polygon_graph(str(ref))
+    adj = audit.adjacency(graph, gaps=audit.gap_width_on())
+    inp = bg.load_inputs(str(run), str(ROOT / "results"), adj, graph["state"])
+    R = bg.roles(inp["people"], inp["options"])
+    own, asg, code = bg.owners(R, inp["options"], inp["held"], inp["zstate"])
+    shared = {c: collections.Counter(inp["zstate"][z] for z, p in own[c].items() if p == bg.SHARED) for c in bg.CHANNELS}
+    assert sum(sum(v.values()) for v in shared.values()) > 0
+    for c in bg.CHANNELS:
+        assert all(len(asg[c][s]) >= 2 for s in shared[c]), c                           # a ZIP is shared only where several are assigned
+    assert not any(own[c].get(z) == bg.SHARED for c in bg.CHANNELS for z, s in inp["zstate"].items() if z not in adj)

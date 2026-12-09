@@ -18,7 +18,6 @@ Three answers, in this order:
 The objective below a gap of DELTA is extended linearly (slope 1/DELTA), so the search starts from an allocation that breaks a reserve and still
 climbs out of it; an allocation is feasible only when every g_i - d_i > 0 (strictly).
 """
-import itertools
 import math
 import random
 
@@ -101,9 +100,13 @@ class Pieces:
         return len({find(a) for a in list(parent)})
 
 
+def m1_excess(pieces, won):
+    """The pieces above the rule, summed over people: a person may have as many as their base had (one, from none).  0 is the rule kept."""
+    return sum(max(0, pieces.count(i, w) - max(pieces.n_base[i], 1)) for i, w in enumerate(won))
+
+
 def m1_rule(pieces, won):
-    """True when every person's territory has no more pieces than their base (or one piece, from none): the rule the search keeps."""
-    return all(pieces.count(i, w) <= max(pieces.n_base[i], 1) for i, w in enumerate(won))
+    return m1_excess(pieces, won) == 0
 
 
 # ------------------------------------------------------------------ the relaxation
@@ -131,7 +134,8 @@ def relaxation(U, C, d):
 # ------------------------------------------------------------------ all assignments
 def enumerate_best(U, C, d, nodes, adj, pieces):
     """(owner, feasible, m1) of the best of every assignment: the best by the objective among those with every g_i > d_i whose territories keep the
-    M1 rule; if every such assignment breaks the rule, the best of them is returned with m1 False; none with every g_i > d_i: (None, False, True)."""
+    M1 rule; if every such assignment breaks the rule, the one with fewest pieces above it (the best objective among them) is returned with m1 False;
+    none with every g_i > d_i: (None, False, True)."""
     n, K = U.shape
     cands = [np.flatnonzero(C[:, z]) for z in range(K)]
     sizes = [len(c) for c in cands]
@@ -152,13 +156,17 @@ def enumerate_best(U, C, d, nodes, adj, pieces):
         return None, False, True
     V = phi(slack[good]).sum(1)
     order = good[np.argsort(-V, kind="stable")]
-    for tried, a in enumerate(order[:MAX_M1_CHECKS]):
+    least = None
+    for a in order[:MAX_M1_CHECKS]:
         won = [set() for _ in range(n)]
         for z in range(K):
             won[P[a, z]].add(nodes[z])
-        if m1_rule(pieces, won):
+        e = m1_excess(pieces, won)
+        if e == 0:
             return {nodes[z]: int(P[a, z]) for z in range(K)}, True, True
-    a = order[0]
+        if least is None or e < least[0]:
+            least = (e, a)
+    a = least[1]
     return {nodes[z]: int(P[a, z]) for z in range(K)}, True, False
 
 
@@ -230,7 +238,7 @@ def grow(C, U, nodes, adj, base_owner, rng=None):
 
 def ascent(U, C, d, nodes, adj, pieces, base_owner, own):
     """Single-ZIP moves, a ZIP at a time in `nodes` order, to the candidate that raises the objective most (a person whose territory it touches, or any
-    candidate with none), while the M1 rule holds for both; repeated until no move raises it by GAIN_TOL.  `own` {z: i} is changed in place."""
+    candidate with none), while the M1 rule holds for both; repeated until no move raises it by more than GAIN_TOL (and the float noise of the terms).  `own` {z: i} is changed in place."""
     n, K = U.shape
     at = {z: k for k, z in enumerate(nodes)}
     d = np.asarray(d, float)
@@ -250,12 +258,13 @@ def ascent(U, C, d, nodes, adj, pieces, base_owner, own):
         for z in nodes:
             k = at[z]
             i = own[z]
-            best, bj = GAIN_TOL, None
+            best, bj = -math.inf, None
             for j in np.flatnonzero(C[:, k]):
                 if j == i or not (n_have[j] == 0 or any(full.get(w) == j for w in adj.get(z, ()))):
                     continue
-                gain = (phi(g[j] + U[j, k] - d[j]) + phi(g[i] - U[i, k] - d[i]) - phi(g[j] - d[j]) - phi(g[i] - d[i])).item()
-                if gain > best:
+                terms = (phi(g[j] + U[j, k] - d[j]).item(), phi(g[i] - U[i, k] - d[i]).item(), phi(g[j] - d[j]).item(), phi(g[i] - d[i]).item())
+                gain = terms[0] + terms[1] - terms[2] - terms[3]
+                if gain > best and gain > GAIN_TOL + 1e-12 * max(map(abs, terms)):      # the terms are ~1e10 below a broken reserve: float noise is not a gain
                     wi, wj = won[i] - {z}, won[j] | {z}
                     if pieces.count(i, wi) <= max(before[i], 1) and pieces.count(j, wj) <= max(before[j], 1):
                         best, bj = gain, int(j)

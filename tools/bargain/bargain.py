@@ -6,10 +6,12 @@ README (what runs where).  The one line the owner types, from the repo root, aft
 
 * ON THE OWNER'S PC: run_bargain.ps1 runs run_bargain.py.  It reads the newest run folder's keys-only CSVs (data\\safe\\maps\\<run>\\gap_cell.csv, gap_person.csv,
   territory_today.csv: scenario_maps.ps1 -All wrote them), the plan's option ledgers (results\\), and the 2025 sales, which it asks Snowflake for with
-  tools/bargain/bargain_sales.sql (read-only, one connection like scenario_maps.py).  The sales come back into the program's MEMORY and are never written to a file.
-* LEAVES THE PC (masked, safe to send; keys R<n> only, no sales, no name): data\\safe\\bargain\\<date>\\bargain_ledger.csv and bargain_summary.csv.
-* STAYS ON THE SCREEN (names and the numbers made from sales): data\\safe\\bargain\\<date>\\SCREEN_ONLY_bargain_names.csv.  Everything is under data\\safe (gitignored).
-  The run prints the absolute path of each file.
+  tools/bargain/bargain_sales.sql (read-only; one connection and so one browser login, as scenario_maps.py: a script cannot take rows out of sql_session.ps1's session).
+  The sales rows come back into the program's MEMORY and are never written to a file.
+* LEAVES THE PC (masked, safe to send; keys R<n> only, no sales, no name, nothing made from sales but FEASIBLE and M1): data\\safe\\bargain\\<date>\\bargain_ledger.csv and
+  bargain_summary.csv.
+* STAYS ON THE SCREEN: data\\safe\\bargain\\<date>\\SCREEN_ONLY_bargain_names.csv holds names and the numbers made from sales: each person's sales in the state's contested ZIPs,
+  d and g (the state's and channel's, repeated on each unit's row).  Everything is under data\\safe (gitignored).  The run prints the absolute path of each file.
 
 Decided (quoted, each with its issue):
 * Utility, as in #151 (DATASET_LOG 2026-11-18 "open-seat ranking built"): u_k(z) = 0.70 S_k(z) + 0.28 (T(z) - S_k(z)) + 0.30 M(z); S_k(z) is person k's 2025 main-map sales
@@ -22,9 +24,11 @@ Decided (quoted, each with its issue):
   decides them: a ledger's ZIPs are its owner's, a state with one assignee is theirs whole, with several the one assignee who holds the ZIP today when exactly one does.
 * Each bargaining unit is a connected component (the M1 adjacency) of a state's contested ZIPs in one channel.  Every territory must remain one piece (M1): the search keeps a
   person's pieces from rising (nash.py), td/audit.py judges every person's whole channel territory afterwards, and a unit with a person in more than one piece is
-  M1 FAIL in both files, with the pieces before and after: it is reported, never shipped as passing.  A state that cannot meet the reserves gets no winner (blank).
+  M1 FAIL in both files, with the person's pieces before and after (N_PIECES_BEFORE says whether they were already in several pieces; the search lets that stay and never grow): it is reported, never shipped as passing.
+  A state that cannot meet the reserves gets no winner (blank).
 
-One reading, flagged: d is the state's (S_i(Z) over ALL its contested ZIPs) and the feasibility check is the state's, so the units of one state in one channel are solved together
+Two readings, flagged.  (1) STATUS: OPTIMAL means every assignment of the state's contested ZIPs was tried (at most nash.ENUM_LIMIT of them); LOCAL means a local optimum of single-ZIP
+moves from a growth along the adjacency and 8 seeded restarts, with NO optimality bound: a large state's split is a good answer, not a proved one.  (2) d is the state's (S_i(Z) over ALL its contested ZIPs) and the feasibility check is the state's, so the units of one state in one channel are solved together
 (g_i adds up over them).  A state with one unit, the usual case, is the same as solving the unit.  UNIT is the ledger's and the summary's label for the connected piece.
 
 LEDGER FORMAT (for plan_dashboard to read later as a "Bargained" choice; nothing here wires it).  bargain_ledger.csv, UTF-8, header, one row per contested ZIP and channel:
@@ -382,7 +386,7 @@ def bargain(inp, sales, adj, only=None):
                                     "FEASIBLE": "YES" if res.feasible else "NO", "STATUS": res.status,
                                     "M1": ("PASS" if pa[0] == 1 else "FAIL") if res.feasible else "",
                                     "N_PIECES_BEFORE": before_pieces.get(p, (0, 0.0))[0], "N_PIECES_AFTER": pa[0] if res.feasible else "",
-                                    "EXTRA_TAU_SHARE": f"{pa[1]:.4f}" if res.feasible else ""})
+                                    "EXTRA_TAU_SHARE": f"{pa[1]:.6g}" if res.feasible else ""})
                     names.append({"UNIT": uid, "CHANNEL": c, "STATE": s, "PERSON": p, "NAME": inp.get("names", {}).get(p, ""),
                                   "SALES_IN_STATE_CONTESTED_ZIPS": f"{sz[p]:.2f}", "D": f"{d[p]:.2f}", "G": f"{g[p]:.2f}" if g else "",
                                   "G_MINUS_D": f"{g[p] - d[p]:.2f}" if g else "", "NOTE": res.note})
