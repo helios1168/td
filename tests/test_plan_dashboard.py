@@ -395,7 +395,7 @@ def test_the_page_opens_in_chromium_shows_the_plan_and_asks_for_nothing_online()
         first, ca_a, tx_n, bp, wh, card, today = in_chromium(path, LOOK, "--hash=ca=A", LOOK, "--hash=tx=national", LOOK, "--hash=ca=Bprime", LOOK, "--hash=tab=WH&wh=b10", LOOK,
                                                          "--hash=sel=R47", LOOK, "--hash=mode=today&tab=REGIONAL", LOOK)
     assert (first["tab"], first["mode"], first["ca"], first["bprime"], first["map"], first["title"]) == ("National", "Plan", "B", True, True, "WIFI Scenarios: National, plan"), first
-    assert re.search(r"Plan National 10 of 11 not 11 WH 12 \$[\d.]+B = \$[\d.]+B in WH territories \+ \$[\d.]+B California WH \$ \(goes to regional while CA has no WH\)[^R]*Regional 28 Open \$[\d.]+B\s*Shared, not yet split \$[\d.]+B\s*In band: national \d+ of \d+", first["foot"]), first["foot"]
+    assert re.search(r"Plan National 10 of 11 not 11 WH 12 \$[\d.]+B = \$[\d.]+B in WH territories \+ \$[\d.]+B outside WH territories \(goes to regional, open where there is none; California \$[\d.]+B\)[^R]*Regional 28 Open \$[\d.]+B\s*Shared, not yet split \$[\d.]+B\s*In band: national \d+ of \d+", first["foot"]), first["foot"]
     assert "Qalderz" in first["side"] and "Qbirchz" in first["side"] and "Ann" not in first["side"] and "Bo " not in first["side"] and first["zips"] > 1000, first    # last names on screen
     assert "National 11 of 11" in ca_a["foot"] and "not 11" not in ca_a["foot"] and "NEW-N" in ca_a["side"], ca_a
     assert "National 11 of 11" in tx_n["foot"] and "R105" in tx_n["side"], tx_n
@@ -1142,9 +1142,9 @@ def gap_cell_wh():
 
 
 def test_the_wh_total_includes_california_and_ties_to_gap_cells_wh_plus_wells_wh_where_there_is_no_national():
-    """Owner, 2026-12-09: "in all totals we include all wirehouse dollars including california".  The page's WH total = the $ in WH territories + the wirehouse $ the rule sends to no WH person (California's
-    while it has no WH territory, which goes to regional) + the WH cells with no state; it equals gap_cell.csv's NEW_DIST WH plus WELLS WH where no national is assigned (a Wells WH $ under a national stays
-    national's), for the defaults and for Texas national; WH τ is the $ in territories / K (not the total); and a WH person in California (the seam of the "California WH" choice) moves its $ into the territories
+    """Owner, 2026-12-09: "in all totals we include all wirehouse dollars including california".  The page's WH total = the $ in WH territories + the wirehouse $ outside them (California's, for the plans of
+    2026-12-08: it goes to regional) + the WH cells with no state; it equals gap_cell.csv's NEW_DIST WH plus WELLS WH where no national is assigned (a Wells WH $ under a national stays national's), for the
+    defaults and for Texas national; WH τ is the $ in territories / K (not the total); and a WH person in California (the scenario's own assignment, no plan) moves California's $ into the territories
     and leaves the total as it was."""
     if not have_run():
         return
@@ -1159,7 +1159,7 @@ def test_the_wh_total_includes_california_and_ties_to_gap_cells_wh_plus_wells_wh
         want = sum(v for (st, d), v in cells.items() if d == "WH" or d == "WELLS WH" and (st == "" or not nat[st]))
         wh = run["wh"]
         assert abs(wh["total"] - want) < 5.0, (wh["total"], want)
-        assert abs(wh["terr"] + wh["ca"] + wh["other"] + wh["nostate"] - wh["total"]) < 1e-3 and not wh["caRole"], wh
+        assert abs(wh["terr"] + wh["outside"] + wh["nostate"] - wh["total"]) < 1e-3 and abs(wh["outside"] - wh["ca"]) < 1.0, wh      # outside the territories is California's alone
         ca_want = cells["CA", "WH"] + (0 if nat["CA"] else cells["CA", "WELLS WH"])
         assert abs(wh["ca"] - ca_want) < 5.0 and wh["ca"] > 1.0e9, (wh["ca"], ca_want)            # California's wirehouse $: about $1.2B, in the total
         assert abs(wh["nostate"] - sum(v for (st, d), v in cells.items() if st == "")) < 5.0
@@ -1170,7 +1170,7 @@ def test_the_wh_total_includes_california_and_ties_to_gap_cells_wh_plus_wells_wh
     ca, who = page["states"].index({"id": "CA", "name": dash.STATE_NAME["CA"]}), page["keys"].index("R47")
     both = node_engine(f"(() => {{ const r = E.run({DEFAULTS}, true); return {{wh: r.wh, code: r.code[{ca}]}}; }})()", page={**page, "base": page["base"] + [[who, "WH", [ca]]]})
     plain = node_engine(f"(() => {{ const r = E.run({DEFAULTS}, true); return {{wh: r.wh, code: r.code[{ca}]}}; }})()")
-    assert not plain["wh"]["caRole"] and both["wh"]["caRole"] and both["wh"]["ca"] == 0 and plain["wh"]["ca"] > 1.0e9, (plain, both)
+    assert both["wh"]["ca"] == 0 and plain["wh"]["ca"] > 1.0e9 and abs(plain["wh"]["outside"] - both["wh"]["outside"] - plain["wh"]["ca"]) < 1e-3, (plain, both)       # (the base run has WH people in seven states only)
     assert abs(both["wh"]["total"] - plain["wh"]["total"]) < 1e-3 and abs(both["wh"]["terr"] - (plain["wh"]["terr"] + plain["wh"]["ca"])) < 1e-3, (plain, both)
 
 
@@ -1188,9 +1188,9 @@ def test_the_wh_total_with_california_is_in_the_footer_the_wh_list_and_the_table
         nat, wh, ca = in_chromium(path, "--hash=tab=NATIONAL", d, "--hash=tab=WH", d, "--hash=tab=WH&area=CA", d)
     money = lambda v: f"${v / 1e9:.2f}B" if abs(v) >= 1e9 else f"${v / 1e6:.1f}MM"
     for got in (nat, wh):
-        assert f"WH 12 {money(eng['total'])} = {money(eng['terr'])} in WH territories + {money(eng['ca'])} California WH $ (goes to regional while CA has no WH)" in got["foot"], got["foot"]
+        assert f"WH 12 {money(eng['total'])} = {money(eng['terr'])} in WH territories + {money(eng['outside'])} outside WH territories (goes to regional, open where there is none; California {money(eng['ca'])})" in got["foot"], got["foot"]
     assert nat["list"] is None and all(abs(a - b) < 1 for a, b in zip(wh["list"], [eng["total"], eng["terr"], eng["ca"]])) and all(abs(a - b) < 1 for a, b in zip(wh["table"], [eng["total"], eng["terr"], eng["ca"]])), (wh, eng)
-    assert f"WH total with California {money(eng['total'])}" in wh["side"] and "τ = WH $ in WH territories / 12" in wh["side"], wh["side"]
+    assert f"WH total {money(eng['total'])}" in wh["side"] and "τ = WH $ in WH territories / 12" in wh["side"], wh["side"]
     assert abs(ca["table"][2] - eng["ca"]) < 1 and ca["table"][1] < 1 and ca["table"][0] < eng["total"], ca["table"]       # the California area: its wirehouse $ is all outside the WH territories
 
 
@@ -1410,3 +1410,104 @@ def test_a_persons_key_is_on_the_card_and_in_the_table_and_find_by_last_name_giv
     assert table["keys"] and all(k == c for k, c in table["keys"]) and table["head"][:2] == ["Wholesaler", "Key"], table
     roles = {r[0]: r for r in r105["roles"]}
     assert r105["tag"] == "R105" and roles["REGIONAL"][1] and not roles["REGIONAL"][2] and roles["NATIONAL"][2] != "" and not roles["NATIONAL"][1] and roles["REGIONAL"][3] != "–", r105["roles"]
+
+
+# ---------------------------------------------------------------- 2026-12-09 (#155): a wirehouse $ is WH's per ZIP, in a territory of the chosen plan
+
+def read_wh_ledger(path):
+    with gzip.open(path, "rt", encoding="utf-8", newline="") as f:
+        return [(r["ZIP"], r["STATE"]) for r in csv.DictReader(f)]
+
+
+def test_the_existing_wh_plans_cover_every_zip_but_californias_so_the_per_zip_rule_changes_no_number():
+    """Owner, 2026-12-09 (#155): a WH $ goes to WH only if its ZIP is inside a territory of the chosen plan, else to the regional person there, open if none.  The plans of 2026-12-08 (b12w, b12, a12, b10)
+    hold every ZIP with a WH $ except California's, so the number of the per-state rule and of the per-ZIP rule is the same: for each plan the WH $ in territories (engine) = gap_cell's NEW_DIST WH plus WELLS WH
+    (where no national is assigned) in the ledger's ZIPs = the same in the ledger's states (the old rule), the $ outside is California's alone, and the total is the same for the four plans."""
+    if not have_run():
+        return
+    rows = []
+    with open(os.path.join(RUN, "gap_cell.csv"), newline="", encoding="utf-8-sig") as f:
+        for r in csv.DictReader(f):
+            if pdash.BASE_SCENARIO in r["SCENARIO"].split() and r["EST_SOURCE"] == pdash.EST and r["NEW_DIST"] in ("WH", "WELLS WH") and r["STATE"]:
+                rows.append((r["ZIP_CODE"], r["STATE"], r["NEW_DIST"], float(r["MM_OPP"] or 0)))
+    plans = ["b12w", "b12", "a12", "b10"]
+    got = node_engine(f"""(() => {{ const out = {{}}; for (const id of {json.dumps(plans)}) {{ const r = E.run({{...{DEFAULTS}, wh: id}}); out[id] = {{wh: r.wh, tot1: r.tot[1]}}; }}
+      out.nat = P.states.map((s, i) => [s.id, (E.run({DEFAULTS}).code[i] & 4) > 0]); return out; }})()""")
+    if got is None:
+        return
+    nat = dict(got["nat"])
+    totals = set()
+    for plan in plans:
+        ledger = read_wh_ledger(os.path.join(pdash.WH_DIR, plan, "wh_ledger.csv.gz"))
+        zips, states = {z for z, _ in ledger}, {st for _, st in ledger}
+        counts = lambda d, st: d == "WH" or not nat[st]                                              # Wells WH under a national is national's
+        per_zip = sum(v for z, st, d, v in rows if z in zips and counts(d, st))
+        per_state = sum(v for z, st, d, v in rows if st in states and counts(d, st))                  # the old rule
+        outside = collections.Counter()
+        for z, st, d, v in rows:
+            if z not in zips and counts(d, st):
+                outside[st] += v
+        wh = got[plan]["wh"]
+        assert abs(wh["terr"] - per_zip) < 1.0 and abs(per_zip - per_state) < 1.0, (plan, wh["terr"], per_zip, per_state)          # no number changes
+        assert {st for st, v in outside.items() if v > 1.0} == {"CA"} and abs(wh["outside"] - outside["CA"]) < 1.0 and abs(wh["ca"] - wh["outside"]) < 1.0, (plan, dict(outside), wh)
+        totals.add(round(wh["total"]))
+    assert len(totals) == 1, totals                                                                  # (all WH $ is in the total whatever the plan)
+
+
+@contextlib.contextmanager
+def results_with_wh_plan(variant, date="2026-12-09", keep=lambda zip_, state: True, source="b12w"):
+    """A results folder like the repo's whose wh/ also has `date`/`variant`/wh_ledger.csv.gz: the rows of `source` that `keep` says (a made-up partial plan); the repo's own wh/ folders are linked."""
+    with results_with("ledger_B.csv", "ledger_A.csv", "ledger_C.csv") as res:
+        os.remove(os.path.join(res, "wh"))
+        os.makedirs(os.path.join(res, "wh", date, variant))
+        for d in os.listdir(os.path.join(pdash.RESULTS, "wh")):
+            os.symlink(os.path.join(pdash.RESULTS, "wh", d), os.path.join(res, "wh", d))
+        with gzip.open(os.path.join(pdash.WH_DIR, source, "wh_ledger.csv.gz"), "rt", encoding="utf-8", newline="") as f:
+            rows = list(csv.DictReader(f))
+        with gzip.open(os.path.join(res, "wh", date, variant, "wh_ledger.csv.gz"), "wt", encoding="utf-8", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(rows[0]))
+            w.writeheader()
+            w.writerows(r for r in rows if keep(r["ZIP"], r["STATE"]))
+        yield res
+
+
+def test_a_wh_plan_folder_of_a_later_date_is_a_choice_and_zips_outside_its_territories_are_not_wh():
+    """Owner, 2026-12-09: a new WH plan (California a territory, compact, partial coverage) comes as results/wh/<later date>/<variant>/wh_ledger.csv.gz and is read with no code change: it is a WH choice (WH-<variant>),
+    the default stays b12w, a ZIP the ledger does not hold is "not in a WH territory" (no error): its WH $ goes to the regional person there, open where there is none, so the total stays, the $ in territories falls and the
+    $ outside rises by exactly that, regional or open by the state's regional presence; a variant that reuses one of the page's own ids stops the build."""
+    if not have_run():
+        return
+    cells = collections.defaultdict(float)
+    with open(os.path.join(RUN, "gap_cell.csv"), newline="", encoding="utf-8-sig") as f:
+        for r in csv.DictReader(f):
+            if pdash.BASE_SCENARIO in r["SCENARIO"].split() and r["EST_SOURCE"] == pdash.EST and r["NEW_DIST"] in ("WH", "WELLS WH") and r["STATE"]:
+                cells[r["ZIP_CODE"], r["STATE"], r["NEW_DIST"]] += float(r["MM_OPP"] or 0)
+    even = lambda z, st: int(z) % 2 == 0
+    with results_with_wh_plan("zz", keep=even) as res:
+        page = pdash.core(RUN, STATES, results=res)
+        assert [o["id"] for o in next(g for g in page["groups"] if g["id"] == "wh")["options"]][-1] == "zz" and next(g for g in page["groups"] if g["id"] == "wh")["default"] == "b12w"
+        zz = next(o for o in next(g for g in page["groups"] if g["id"] == "wh")["options"] if o["id"] == "zz")
+        assert zz["name"] == "WH-zz" and "2026-12-09" in zz["desc"] and "off" not in zz, zz
+        got = node_engine(f"""(() => {{ const a = E.run({DEFAULTS}), b = E.run({{...{DEFAULTS}, wh: 'zz'}});
+          return {{a: a.wh, b: b.wh, tot: [a.tot, b.tot], reg: P.states.map((s, i) => [s.id, (a.code[i] & 1) > 0, (a.code[i] & 4) > 0])}}; }})()""", page=page)
+    if got is None:
+        return
+    reg, nat = {s: r for s, r, _ in got["reg"]}, {s: n for s, _, n in got["reg"]}
+    with gzip.open(os.path.join(pdash.WH_DIR, "b12w", "wh_ledger.csv.gz"), "rt", encoding="utf-8", newline="") as f:
+        b12w = {r["ZIP"] for r in csv.DictReader(f)}
+    dropped = [(z, st, d, v) for (z, st, d), v in cells.items() if z in b12w and int(z) % 2 == 1 and (d == "WH" or not nat[st])]
+    moved = sum(v for *_, v in dropped)
+    to_reg, to_open = sum(v for z, st, d, v in dropped if reg[st]), sum(v for z, st, d, v in dropped if not reg[st])
+    assert moved > 1e9 and to_reg > 1e8, (moved, to_reg, to_open)
+    a, b = got["a"], got["b"]
+    assert abs(b["total"] - a["total"]) < 1.0, (a["total"], b["total"])                                  # all the WH $ is in the total
+    assert abs(a["terr"] - b["terr"] - moved) < 1.0 and abs(b["outside"] - a["outside"] - moved) < 1.0, (a, b, moved)
+    ta, tb = got["tot"]
+    assert abs(tb[2] - ta[2] - to_reg) < 1.0 and abs(tb[3] - ta[3] - to_open) < 1.0, (tb[2] - ta[2], to_reg, tb[3] - ta[3], to_open)           # to the regional person there, open if none
+    with results_with_wh_plan("b12w") as res:
+        try:
+            pdash.core(RUN, STATES, results=res)
+        except SystemExit as e:
+            assert "b12w" in str(e)
+        else:
+            raise AssertionError("a later plan named like one of the page's own did not stop the build")

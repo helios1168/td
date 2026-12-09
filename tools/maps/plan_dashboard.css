@@ -163,7 +163,12 @@ dialog::backdrop { background: rgba(32, 17, 62, .45); }
 #impact-body { max-height: 40vh; overflow: auto; margin-top: 4px; }
 #impact-body h3 { margin-top: 8px; }
 table.imp { font-size: 12px; margin-top: 4px; }
-table.imp th, table.imp td { padding: 2px 4px; white-space: nowrap; }
+table.imp th, table.imp td { padding: 2px 4px; }
+table.imp:not(.people) { table-layout: fixed; width: 100%; }
+table.imp:not(.people) th:nth-child(1) { width: 17%; }
+table.imp:not(.people) th:nth-child(2), table.imp:not(.people) th:nth-child(3), table.imp:not(.people) th:nth-child(4) { width: 19%; }
+table.imp:not(.people) th:nth-child(5) { width: 26%; }
+table.imp td { overflow-wrap: anywhere; }
 table.imp.people { margin-top: 6px; }
 .keytag { font-size: 13px; font-weight: 400; margin-left: 4px; }
 .areatip { margin-top: 6px; padding-top: 4px; border-top: 1px solid var(--line); }

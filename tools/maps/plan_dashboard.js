@@ -84,24 +84,6 @@ function makeEngine(P) {
     const asg = CHS.map((c) => Array.from({length: NS}, () => []));         // channel -> state -> the people assigned
     CHS.forEach((c, ci) => { for (const [k, sts] of R[c]) for (const s of sts) asg[ci][s].push(k); for (const a of asg[ci]) a.sort((a, b) => a - b); });
     const code = Int8Array.from({length: NS}, (_, s) => (asg[0][s].length ? 4 : 0) + (asg[1][s].length ? 2 : 0) + (asg[2][s].length ? 1 : 0));
-    const usd = [0, 1, 2, 3].map(() => new Float64Array(NZ));               // the $ each taker (national, WH, regional, open) has in each ZIP
-    const openNat = CHS.map(() => new Float64Array(NZ));                    // the open $ of a ZIP by whose $ it is in the statements of #155
-    const byState = Array.from({length: NS}, () => new Float64Array(4));
-    const whOutZ = new Float64Array(NZ), whOutS = new Float64Array(NS);       // wirehouse $ (NEW_DIST WH, Wells WH) the rule sends to no WH person and not to a national: California's while it has no WH territory
-    let noState = 0, whNoState = 0;
-    for (let d = 0; d < ND; d++) {
-      const u = P.u[d], rule = P.rule[d], nat = P.natural[d];
-      for (let z = 0; z < NZ; z++) {
-        const v = u[z];
-        if (!v) continue;
-        const s = P.ust[z];                      // the state of the $: its cells' (a ZIP's shape can lie in another)
-        if (s < 0) { noState += v; if (WHD[d]) whNoState += v; continue; }
-        const t = rule[code[s]];
-        usd[t][z] += v; byState[s][t] += v;
-        if (WHD[d] && t !== 0 && t !== 1) { whOutZ[z] += v; whOutS[s] += v; }
-        if (t === 3) openNat[nat][z] += v;
-      }
-    }
     const ledOf = CHS.map(() => []);                                         // channel -> the chosen options whose ledgers split it
     if (!base) for (const g of P.groups) { const o = optOf(g, choices[g.id]); if (o.t) for (const c of Object.keys(o.t)) ledOf[CHS.indexOf(c)].push(o); }
     const own = CHS.map(() => new Int32Array(NZ).fill(NONE));
@@ -117,6 +99,28 @@ function makeEngine(P) {
           const h = P.held[z] >= 0 ? P.sets[P.held[z]].filter((k) => a.includes(k)) : [];
           own[ci][z] = h.length === 1 ? h[0] : SHARED;
         }
+      }
+    }
+    // A wirehouse $ is WH's only if its ZIP is inside a WH territory of the chosen WH plan (owner, 2026-12-09, #155: per ZIP, not per state); else it goes to the regional person there, open if none.  With no WH plan
+    // chosen (the scenario's own assignment) a state's WH people are its territory.  Wells WH keeps its state-level national test: the rule gives it to the national where one is assigned, else it is a WH $ under this test.
+    const inWh = new Uint8Array(NZ);
+    for (let z = 0; z < NZ; z++) if (P.zst[z] >= 0) inWh[z] = (ledOf[1].length ? own[1][z] >= 0 : asg[1][P.zst[z]].length > 0) ? 1 : 0;
+    const usd = [0, 1, 2, 3].map(() => new Float64Array(NZ));               // the $ each taker (national, WH, regional, open) has in each ZIP
+    const openNat = CHS.map(() => new Float64Array(NZ));                    // the open $ of a ZIP by whose $ it is in the statements of #155
+    const byState = Array.from({length: NS}, () => new Float64Array(4));
+    const whOutZ = new Float64Array(NZ), whOutS = new Float64Array(NS);       // wirehouse $ (NEW_DIST WH, Wells WH) outside the WH territories and not a national's: it goes to regional, open where there is none
+    let noState = 0, whNoState = 0;
+    for (let d = 0; d < ND; d++) {
+      const u = P.u[d], rule = P.rule[d], nat = P.natural[d];
+      for (let z = 0; z < NZ; z++) {
+        const v = u[z];
+        if (!v) continue;
+        const s = P.ust[z];                      // the state of the $: its cells' (a ZIP's shape can lie in another)
+        if (s < 0) { noState += v; if (WHD[d]) whNoState += v; continue; }
+        const t = rule[(code[s] & 5) | (inWh[z] ? 2 : 0)];                      // the state's national and regional presence, the ZIP's own WH territory
+        usd[t][z] += v; byState[s][t] += v;
+        if (WHD[d] && t !== 0 && t !== 1) { whOutZ[z] += v; whOutS[s] += v; }
+        if (t === 3) openNat[nat][z] += v;
       }
     }
     const classAt = CHS.map(() => new Int8Array(NZ).fill(-1));                // 07's class of a ZIP's $ in a channel, under the plan's owner for the assignee
@@ -170,7 +174,7 @@ function makeEngine(P) {
     const tot = usd.map((a) => a.reduce((x, y) => x + y, 0)), open = tot[3] + unowned;
     const covered = CHS.map((c, ci) => [...per[ci].values()].reduce((a, p) => a + p.usd, 0) + sharedCh[ci]);     // the channel's $ that someone owns or shares: with `open` it adds up to all the $ on the map, whatever the choices
     const whSum = whOutS.reduce((a, b) => a + b, 0), whCa = P.whHome >= 0 ? whOutS[P.whHome] : 0;
-    const wh = {terr: tot[1], ca: whCa, other: whSum - whCa, nostate: whNoState, total: tot[1] + whSum + whNoState, caRole: P.whHome >= 0 && (code[P.whHome] & 2) > 0};     // every WH total on the page: all wirehouse $ (owner, 2026-12-09); caRole: California has a WH person (the seam of the "California WH" choice)
+    const wh = {terr: tot[1], outside: whSum, ca: whCa, nostate: whNoState, total: tot[1] + whSum + whNoState};     // every WH total on the page: all wirehouse $ (owner, 2026-12-09): in WH territories + outside them (to regional) + in cells with no state; ca: the part of `outside` in California
     const counts = CHS.map((c) => R[c].size);
     const target = [P.target, tot[1] / Math.max(1, counts[1]), P.target];    // WH: τ = WH $ / K
     const band = CHS.map((c, ci) => {
@@ -302,7 +306,7 @@ function makeEngine(P) {
   function kept(res, k, ci, inArea) {            // the person's $ (channel ci, open seats included) in the area's ZIPs they hold today, and in those they still own: the table's Kept share and the card's, one definition
     return book(res, 'both', ci, inArea).get(k) || {held: 0, kept: 0, n: 0};
   }
-  // WH $ of an area (inArea(z), or null for the country): in the WH territories, and the wirehouse $ outside them (California's: goes to regional while CA has no WH territory); the total is all of it
+  // WH $ of an area (inArea(z), or null for the country): in the WH territories, and the wirehouse $ outside them (goes to regional, open where there is none); the total is all of it
   function whTotals(res, inArea) {
     let terr = 0, out = 0, ca = 0;
     for (let z = 0; z < NZ; z++) {
@@ -311,7 +315,7 @@ function makeEngine(P) {
       if (P.ust[z] === P.whHome) ca += res.whOutZ[z];
     }
     const nostate = inArea ? 0 : res.wh.nostate;          // wirehouse $ in cells with no state is in the country's total only
-    return {terr, ca, other: out - ca, nostate, total: terr + out + nostate};
+    return {terr, outside: out, ca, nostate, total: terr + out + nostate};
   }
   // To target (Today): the target less the person's own book today in the channel (whole channel, both firms, open seats included): need > 0 is "+$X needed", else "$X over".  The WH target is the plan's τ
   // (WH $ in territories / K); `settled` is the settled WH $ beside it.
@@ -489,6 +493,7 @@ function go(patch) {
 }
 
 // ---- words and numbers (esc, money, signed, pct, int: in the engine block above)
+const whParts = (w) => `${w.outside > 0.5 ? ` + ${money(w.outside)} outside WH territories (goes to regional, open where there is none${w.ca > 0.5 ? '; California ' + money(w.ca) : ''})` : ''}${w.nostate > 0.5 ? ` + ${money(w.nostate)} in ZIPs with no state` : ''}`;       // what a WH total is made of besides the territories
 const label = (k) => E.shortKey(P.keys[k]);          // a person on screen: the last name, else the key
 const dot = (k, c = CHS[Math.max(0, CI())]) => `<i class="dot" style="background:${P.colour[c][k]}"></i>`;
 const person = (k, c) => `<button class="who" data-go="sel=${esc(P.keys[k])}" title="${esc(P.keys[k])}">${dot(k, c)}${esc(label(k))}</button>`;
@@ -784,7 +789,7 @@ function renderFoot() {
   const r = NOW, c = r.counts, b = r.band, f = (ci) => `${b[ci].inBand} of ${b[ci].settled}` + (b[ci].n > b[ci].settled ? ` <span class="sub">(${b[ci].n - b[ci].settled} wait on the split)</span>` : '');
   $('foot').innerHTML = `<span class="lead">Plan</span>
     <span>National <b>${c[0]}</b> <span class="sub">of ${P.nationalTarget}</span>${c[0] === P.nationalTarget ? '' : ' <span class="flag">not ' + P.nationalTarget + '</span>'}</span>
-    <span>WH <b>${c[1]}</b> <span class="sub" title="All the wirehouse $ (NEW_DIST WH and Wells WH), California's included (owner, 2026-12-09)">${money(r.wh.total)} = ${money(r.wh.terr)} in WH territories${r.wh.caRole ? '' : ` + ${money(r.wh.ca)} California WH $ (goes to regional while CA has no WH)`}${r.wh.other > 0.5 ? ` + ${money(r.wh.other)} in other states with no WH` : ''}${r.wh.nostate > 0.5 ? ` + ${money(r.wh.nostate)} in ZIPs with no state` : ''}</span></span><span>Regional <b>${c[2]}</b></span>
+    <span>WH <b>${c[1]}</b> <span class="sub" title="All the wirehouse $ (NEW_DIST WH and Wells WH), the $ outside the WH territories included (owner, 2026-12-09)">${money(r.wh.total)} = ${money(r.wh.terr)} in WH territories${whParts(r.wh)}</span></span><span>Regional <b>${c[2]}</b></span>
     <span class="sep">Open <b>${money(r.open)}</b></span><span>Shared, not yet split <b>${money(r.shared)}</b></span>
     <span class="sep">In band: national <b>${f(0)}</b> · WH <b>${f(1)}</b> · regional <b>${f(2)}</b></span>
     <span class="sub" title="Opportunity in ZIPs with no state: on no map">no state ${money(r.noState)}</span>
@@ -795,7 +800,7 @@ function renderFoot() {
 const gauge = (v, of) => { const r = v / of, lo = 1 - P.band, hi = 1 + P.band, ok = r >= lo - 1e-6 && r <= hi + 1e-6; return {r, ok, html: `${Math.round(100 * r)}% <span class="${ok ? 'in' : 'out'}">${ok ? 'in band' : r < lo ? 'under' : 'over'}</span>`}; };
 function targetLine(ci, usd) {
   const t = NOW.target[ci];
-  const g = gauge(usd, t), words = ci === 1 ? `τ ${money(t)} = WH $ in WH territories ${money(NOW.tot[1])} / ${NOW.counts[1]} (California's WH $ is not in it), for now; the settled $1.0B: ${pct(usd, P.whSettled)}` : `${money(t)} target`;
+  const g = gauge(usd, t), words = ci === 1 ? `τ ${money(t)} = WH $ in WH territories ${money(NOW.tot[1])} / ${NOW.counts[1]} (the WH $ outside the territories is not in it), for now; the settled $1.0B: ${pct(usd, P.whSettled)}` : `${money(t)} target`;
   return {g, words};
 }
 const todayBook = (ci, k) => (E.book(BASE, 'both', ci).get(k) || {held: 0}).held;      // the channel's $ in the ZIPs the person holds today (whichever firm), the scenario's own assignment: ignores the choices
@@ -809,7 +814,7 @@ function renderList() {
       <p class="small">$ held is the ${CH_WORD[c]} $ in the ZIPs the person holds today, open seats' $ included (the scenario's own assignment; ZIPs held by two or more count in full for each). To target is the target (${ci === 1 ? `the plan's τ ${money(NOW.target[1])} = WH $ in WH territories / ${NOW.counts[1]}, and the settled ${money(P.whSettled)}` : money(P.target)}) less the person's own book in the whole channel.</p>`;
   }
   const rows = [...NOW.per[ci].values()].sort((a, b) => P.keys[a.k].localeCompare(P.keys[b.k], 'en', {numeric: true}));
-  const whLine = ci === 1 ? `<p class="sub" id="whtot" data-total="${NOW.wh.total}" data-terr="${NOW.wh.terr}" data-ca="${NOW.wh.ca}" data-nostate="${NOW.wh.nostate}">WH total with California <b>${money(NOW.wh.total)}</b> = ${money(NOW.wh.terr)} in WH territories${NOW.wh.caRole ? '' : ` + ${money(NOW.wh.ca)} California wirehouse $ (goes to regional while CA has no WH)`}${NOW.wh.other > 0.5 ? ` + ${money(NOW.wh.other)} in other states with no WH` : ''}${NOW.wh.nostate > 0.5 ? ` + ${money(NOW.wh.nostate)} in ZIPs with no state (on no map)` : ''}. Load is against τ = WH $ in WH territories / ${NOW.counts[1]} = ${money(NOW.target[1])}.</p>` : '';
+  const whLine = ci === 1 ? `<p class="sub" id="whtot" data-total="${NOW.wh.total}" data-terr="${NOW.wh.terr}" data-ca="${NOW.wh.ca}" data-outside="${NOW.wh.outside}" data-nostate="${NOW.wh.nostate}">WH total <b>${money(NOW.wh.total)}</b> = ${money(NOW.wh.terr)} in WH territories${whParts(NOW.wh)}. Load is against τ = WH $ in WH territories / ${NOW.counts[1]} = ${money(NOW.target[1])}.</p>` : '';
   return `<h2>${CH_TAB[c]} plan</h2><p class="sub">${rows.length} people share ${money(NOW.tot[ci])} of ${CH_WORD[c]} $${ci === 1 ? ' in WH territories' : ''}. Click a person, a state or a ZIP.</p>${whLine}
     <table><thead><tr><th class="l">Person</th><th>$</th><th>vs target</th></tr></thead><tbody>${rows.map((p) => {
       const g = targetLine(ci, p.usd).g;
@@ -871,7 +876,7 @@ function stateCard(s) {
     return `<h3>${CH_TAB[c]} <span class="sub">${money(chan)} of ${CH_WORD[c]} $</span></h3>` + (asg.length || rows.length ? `<table class="mini"><tbody>${rows.map(([k, v]) => `<tr><td class="l">${person(k, c)}</td><td>${money(v)}</td></tr>`).join('')}${shared ? `<tr class="shared"><td class="l">${sw(DARK)}Shared, not yet split (${asg.map((k) => esc(label(k))).join(', ')})</td><td>${money(shared)}</td></tr>` : ''}</tbody></table>` : '<p class="small">No one of this channel is assigned here.</p>') +
       (openNat > 0 ? `<p class="open">Open: ${money(openNat)} of ${CH_WORD[c]} $ that nobody assigned here can cover.</p>` : '');
   }).join('');
-  const out = NOW.whOutS[s], whNote = isPlan() && out > 0.5 ? `<p class="warn" id="wh-out">${esc(st.name)} wirehouse $ ${money(out)} is in no WH territory (${NOW.wh.caRole || s !== P.whHome ? 'no WH person here' : 'goes to regional while ' + st.id + ' has no WH'}); it is in the WH total of the footer.</p>` : '';
+  const out = NOW.whOutS[s], whNote = isPlan() && out > 0.5 ? `<p class="warn" id="wh-out">${esc(st.name)} wirehouse $ ${money(out)} is outside the WH territories (it goes to regional, open where there is none); it is in the WH total of the footer.</p>` : '';
   return `<header><div><h2>${esc(st.name)}</h2><p class="sub">${isPlan() ? 'the plan, by channel' : 'who holds ZIPs today, by channel'}</p></div>${closeBtn}</header>${whNote}${body}`;
 }
 
@@ -962,7 +967,7 @@ function renderTable(tr = tableRows()) {
     <div class="tscroll"><table class="ppl"><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td class="l sub" colspan="${tcols().length}">${who.size ? 'None of the filter\'s people has $ here.' : 'No wholesaler has $ here.'}</td></tr>`}
     <tr class="total">${tcols().map(([c]) => (TOT[c] || (() => '<td></td>'))()).join('')}</tr></tbody></table>
     <p class="small" id="recon" data-chan-plan="${rest.chan.plan}" data-chan-today="${rest.chan.today}">The area's ${what} (everyone in it, whatever the filter): under the plan ${money(rest.chan.plan)} = owned by people ${money(rest.plan.owned)} + shared, not yet split ${money(rest.plan.shared)} + open or no owner ${money(rest.plan.open)}; today ${money(rest.chan.today)} = held by one person ${money(rest.today.one)} + held by two or more ${money(rest.today.multi)} (in each holder's row) + held by no one ${money(rest.today.none)}.</p>
-    ${wh ? `<p class="small" id="whrecon" data-total="${wh.total}" data-terr="${wh.terr}" data-ca="${wh.ca}" data-nostate="${wh.nostate}">WH total in ${esc(areaName())} with California: ${money(wh.total)} = ${money(wh.terr)} in WH territories${NOW.wh.caRole ? '' : ` + ${money(wh.ca)} California wirehouse $ (goes to regional while CA has no WH)`}${wh.other > 0.5 ? ` + ${money(wh.other)} in other states with no WH territory` : ''}${wh.nostate > 0.5 ? ` + ${money(wh.nostate)} in ZIPs with no state` : ''}. WH τ for load is the plan's WH $ in territories / ${NOW.counts[1]} = ${money(NOW.target[1])}.</p>` : ''}
+    ${wh ? `<p class="small" id="whrecon" data-total="${wh.total}" data-terr="${wh.terr}" data-ca="${wh.ca}" data-outside="${wh.outside}" data-nostate="${wh.nostate}">WH total in ${esc(areaName())}: ${money(wh.total)} = ${money(wh.terr)} in WH territories${whParts(wh)}. WH τ for load is the plan's WH $ in territories / ${NOW.counts[1]} = ${money(NOW.target[1])}.</p>` : ''}
     <p class="small">Today $ is the ${ci < 0 ? 'channel' : CH_WORD[S.tab]} $ in the ZIPs of the area the person holds today (their own holdings, whichever firm the map shows), open seats' $ included; plan $ is what they own there under the choices; shared, not yet split is the $ of ZIPs in the area that several are assigned and none is given; kept share is the part of today's ZIPs still theirs. Load vs target is the person's whole plan book (not the area's) against the target; click a row to select the person. To target is the target less their own book today in the whole channel (${money(P.target)} national and regional; the WH target is the plan's τ, the settled ${money(P.whSettled)} beside it).${chgOn() ? ' Gains $ is the plan $ of ZIPs they get and did not hold, with the $ added to ZIPs they keep; Gives up $ is the today $ of ZIPs they hold and do not own, with the $ taken from ZIPs they keep: today $ − gives up $ + gains $ = plan $.' : ''}</p>
     <p class="small" id="sales-note">${E.HAS_SALES ? `2025 sales: actual, credited to the seller, FIXED left out, main-map products${P.products ? ' (' + esc(P.products) + ')' : ''}, on this page only. “Today” is all of the person's sales in the area's ZIPs (once per person in the total); “in the plan” is their sales on the ZIPs they own in the row's channel, and the share is of today's. ${money(P.salesNoKey + P.salesOff)} of sales belongs to a seller with no key, no place on this page or a ZIP it does not have, and is in no row.` : '2025 sales: sales not in this build (the run\'s dashboard.html has none), so no sales figure is shown; n/a is not 0.'}</p></div>`;
 }
@@ -1018,7 +1023,7 @@ function impactBlock(title, x, id) {
     `<tr data-ch="${r.c}" data-d="${r.d}"><td class="l">${CH_TAB[r.c]}</td><td>${money(r.before)}</td><td>${money(r.after)}</td><td class="${tone(r.d)}">${signed(r.d)}</td><td>${r.n0} → ${r.n1}<div class="sub">${r.moved} affected</div><div class="sub">in band ${r.in0} of ${r.of0} → ${r.in1} of ${r.of1}</div></td></tr>`).join('')}
     <tr data-open data-d="${x.open.d}"><td class="l">Open</td><td>${money(x.open.before)}</td><td>${money(x.open.after)}</td><td class="${tone(-x.open.d)}">${signed(x.open.d)}</td><td></td></tr>
   </tbody></table>
-    <p class="small" data-sum="${sumD}">$ is what the channel's people own or share (the list's “people share” total less $ no one owns); open is $ no one can cover. The channel changes and open add up to ${signed(sumD) === '–' ? '$0' : signed(sumD)}: $ only moves. WH total with California: ${money(x.wh.before)} → ${money(x.wh.after)}.</p>
+    <p class="small" data-sum="${sumD}">$ is what the channel's people own or share (the list's “people share” total less $ no one owns); open is $ no one can cover. The channel changes and open add up to ${signed(sumD) === '–' ? '$0' : signed(sumD)}: $ only moves. WH total (territories and outside them): ${money(x.wh.before)} → ${money(x.wh.after)}.</p>
     ${x.people.length ? `<table class="imp people" data-block="${esc(id)}"><thead><tr><th class="l">Person</th><th class="l">Role</th><th class="l">$ before → after</th></tr></thead><tbody>${x.people.slice(0, 12).map((p) =>
       `<tr data-k="${esc(P.keys[p.k])}"><td class="l"><button class="who" data-go="sel=${esc(P.keys[p.k])}" title="${esc(P.keys[p.k])}">${esc(label(p.k))}</button><div class="sub">${esc(P.keys[p.k])}</div></td><td class="l">${p.roles0.join() === p.roles1.join() ? roleText(p.roles1) : `${roleText(p.roles0)} → <b>${roleText(p.roles1)}</b>`}</td><td class="l">${CHS.map((c, i) => p.before[i] === null && p.after[i] === null ? '' : `<div>${CH_TAB[c]} ${fromTo(p.before[i], p.after[i])}</div>`).join('')}</td></tr>`).join('')}</tbody></table>${more > 0 ? `<p class="small">and ${more} more whose $ changes less.</p>` : ''}` : '<p class="small">No role or $ changes.</p>'}`;
 }

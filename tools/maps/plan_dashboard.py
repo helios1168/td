@@ -17,8 +17,10 @@ who holds it today when exactly one does, else it is "shared, not yet split" (th
 Nothing here adds a name: `names` {key: name} comes from the caller (the owner's run), and without it people are keys R<n>; the page shows last names (first initial when two share one).  The choices
 are named area + what changes (GROUPS, with {R<n>} key placeholders the page fills).  Tab All colours each ZIP by its biggest change over the three channels (07's classes, the plan's owner in place of the assignee).
 Sales (#153, #154): none is in a CSV.  `sales` [(seller key, ZIP, $)] comes from the run's own dashboard.html (`dash.page_data`, --rebuild) or, in dev, `dev_sales` (made up); it is in the page only, as the names are,
-and without it the page says "sales not in this build" and shows no 0.  Every WH total on the page is the full wirehouse $ including California's (owner, 2026-12-09): the WH $ in WH territories plus the $ of
-NEW_DIST WH and Wells WH the channel rule sends to no WH person (California while it has no WH territory, and Wells WH where a national is assigned stays national's), `whHome` is California's index."""
+and without it the page says "sales not in this build" and shows no 0.  Every WH total on the page is the full wirehouse $ (owner, 2026-12-09): the WH $ in WH territories plus the $ of NEW_DIST WH and Wells WH outside them, which goes to the
+regional person there (open if none; Wells WH under a national stays national's).  A ZIP is "in a WH territory" when the chosen WH plan's ledger holds it (per ZIP, owner, 2026-12-09, #155); a ZIP the ledger does not hold is not
+in one, it is no error.  WH plans are read from the ledgers: the four of GROUPS (results/wh/DATE/<id>) and every <variant> folder of a LATER date (results/wh/<date>/<variant>/wh_ledger.csv.gz) is a WH choice with no code change
+(`wh_extra`).  `whHome` is California's index (the part of the WH $ outside territories that is California's is shown apart)."""
 import argparse
 import collections
 import csv
@@ -78,7 +80,7 @@ SCENARIO_CODES = [("CA1_R105R", "B", "regional"), ("CA1_R105N", "B", "national")
 AREAS = [("Northeast", "NY NJ PA CT MA RI VT NH ME"), ("Mid-Atlantic", "MD DC DE VA WV"), ("California", "CA"), ("Texas", "TX"),
          ("Southeast", "AL AR FL GA KY LA MS NC SC TN"), ("Midwest", "IL IN IA KS MI MN MO NE ND OH OK SD WI"), ("West", "AZ CO ID MT NV NM OR UT WA WY")]
 TX_STATE, TX_PERSON = "TX", "R105"
-WH_HOME = "CA"                                           # the state with no WH territory, whose wirehouse $ goes to regional (owner, 2026-12-08, #154); a "California WH" choice later gives it a WH role: the page reads the role presence, not this name
+WH_HOME = "CA"                                           # the state the WH plans of 2026-12-08 leave without a WH territory (owner, 2026-12-08, #154): its wirehouse $ outside the territories is shown apart; the page reads the territories, not this name
 LEDGER_STATES = {"ca": ("CA",), "n": ("NY", "NJ", "PA"), "g": ("NY", "NJ", "PA")}   # the states an option ledger splits (a WH plan's: the states of its rows)
 
 
@@ -176,7 +178,7 @@ def read_ledger(path, kind):
     rows = []
     if kind == "wh":
         with gzip.open(path, "rt", encoding="utf-8", newline="") as f:
-            rows = [(r["ZIP"], "WH", r["TERRITORY"], r["STATE"]) for r in csv.DictReader(f)]
+            rows = [(r["ZIP"], "WH", r["TERRITORY"], r.get("STATE", "")) for r in csv.DictReader(f)]
     else:
         with open(path, encoding="utf-8-sig", newline="") as f:
             rows = [(r["ZIP"], r["CHANNEL"], r["PERSON"], "") for r in csv.DictReader(f)]
@@ -192,6 +194,22 @@ def b36(i):
 
 # ---------------------------------------------------------------- the page's data
 
+def wh_extra(root):
+    """[(variant, date, ledger path)] of the WH plans of a LATER date than DATE: root/wh/<date>/<variant>/wh_ledger.csv.gz, every folder of the dates after DATE, a WH choice with no code change (owner, 2026-12-09:
+    the WH plans with California and partial coverage).  A variant named like one of GROUPS' WH plans stops the build: two plans under one id."""
+    wh = os.path.join(root, "wh")
+    known = {o[0] for g in GROUPS if g[0] == "wh" for o in g[3]}
+    out = {}
+    for date in sorted(d for d in (os.listdir(wh) if os.path.isdir(wh) else []) if d > DATE and os.path.isdir(os.path.join(wh, d))):
+        for v in sorted(os.listdir(os.path.join(wh, date))):
+            path = os.path.join(wh, date, v, "wh_ledger.csv.gz")
+            if os.path.exists(path):
+                if v in known:
+                    raise SystemExit(f"{path}: the WH plan id {v!r} is one of the page's own ({sorted(known)}); give the new plan another folder name")
+                out[v] = (date, path)
+    return [(v, d, p) for v, (d, p) in out.items()]
+
+
 def dev_sales(folder):
     """MADE-UP sales [(seller key, ZIP, $)] of a dev folder (keys only), dashboard.made_up_sales on the base scenario's cells and territories: never a real sale."""
     rd = lambda name: list(csv.reader(open(os.path.join(folder, name), encoding="utf-8-sig", newline="")))
@@ -205,7 +223,10 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
     that holds ca/, ny/ and wh/ of DATE (default: the repo's results); a ledger that is not there makes its option `off` (shown, disabled, says why).  `sales` [(seller key, ZIP, $)] is the
     2025 sales of the owner's run (the page only): `sales` {k, z, v} of the ZIPs the page has, `salesOff` the $ of the rest and `salesNoKey` of a seller with no key; none: `sales` is empty and the page says so."""
     ca_dir, ny_dir, wh_dir = ((os.path.join(results, d, DATE) for d in ("ca", "ny", "wh")) if results else (CA_DIR, NY_DIR, WH_DIR))
-    path_of = lambda oid, kind: {"ca": os.path.join(ca_dir, f"ledger_{oid}.csv"), "ny": os.path.join(ny_dir, f"{oid}_ledger.csv"), "wh": os.path.join(wh_dir, oid, "wh_ledger.csv.gz")}[kind]
+    extra = wh_extra(results or RESULTS)                    # WH plans of later dates: more WH choices, read as they are
+    found = {v: p for v, _, p in extra}
+    groups_ = [(gid, label, default, opts + [(v, f"WH-{v}", f"WH plan {v} of {d}: only its territories' ZIPs are WH", v, "wh") for v, d, _ in extra] if gid == "wh" else opts) for gid, label, default, opts in GROUPS]
+    path_of = lambda oid, kind: {"ca": os.path.join(ca_dir, f"ledger_{oid}.csv"), "ny": os.path.join(ny_dir, f"{oid}_ledger.csv"), "wh": found.get(oid) or os.path.join(wh_dir, oid, "wh_ledger.csv.gz")}[kind]
     rules = rule_table()
     usd, cstate = read_cells(folder)
     base, firm = read_people(folder)
@@ -213,7 +234,7 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
     any_piece, pieces = read_pieces(folder)
     six = {s: i for i, s in enumerate(state_ids)}
     ledgers = {}                                          # (group, option) -> rows, or None when its file is not there
-    for gid, _, _, opts in GROUPS:
+    for gid, _, _, opts in groups_:
         for oid, _, _, _, kind in opts:
             if kind:
                 ledgers[gid, oid] = read_ledger(path_of(oid, kind), kind) if os.path.exists(path_of(oid, kind)) else None
@@ -255,7 +276,7 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
         for d, v in ds.items():
             u[d][zix[z]] = dash.num(v) or 0
     groups = []
-    for gid, label, default, opts in GROUPS:
+    for gid, label, default, opts in groups_:
         out = []
         for oid, oname, odesc, oold, kind in opts:
             o = {"id": oid, "name": oname, "desc": odesc, "old": oold, "replace": {}, "add": {}}
@@ -267,8 +288,11 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
                     o["off"] = "not built yet"
                 else:
                     people = sorted({p for _, _, p, _ in rows if p != "OPEN"}, key=keynum)
+                    if len(people) > 36:
+                        raise SystemExit(f"{gid} {oid}: {len(people)} people in a ledger; the page's one-character owner code holds 36")
                     o["people"] = [kix[p] for p in people]
-                    dom = sorted(six[s] for s in (LEDGER_STATES.get(gid) or {st for _, _, _, st in rows}) if s in six)
+                    row_states = {st or (state_ids[zst[zix[z]]] if zst[zix[z]] >= 0 else "") for z, _, _, st in rows}      # a ledger with no STATE column: the cells' state of its ZIPs
+                    dom = sorted(six[s] for s in (LEDGER_STATES.get(gid) or row_states) if s in six)
                     t, states = {}, collections.defaultdict(lambda: collections.defaultdict(set))
                     for c in sorted({c for _, c, *_ in rows}, key=CHANNELS.index):
                         chars = [NONE_CHAR] * len(zips)
