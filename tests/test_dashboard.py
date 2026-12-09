@@ -791,6 +791,8 @@ def test_the_wh_plan_payload_holds_every_ledger_zip_and_no_name():
         blob = json.dumps({k: p[k] for k in ("wh", "rule")})                                  # the plans' data and the rule: keys and $ only
         assert not any(n in blob or n.split()[1] in blob for n in NAMES.values()), blob[:200]
         assert all(re.fullmatch(r"R\d+|NEW-\d+", t) for t in w["terr"])
+        assert w["out"] == dash.WH_OUT and w["none"] == dash.WH_NONE and not {dash.WH_OUT, dash.WH_NONE} & {c.upper() for c in dash.WH_COLOURS}   # no territory wears them
+        assert not {dash.WH_OUT, dash.WH_NONE} & set(w["colour"]) and len(set(dash.WH_COLOURS)) == len(dash.WH_COLOURS)
     with built() as (_, p, _):
         assert "wh" not in p and p["rule"]["statements"] == dash.RULE                          # a build with no plans has no WH view
 
@@ -832,6 +834,19 @@ def test_the_wh_plan_view_in_chromium_works_the_rule_the_band_the_footnote_and_w
     assert tabs_wh == ["WH territories", "What regional gives up"] and let_go["lit"] == "" and let_go["h"] == "#of=wh", (tabs_wh, let_go)
     assert found["lit"] == "3" and found["h"] == "#of=wh&wt=R6", found
     assert tabs_new == ["Wholesalers", "Contested pairs", "By state"] and back["h"] == "#of=wh", (tabs_new, back)
+    # a territory the chosen plan does not have is let go, picked, typed or in the hash; a name typed in Find finds its territory like its key
+    typing = lambda v: "--eval={const i = document.querySelector('#c-find'); i.value = '" + v + "'; i.dispatchEvent(new Event('change', {bubbles: true}))}"
+    other = "--eval={const s = document.querySelector('#c-plan'); s.value = 'p2'; s.dispatchEvent(new Event('change', {bubbles: true}))}"
+    said = "--dump=document.querySelector('#found').textContent"
+    with built(wh_runs(), names=NAMES, plans=fake_plans()) as (_, p, path):
+        picked, switched, hashed, named, typed, msg = in_chromium(
+            path, "--hash=of=wh&sc=S1&wt=NEW-1", bright, other, bright, "--hash=of=wh&sc=S1&plan=p2&wt=NEW-1", bright,
+            "--hash=of=wh&sc=S1&plan=p2", typing("flo"), bright, typing("NEW-1"), bright, said)
+    assert picked["lit"] == "2" and picked["h"] == "#of=wh&sc=S1&wt=NEW-1", picked        # NEW-1's two drawn ZIPs
+    assert switched["lit"] == "" and "Only" not in switched["chips"] and "wt=" not in switched["h"], switched            # NEW-1 is not in p2 (it is R4's there)
+    assert hashed["lit"] == "" and "Only" not in hashed["chips"], hashed                    # the same from the URL hash
+    assert named["lit"] == "3" and named["h"].endswith("wt=R6"), named                                                  # 'flo' is R6's name
+    assert typed["lit"] == "3" and "not a territory of plan p2" in msg, (typed, msg)                                     # NEW-1 typed in p2: refused, R6 stays
 
 
 def test_the_wh_plans_tie_to_the_plans_own_summary_on_the_owners_2026_11_24_run():

@@ -1342,7 +1342,10 @@ def main(argv=None):
     products = products_text(exclude)
     print(f"products: {products}")
     import dashboard
-    plans = dashboard.load_plans()              # the dashboard's WH plan view reads results/wh: a ledger that is missing stops the run now, not after Snowflake
+    gone = [path for path in (os.path.join(dashboard.WH_DIR, pid, "wh_ledger.csv.gz") for pid, _ in dashboard.WH_PLANS) if not os.path.exists(path)]
+    if gone:                                    # the maps and CSVs do not need the WH plans: build the dashboard without that view (-DashboardOnly stops instead)
+        print(f"WARNING: the dashboard is built WITHOUT the WH plan view: {gone[0]} is not there ({len(gone)} of {len(dashboard.WH_PLANS)} ledgers missing; git pull)")
+    plans = None if gone else dashboard.load_plans()      # a ledger that is there but wrong (empty, a ZIP twice) still stops the run now, not after Snowflake
     with open(SQL04, encoding="utf-8") as f:
         sql04 = products_sql(f.read(), exclude)
     sql08 = None

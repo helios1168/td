@@ -101,8 +101,10 @@ WH_PLANS = [("b12w", "12 WH, recommended: Manhattan to R131, western PA to R37")
             ("a12w", "12 WH: Manhattan stays with R68, western PA to R37"),
             ("a12", "12 WH: Manhattan stays with R68, western PA stays with R68"),
             ("b10", "10 WH")]
-# 12 territories at most, alike hues far apart in the list: the brand's data colours, then four more
-WH_COLOURS = ["#4F00CA", "#FA9454", "#008368", "#C053EF", "#42ACF6", "#EC602F", "#4CD6BB", "#D6336C", "#3562FF", "#C9A400", "#6B8E23", "#7A4B2A"]
+# 12 territories at most, alike hues far apart in the list: the brand's data colours, then five more.  The two colours a territory never wears: a
+# ZIP with WH $ that is in no territory (orange) and a state with no WH person (grey); they go to the page in the payload (tests/test_dashboard.py).
+WH_COLOURS = ["#4F00CA", "#FA9454", "#008368", "#C053EF", "#42ACF6", "#0B6E99", "#4CD6BB", "#D6336C", "#3562FF", "#C9A400", "#6B8E23", "#7A4B2A"]
+WH_OUT, WH_NONE = "#EC602F", "#C9C9C9"
 # #155's five statements, word for word (the DECIDED comment, owner, 2026-12-08); a block is a paragraph or a list of bullets, **x** is bold.
 RULE_SOURCE = "(owner, 2026-12-08, #155)"
 RULE = [["Every dollar of opportunity sits at a firm of one of three types:",
@@ -273,7 +275,7 @@ def wh_payload(geo, plans, zix, six, adjacent):
             planned["EQH"][tix[name]] += eqh
         out.append({"id": p["id"], "label": p["label"], "k": len({r[1] for r in p["rows"]}), "t": "".join(t),
                     "planned": {e: [num(v) or 0 for v in vs] for e, vs in planned.items()}})
-    return {"scenario": WH_SCENARIO, "noWh": list(NO_WH), "data": WH_DATA, "terr": terr, "colour": [colour[t] for t in terr], "s": ls, "plans": out}
+    return {"scenario": WH_SCENARIO, "noWh": list(NO_WH), "data": WH_DATA, "terr": terr, "colour": [colour[t] for t in terr], "out": WH_OUT, "none": WH_NONE, "s": ls, "plans": out}
 
 
 def payload(geo, runs, names=None, products_label="products not recorded", run_label="", sales=None, made_up=(), plans=None):

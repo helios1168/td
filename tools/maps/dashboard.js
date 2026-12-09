@@ -56,6 +56,7 @@ function setState(patch) {
     if (!WH_TABS.includes(S.tab)) S.tab = 'wh';
     if (!/^\d{5}$/.test(S.sel)) S.sel = '';
     S.cls = ''; S.diff = ''; S.sold = '';
+    if (S.wt && !whIn(S.wt, S.plan)) S.wt = '';       // the chosen plan has no such territory (NEW-5 in b12w, then b10), whether it came from a click or the hash
   } else if (today()) {                                // a firm's territories today: no pairs, no scenario differences
     if (S.tab === 'pairs') S.tab = 'people';
     if (S.sel.includes('-')) S.sel = '';
@@ -246,7 +247,8 @@ function computeToday() {                         // a firm's territories today:
 // the chosen scenario and estimate under the channel rule (tools/channel_rule.csv, wh_grow.takes_wh): a wirehouse dollar (NEW_DIST WH, or Wells WH
 // where no national is assigned in the state) is WH $ in every state with a WH person in the plan (all but P.wh.noWh).  The ledgers are fixed to the
 // data they were made on (P.wh.data): a ZIP of this run that is not in them is "not in the plan", never dropped.
-const WH_OUT = '#EC602F', WH_NONE = '#C9C9C9';        // a ZIP with WH $ that is in no territory; a state with no WH person
+const WH_OUT = WHP ? WHP.out : '', WH_NONE = WHP ? WHP.none : '';        // a ZIP with WH $ that is in no territory; a state with no WH person (colours no territory wears: dashboard.py)
+const whIn = (t, id) => { const i = WHP.terr.indexOf(t); return i >= 0 && WHP.plans.find((p) => p.id === id).t.includes(i.toString(36)); };     // the plan holds a ZIP of territory t
 const NOWH = new Set(WHP ? WHP.noWh.map((st) => SIX.get(st)).filter((i) => i !== undefined) : []);
 const takesWh = (dist, national, has) => has && (dist === 'WH' || dist === 'WELLS WH' && !national);
 const natStates = memo((sc) => {                 // the states with a national assigned in the scenario (either estimate), as wh_grow.national_states
@@ -939,9 +941,10 @@ function find(q) {
   q = q.trim();
   const say = (t) => { $('found').textContent = t; clearTimeout(find.t); find.t = setTimeout(() => { $('found').textContent = ''; }, 5000); };
   if (!q) return;
-  const terr = isWh() ? WHP.terr.find((t) => t.toLowerCase() === q.toLowerCase().split(' ')[0]) : null;
-  if (terr) { go({wt: terr}); $('c-find').value = ''; return say(''); }
   const key = P.keys.find((k) => k.toLowerCase() === q.toLowerCase().split(' ')[0]) || P.keys.find((k) => (P.names[k] || '').toLowerCase().includes(q.toLowerCase()));
+  const terr = isWh() ? WHP.terr.find((t) => t === key || t.toLowerCase() === q.toLowerCase().split(' ')[0]) : null;       // a typed key, or a name that resolved to one
+  if (terr && !whIn(terr, S.plan)) return say(`${terr} is not a territory of plan ${S.plan}. Plans have different territories: pick another plan or type one of this plan's.`);
+  if (terr) { go({wt: terr}); $('c-find').value = ''; return say(''); }
   const st = ST.find((s) => s.id.toLowerCase() === q.toLowerCase() || s.name.toLowerCase() === q.toLowerCase());
   if (/^\d{5}$/.test(q)) { if (P.zips.includes(q)) go({sel: q}); else return say(`ZIP ${q} is not in this run.`); }
   else if (key && isWh()) return say(`${key} is not a territory of this WH plan. Type a territory key such as ${WHP.terr[0]}, a ZIP or a state.`);
