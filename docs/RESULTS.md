@@ -1639,3 +1639,43 @@ National N0-N2 and regional G0-G3 at ZIP level (renamed from R0-R3 on 2026-12-08
 ## 2026-12-08: two quick figures (#154)
 
 [`docs/figures/2026-12-08_ca_fifth_national.png`](figures/2026-12-08_ca_fifth_national.png) (`tools/maps/ca_fifth_national_fig.py <run folder> <out.png>`): California's $7.0B by firm type and $ per person under three staffing options: today 4 national + 2 regional $1.02B/$1.45B, a fifth national by converting a regional $0.81B/$2.91B, by adding a person $0.81B/$1.45B. [`docs/figures/2026-12-08_pa_ny_nj.png`](figures/2026-12-08_pa_ny_nj.png) (`tools/maps/pa_ny_fig.py <run folder> <out.png>`): each NY, PA and NJ person's $ today against the target (R128 $2.22B, $1.47B after the WH plan moves PA's $0.75B of wirehouses) and NJ's $1.63B open. Both: CRBG, no fixed annuity, CA1_R105R, no tests.
+
+## 2026-12-09: WH plan: California one of the 12, R13 off the shortlist (#154)
+
+Owner, 2026-12-09 (#154, `tools/snowflake/DATASET_LOG.md`): WH totals include California ("lets ensure that in all totals we include all wirehouse dollars including california"); one California WH, **one of the 12** (answer "a"); R13 off the shortlist ("its R13"). This amends the 2026-12-08 frame (no WH in CA, 7 + 5): the 12 are now **NEW-CA** (California whole, one territory), the six shortlisted R16, R18, R37, R68, R72, R131, and 5 new. **NEW-CA's holder is not named yet** (PERSON is empty in the summary; the owner has not said who takes California). The 2026-12-08 results and figures stay as they were.
+
+`tools/maps/wh_grow.py --variant c12w` (variants `c12`/`c12w` are the 2026-12-09 frame, `VARIANTS_C`; the 2026-12-08 variants are unchanged). Same inputs (the owner's 2026-11-24 run, scenario CA1_R105R, CRBG, no FIXED, keys and $ only). **WH $ with California: CRBG $11.4994B** (EQH $11.5031B) = `NEW_DIST` WH $11.3298B + Wells WH $0.2459B − Wells WH where a national is assigned ($0.0763B, in CA, IL, NY, PA, TX; California's is $0.0366B: **CA has nationals, so its Wells WH stays national**, #155). The owner's "about $11.6B" is $11.33B + $0.25B with every Wells WH counted; under the channel rule it is $11.50B. California's wirehouse $ is $1.1754B. **τ = $11.4994B / 12 = $0.9583B, band ±15% = $0.815B-$1.102B** (IN_BAND); the settled $1.0B band ($0.85B-$1.15B, #130) beside it as IN_BAND_1B, information only.
+
+Results `results/wh/2026-12-09/c12w/` (`wh_ledger.csv.gz` with NEW-CA as a territory, `wh_summary.csv`, `wh_m1.csv`), `wh_run.json`; figure [c12w](figures/2026-12-09_wh_c12w.png). Regenerate (about a minute: the core's solve is 23 s): `"$TD_PY" -u tools/maps/wh_grow.py --variant c12w --out results/wh/2026-12-09 --figs docs/figures --free-share 0.8 --cache <pickle>`.
+
+**In band.** **10 of 12 in τ ± 15%; 8 of 12 in the settled $1.0B band. Two are out, both below or above by a margin the method cannot close:**
+- **NEW-CA $1.175B (load 1.227) is above the band** ($1.102B): California is one whole-state territory by the owner's choice, and its wirehouse $ alone is 1.23 τ. Also out of the $1.0B band.
+- **R18 $0.770B (load 0.803) is below the band** ($0.815B): the whole-state rule took MD, DC, DE and WV and then stopped, "no free neighbouring state" (its neighbours are taken, VA by R16, OH and KY by R37, or barred, PA and the Northeast). Also out of the $1.0B band.
+- The in-band ones that are out of the $1.0B band: R16 $0.838B, NEW-4 $0.826B.
+
+| Territory | CRBG $B (load) | EQH $B | states (* = part of the state) | τ band | $1.0B band |
+|---|---|---|---|---|---|
+| R16 | 0.838 (0.875) | 0.834 | NC VA SC | in | out |
+| R18 | 0.770 (0.803) | 0.777 | MD DC DE WV | **below** | out |
+| R37 | 0.965 (1.007) | 0.960 | OH KY TN IN PA* | in | in |
+| R68 | 1.100 (1.148) | 1.131 | PA* NJ* NY* | in (limit $1.102B) | in |
+| R72 | 0.942 (0.983) | 0.934 | MA CT NY* NJ* NH RI ME VT | in | in |
+| R131 | 0.936 (0.977) | 0.943 | NY* NJ* | in | in |
+| NEW-CA | 1.175 (1.227) | 1.193 | CA | **above** | out |
+| NEW-1 | 1.057 (1.103) | 1.039 | TX CO KS NM | in | in |
+| NEW-2 | 1.014 (1.058) | 1.012 | MI MN WI WA ID OR MT ND | in | in |
+| NEW-3 | 0.861 (0.899) | 0.867 | IL AZ NV IA UT NE SD WY | in | in |
+| NEW-4 | 0.826 (0.862) | 0.820 | GA LA MO AL OK MS AR | in | out |
+| NEW-5 | 1.013 (1.057) | 0.992 | FL | in | in |
+
+The 12 sum to $11.4994B CRBG ($11.5031B EQH); all $ is in a territory (the ledger holds one territory per ZCTA of the 33,300 in the graph, all 1,803 CA ZCTAs in NEW-CA, plus the 31 ZIPs that are no ZCTA, $0.206B, with their anchor). The new ones are numbered west to east.
+
+**M1: `audit.district_pieces` gives one piece for each of the 12 territories (12 of 12; no piece detached, no τ share to report).** Unit-level connectivity of the core's supports is not offered as evidence. The `td.audit` neck checks and `tools/mandates` were not run; M1 here is the ZIP-level piece audit on the drawn ZCTA graph with the committed connectors.
+
+**Method, as 2026-12-08 with the frame changes.**
+- **Growth of three** (R16 NC → SC VA 0.838; R18 MD → DC DE WV 0.770; R37 OH → KY IN TN 0.934, in band, whole states by the same rule, now aiming at τ $0.958B); CA is barred and is NEW-CA whole. TX and OK are not taken by the rule and are in the rest.
+- **Northeast** (NJ NY PA CT MA RI NH ME VT), ZIP level among R68, R131, R72 aiming at τ, Manhattan to R131 (b): greedy R68 $1.143B, R131 $0.929B, R72 $0.937B, 4 swaps → R68 $1.131B, R131 $0.936B, R72 $0.942B. **R68 is above the band ($1.102B) without the PA move, so `c12` is not written**; the western PA step (`c12w`) moves **6 whole PA counties from R68 to R37 (Lawrence, Mercer, Beaver, Erie, Crawford, Washington)**: R68 $1.131B → $1.100B, R37 $0.934B → $0.965B, both in band, stopped where the two are as near equal as a whole county allows; no county skipped; 2 ZCTAs sit on the wrong side of their county's line (15444 Fayette in R37, 16328 Crawford in R68, in `wh_run.json` `c12w.west_pa.edge_zctas`). R68 is $2M under the band's top.
+- **The rest** (28 states: every CONUS state but CA, the grown 3 and the Northeast; TX and OK are in it; $4.77B), K = 5 by the td core, uniform band **δ 0.15 as asked: proved feasible and optimal at `mip_rel_gap` 0 in 22.5 s, no widening (δ* not computed)**, core τ $0.954B, band $0.811B-$1.098B; the five came out $0.826B-$1.057B. Supports: FL; CO+KS+NM+TX; AL+AR+GA+LA+MO+MS+OK; AZ+IA+IL+NE+NV+SD+UT+WY; ID+MI+MN+MT+ND+OR+WA+WI. **Caps** (as 2026-12-07/08): support size 8, distance 3,500 km, η 0.25. No FL/GA repair was needed (FL is one territory, NEW-5; `southeast_repair` None). No greedy fallback.
+- **`--free-share 0.8`, a choice made this run and declared:** a state is splittable when its $ exceeds 0.8 of the core's τ (the default is 0.5). With the default TX ($0.715B, 0.75 of the core's τ) is splittable and the core splits it between NEW-1 (TX AZ WA NV ID NM OR MT, $0.910B) and NEW-3 (TX GA LA AL KS OK MS AR, $1.044B), which gives the same 10 of 12 in band and M1 12 of 12 (`results/wh/2026-12-09/tried/free050/`). At 0.8 only FL is splittable and TX stays whole, as it was R13's in 2026-12-08 (few split states). Both runs are on file; the committed c12w is the 0.8 one.
+
+**What the plan does not do.** NEW-CA is not made to balance (a whole state); R18 is not helped by taking VA back from R16 (the rule's order, not tried here); NEW-3 and NEW-2 reach far (AZ to IL; WA to MI) as the core's supports of size 8 allow. NEW-CA has no holder. Sales are not in this plan (the #149 basis comes later). The review PDF (`wh_review_pdf.py`) and the dashboard's WH plans are the 2026-12-08 set and were not extended with c12w.

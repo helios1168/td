@@ -2,7 +2,7 @@
 
 `draw_variant(graph, res, adj, out, date)` -> <out>/<date>_wh_<variant>.png: the 12 territories at ZIP level in distinct brand colours, labelled
 "R18 · $0.77B · load 0.90" (load against τ) and "NEW-1 · $0.84B", the key beside it with the band and M1 verdict of each, a Northeast inset with the
-New York City box; CA is white and labelled "no WH territory".
+New York City box; CA is white and labelled "no WH territory" (the 2026-12-08 frame; in the c variants CA is the territory NEW-CA).
 `draw_compare(results, out, date)` -> <out>/<date>_wh_compare.png: one table, a row per territory, the $ and load of each variant, failures flagged
 (outside τ ± 15%, or more than one M1 piece), the count in the settled $1.0B band beside it.  Style, shapes, palette and labels come from wh_maps.py."""
 import collections
@@ -38,9 +38,10 @@ def b(usd):
 
 
 def colours(res):
-    """{territory: colour}: the 7 their wh_maps colours, the new ones NEW_COLOURS in number order."""
+    """{territory: colour}: the people their wh_maps colours, NEW-CA the blue R13 had (R13 is off the shortlist in the c variants), the new ones NEW_COLOURS in number order."""
     col = {t: wm.COLOUR[t] for t in res["pieces"] if t in wm.COLOUR}
-    col.update({t: NEW_COLOURS[i] for i, t in enumerate(sorted(t for t in res["pieces"] if t.startswith("NEW")))})
+    col.update({t: wm.COLOUR["R13"] for t in res["pieces"] if t == "NEW-CA"})
+    col.update({t: NEW_COLOURS[i] for i, t in enumerate(sorted(t for t in res["pieces"] if t.startswith("NEW-") and t != "NEW-CA"))})
     return col
 
 
@@ -73,18 +74,20 @@ def layers(ax, geo, by_colour, edge, lines=True):
 
 def variant_figure(graph, res, adj, title=None):
     """The matplotlib Figure of one variant (`draw_variant` saves it as a PNG, wh_review_pdf.py adds it to the PDF); `title` replaces the first line."""
-    from wh_grow import COL, SUMMARY_COLS, VARIANTS, band
+    from wh_grow import ALL_VARIANTS, COL, SUMMARY_COLS, VARIANTS_C, band
     geo = geo_shapes()
     tau = res["tau"]
     lo, hi = band(tau)
     name = res["name"]
-    side, k = VARIANTS[name]
+    side, k = ALL_VARIANTS[name]
+    c = name in VARIANTS_C                                                           # the 2026-12-09 frame: CA is NEW-CA, R13 is out
     rows = {r[0]: dict(zip(SUMMARY_COLS, r)) for r in res["rows"]}
     col = colours(res)
     fig = Figure(figsize=(16, 11.4), dpi=wm.DPI, facecolor="white")
     FigureCanvasAgg(fig)
     west = res.get("west_pa")
-    fig.text(0.012, 0.968, title or f"WH territories, variant {name}: the 7 grown towards τ ${tau / 1e9:.2f}B, the rest carved ({len(rows)} in all)", fontsize=21, fontweight="bold",
+    fig.text(0.012, 0.968, title or (f"WH plan {name}: California one of the 12, R13 off the shortlist, τ ${tau / 1e9:.2f}B" if c else
+                                     f"WH territories, variant {name}: the 7 grown towards τ ${tau / 1e9:.2f}B, the rest carved ({len(rows)} in all)"), fontsize=21, fontweight="bold",
              color=wm.DARK, va="center")
     fig.text(0.012, 0.938, f"CRBG, no fixed annuity, CA1_R105R · {name} · {'R68 keeps' if side == 'a' else 'R131 takes'} Manhattan"
              + (f" · {west['moved']} PA counties to {west['b']}" if west else "") +
@@ -111,8 +114,9 @@ def variant_figure(graph, res, adj, title=None):
         at = (min(max(at[0], wm.BOX[0] + 0.45e6), wm.BOX[2] - 0.45e6), at[1])
         text = f"{t} · ${b(rows[t]['CRBG_USD'])}B" + ("" if t.startswith("NEW") else f" · load {rows[t]['LOAD']:.2f}")
         labels.append(wm.callout(ax, text.replace(" · load", "\nload") if t in TWO_LINES else text, at, to, colour=col[t], fs=10))
-    ca = geo.states["CA"].representative_point()
-    ax.text(ca.x, ca.y, "CA\nno WH\nterritory", ha="center", va="center", fontsize=11, fontweight="bold", color=wm.DARK, zorder=7)
+    if not any(graph["state"].get(z) == "CA" for z in res["owner"]):                  # CA is in no territory (the 2026-12-08 frame)
+        ca = geo.states["CA"].representative_point()
+        ax.text(ca.x, ca.y, "CA\nno WH\nterritory", ha="center", va="center", fontsize=11, fontweight="bold", color=wm.DARK, zorder=7)
     wm.codes(ax, geo, labels)
     # the Northeast, and the New York City box zoomed
     ins = wm.axes(fig, (0.655, 0.34, 0.335, 0.58), wm.NE_BOX)
@@ -163,7 +167,8 @@ def variant_figure(graph, res, adj, title=None):
     i = res["rest"]
     nin = sum(r["IN_BAND"] == "Y" for r in rows.values())
     notes = [f"{nin} of {len(rows)} in band.  Method: {i.get('method', 'td core')}, K_new = {k}; "
-             + ("the four keep their assigned state and the core chose their other states with the new ones" if i.get("pinned") else "the four grown by a whole-state rule")
+             + ("the four keep their assigned state and the core chose their other states with the new ones" if i.get("pinned") else
+                "NEW-CA is California whole, R16 R18 R37 grown by a whole-state rule" if c else "the four grown by a whole-state rule")
              + ", the Northeast by ZIP-level growth."]
     if i.get("window_infeasible"):
         notes.append(f"The core's window tau ± 15% was proved infeasible; planned as a uniform band around the core's own tau.")
@@ -183,7 +188,7 @@ def variant_figure(graph, res, adj, title=None):
                      f"({west['a']} ${b(west['before'][west['a']])}B to ${b(west['after'][west['a']])}B, {west['b']} ${b(west['before'][west['b']])}B to ${b(west['after'][west['b']])}B).")
     notes.append(f"Caps: support size {i['max_size']}, distance {i['max_dist_km']:g} km (raised from 6 and 900).")
     outside = f" ${b(res['outside']['CRBG'])}B has no anchor and is in none." if res["outside"]["CRBG"] >= 5e6 else ""
-    wm.foot(fig, " ".join(notes) + "  Red outline: a detached M1 piece.  WH $ = wirehouse $ outside CA under the channel rule (#155), Wells WH where no national is assigned; "
+    wm.foot(fig, " ".join(notes) + "  Red outline: a detached M1 piece.  WH $ = wirehouse $ " + ("including CA (NEW-CA's holder is not named yet)" if c else "outside CA") + " under the channel rule (#155), Wells WH where no national is assigned; "
             f"${b(sum(r[COL['CRBG_USD']] for r in res['rows']))}B is in the territories, {len(res['strays'])} ZIPs (${b(res['stray_usd'])}B) that are no ZCTA are drawn with their anchor "
             f"ZCTA's territory (the ZCTA with most $ among those with their first three digits, else their state).{outside}")
     return fig
@@ -200,7 +205,7 @@ def draw_variant(graph, res, adj, out, date):
 
 def draw_compare(results, out, date):
     """One table: a row per territory, per variant its $B and load; a cell outside the settled band, or of a territory with more than one M1 piece, is flagged."""
-    from wh_grow import COL, SUMMARY_COLS, band, order
+    from wh_grow import COL, SUMMARY_COLS, VARIANTS_C, band, order
     names = list(results)
     terr = order({t for r in results.values() for t in r["pieces"]})
     n = len(terr) + 5
@@ -210,7 +215,7 @@ def draw_compare(results, out, date):
     tau = next(iter(results.values()))["tau"]
     lo, hi = band(tau)
     fig.text(0.015, top, f"WH territories: variants {' and '.join(names)} side by side", fontsize=19, fontweight="bold", color=wm.DARK, va="center")
-    fig.text(0.015, top - 0.33 / fig.get_figheight(), f"CRBG WH $B (load against τ ${tau / 1e9:.3f}B); shaded: outside τ ± 15% = ${lo / 1e9:.3f}B-${hi / 1e9:.3f}B; FAIL: more than one M1 piece; CA has no WH territory", fontsize=11.5, color=wm.VIOLET, va="center")
+    fig.text(0.015, top - 0.33 / fig.get_figheight(), f"CRBG WH $B (load against τ ${tau / 1e9:.3f}B); shaded: outside τ ± 15% = ${lo / 1e9:.3f}B-${hi / 1e9:.3f}B; FAIL: more than one M1 piece; " + ("CA is NEW-CA" if set(names) <= set(VARIANTS_C) else "CA has no WH territory"), fontsize=11.5, color=wm.VIOLET, va="center")
     ax = fig.add_axes((0.015, 0.01, 0.97, 1 - 1.0 / fig.get_figheight()))
     ax.axis("off")
     cells, shade = [], []

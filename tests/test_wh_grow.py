@@ -14,6 +14,7 @@ import collections
 import csv
 import gzip
 import importlib.util
+import json
 import os
 import pathlib
 import sys
@@ -412,3 +413,124 @@ def test_core_pin_forbids_pairs_of_pinned_states_and_keeps_them_whole():
     plan, rep = master.plan(inst, "WH", mip_rel_gap=0.0)
     got = sorted(sorted(c.support) for c in plan.copies)
     assert got == [["MD", "WV"], ["NC", "VA"]], (got, rep)                           # the only way to pair the four connected states with MD and VA apart
+
+
+# ---- the 2026-12-09 frame (c12w, owner #154): California one of the 12 (NEW-CA), R13 off the shortlist, WH $ including California
+def _gap_dir(tmp, cells, national):
+    t = pathlib.Path(tmp)
+    with open(t / "gap_cell.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["SCENARIO", "EST_SOURCE", "ZIP_CODE", "STATE", "NEW_DIST", "MM_OPP"])
+        w.writerows(["CA1_R105R", "CRBG", *c] for c in cells)
+    with open(t / "gap_person.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["SCENARIO", "EST_SOURCE", "HOLDER", "SOURCE", "ROLE", "ASSIGNED_STATES"])
+        w.writerow(["CA1_R105R", "CRBG", "R1", "X", "NATIONAL", national])
+    with open(t / "territory_today.csv", "w", newline="") as f:
+        csv.writer(f).writerow(["SCENARIO", "ZIP_CODE", "TERR_CHANNEL", "HOLDER"])
+    return str(t)
+
+
+C_CELLS = [("90001", "CA", "WH", 5.0), ("90002", "CA", "WELLS WH", 3.0), ("90003", "CA", "FI", 7.0),         # CA has a national: its Wells WH stays national, FI is not WH
+           ("75001", "TX", "WH", 2.0), ("75002", "TX", "WELLS WH", 4.0)]                                      # TX has none: Wells WH is a wirehouse dollar
+
+
+def c_read(mod):
+    with tempfile.TemporaryDirectory() as tmp:
+        d = _gap_dir(tmp, C_CELLS, "CA")
+        return dict(mod.read(d, no_wh_states=()).usd), dict(mod.read(d).usd)
+
+
+def test_c_frame_wh_dollars_include_california_and_wells_wh_stays_national_there():
+    inc, old = c_read(wg)
+    assert inc == {"90001": 5.0, "75001": 2.0, "75002": 4.0}, inc      # CA's WH $ counted, CA's Wells WH (national) and FI not
+    assert old == {"75001": 2.0, "75002": 4.0}, old                    # the 2026-12-08 frame (default NO_WH): CA's WH $ out
+
+
+def test_mutation_counting_wells_wh_in_california_is_caught():
+    src = SRC.read_text()
+    old = 'takes_wh(r["NEW_DIST"], r["STATE"] in nat, r["STATE"] not in no_wh_states)'
+    assert src.count(old) == 1
+    inc, _ = c_read(_load("wh_grow_mutant4", src.replace(old, 'takes_wh(r["NEW_DIST"], False, r["STATE"] not in no_wh_states)')))
+    assert inc != {"90001": 5.0, "75001": 2.0, "75002": 4.0}, inc      # a national-blind rule would count CA's Wells WH
+
+
+def test_order_puts_new_ca_between_the_people_and_the_new_ones():
+    assert wg.order({"NEW-2", "NEW-CA", "R131", "NEW-10", "R16", "NEW-1"}) == ["R16", "R131", "NEW-CA", "NEW-1", "NEW-2", "NEW-10"]
+    assert wg.SEED_C == {"R18": "MD", "R16": "NC", "R37": "OH"} and wg.WHOLE_C == {"NEW-CA": "CA"} and "R13" not in wg.SEED_C
+
+
+def test_c_frame_assembly_has_ca_as_one_territory_and_every_zip_once():
+    """The whole() fixture with CA made a whole-state territory (no_wh = ()): both CA ZIPs get $0.3B and an edge, grown = R18 (MD) and NEW-CA (CA).  Every vertex has one owner (a
+    dict), CA's belong to NEW-CA alone, NEW-CA is one piece, the summary ties to the total and the rows come out people, NEW-CA, NEW-n."""
+    graph, adj, d, today = whole()
+    adj["96001"].add("96002")
+    adj["96002"].add("96001")
+    for z in ("96001", "96002"):
+        d.usd[z], d.eqh[z] = 0.3 * B, 0.33 * B
+    wg.prepare(graph, d)
+    grown, ne, rest = parts(graph, adj, d, today)
+    grown["NEW-CA"] = ["CA"]
+    owner, strays = wg.assemble(graph, adj, d, grown, ne, rest, ())
+    assert set(owner) == set(graph["vertices"]) and not set(strays) & set(owner)
+    assert {owner[z] for z in graph["vertices"] if graph["state"][z] == "CA"} == {"NEW-CA"} and {graph["state"][z] for z, t in owner.items() if t == "NEW-CA"} == {"CA"}
+    pieces = wg.audit_pieces(owner, adj, d.eff)
+    rows, outside = wg.summary(graph, owner, strays, d, pieces, {}, B)
+    assert [r[0] for r in rows] == ["R18", "R68", "R72", "R131", "NEW-CA", "NEW-1", "NEW-2"] and len(pieces["NEW-CA"]) == 1
+    assert next(r for r in rows if r[0] == "NEW-CA")[wg.COL["PERSON"]] == ""        # the holder is not named
+    wg.check_ties(rows, outside, d)
+
+
+def test_without_the_c_frame_a_ca_zip_in_a_territory_still_fails():
+    graph, adj, d, today = whole()
+    grown, ne, rest = parts(graph, adj, d, today)
+    grown["NEW-CA"] = ["CA"]
+    try:
+        wg.assemble(graph, adj, d, grown, ne, rest)                                # the default no_wh (CA): the 2026-12-08 frame
+    except RuntimeError:
+        return
+    raise AssertionError("a CA territory is accepted in the 2026-12-08 frame")
+
+
+def test_committed_c12w_is_twelve_territories_ca_whole_r13_absent_and_ties_to_gap_cell():
+    out = ROOT / "results" / "wh" / "2026-12-09"
+    with gzip.open(out / "c12w" / "wh_ledger.csv.gz", "rt", newline="") as f:
+        led = list(csv.DictReader(f))
+    zips = [r["ZIP"] for r in led]
+    assert len(zips) == len(set(zips)), "a ZIP is in the ledger twice"                  # every ZIP once
+    names = {r["TERRITORY"] for r in led}
+    assert names == {"R16", "R18", "R37", "R68", "R72", "R131", "NEW-CA", "NEW-1", "NEW-2", "NEW-3", "NEW-4", "NEW-5"}, names        # 12, R13 absent
+    ca = [r for r in led if r["STATE"] == "CA"]
+    assert ca and {r["TERRITORY"] for r in ca} == {"NEW-CA"} and {r["STATE"] for r in led if r["TERRITORY"] == "NEW-CA"} == {"CA"}      # CA is one territory
+    assert {r["TERRITORY"] for r in led if r["STATE"] in ("TX", "OK")} <= {"NEW-1", "NEW-2", "NEW-3", "NEW-4", "NEW-5"}               # TX and OK are in the carve
+    with open(out / "c12w" / "wh_summary.csv", newline="") as f:
+        summ = list(csv.DictReader(f))
+    assert [r["TERRITORY"] for r in summ] == ["R16", "R18", "R37", "R68", "R72", "R131", "NEW-CA", "NEW-1", "NEW-2", "NEW-3", "NEW-4", "NEW-5"]
+    assert next(r for r in summ if r["TERRITORY"] == "NEW-CA")["PERSON"] == "" and "R13" not in {r["PERSON"] for r in summ}
+    with open(out / "c12w" / "wh_m1.csv", newline="") as f:
+        assert {r["TERRITORY"] for r in csv.DictReader(f)} == names                    # M1: audited on all 12
+    with open(out / "c12w" / "wh_m1.csv", newline="") as f:
+        assert all(r["N_PIECES"] == "1" and r["VERDICT"] == "PASS" for r in csv.DictReader(f))
+    run = json.load(open(out / "wh_run.json"))
+    assert run["no_wh_states"] == [] and run["whole_state_territories"] == {"NEW-CA": "CA"} and "R13" not in run["grown"] and set(run["grown"]) == {"R16", "R18", "R37", "NEW-CA"}
+    for col, key in (("CRBG_USD", "wh_usd_crbg"), ("EQH_USD", "wh_usd_eqh")):
+        assert abs(sum(float(r[col]) for r in led) - run[key]) < 1.0, (col, key)         # the ledger holds all the WH $, California's too
+    assert abs(run["tau"] * 12 - run["wh_usd_crbg"]) < 1.0
+    data = pathlib.Path(os.environ.get("TD_REPO", str(ROOT))) / "data" / "safe" / "wh_2026-11-24"
+    if not (data / "gap_cell.csv").exists():
+        print("SKIP: no data/safe/wh_2026-11-24 (set TD_REPO): the tie to gap_cell")
+        return
+    # the total again, from gap_cell and tools/channel_rule.csv alone: rows whose TAKER is WH (a WH person in every state, a national where gap_person.csv says)
+    with open(ROOT / "tools" / "channel_rule.csv", newline="") as f:
+        taker = {(r["NEW_DIST"], int(r["NATIONAL"]), int(r["WH"]), int(r["REGIONAL"])): r["TAKER"] for r in csv.DictReader(line for line in f if not line.startswith("#"))}
+    with open(data / "gap_person.csv", newline="") as f:
+        nat = {s for r in csv.DictReader(f) if "CA1_R105R" in r["SCENARIO"].split() and r["ROLE"] == "NATIONAL" for s in r["ASSIGNED_STATES"].replace(",", " ").split()}
+    assert "CA" in nat                                                                  # California has nationals: its Wells WH is national
+    tot, ca_usd = collections.Counter(), 0.0
+    with open(data / "gap_cell.csv", newline="") as f:
+        for r in csv.DictReader(f):
+            if "CA1_R105R" in r["SCENARIO"].split() and taker[(r["NEW_DIST"], int(r["STATE"] in nat), 1, 1)] == "WH":
+                tot[r["EST_SOURCE"]] += float(r["MM_OPP"])
+                ca_usd += float(r["MM_OPP"]) if r["EST_SOURCE"] == "CRBG" and r["STATE"] == "CA" else 0.0
+    assert abs(tot["CRBG"] - run["wh_usd_crbg"]) < 1.0 and abs(tot["EQH"] - run["wh_usd_eqh"]) < 1.0, (dict(tot), run["wh_usd_crbg"])
+    assert ca_usd > 1e9 and abs(sum(float(r["CRBG_USD"]) for r in ca) - ca_usd) < 1.0, ca_usd      # California's $ is in NEW-CA's ZIPs

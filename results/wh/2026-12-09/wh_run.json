@@ -1,0 +1,357 @@
+{
+ "tau": 958280963.3383332,
+ "wh_usd_crbg": 11499371560.06,
+ "wh_usd_eqh": 11503089860.11,
+ "no_wh_states": [],
+ "whole_state_territories": {
+  "NEW-CA": "CA"
+ },
+ "west_pa_to_r37": true,
+ "grown": {
+  "R18": {
+   "states": [
+    "MD",
+    "DC",
+    "DE",
+    "WV"
+   ],
+   "why": [
+    [
+     "MD",
+     "assigned"
+    ],
+    [
+     "DC",
+     "holds $0.261B there today; state $0.260B, total $0.656B"
+    ],
+    [
+     "DE",
+     "holds $0.075B there today; state $0.075B, total $0.730B"
+    ],
+    [
+     "WV",
+     "none held today; closest to \u03c4; state $0.040B, total $0.770B"
+    ],
+    [
+     "-",
+     "stop: no free neighbouring state, $0.770B"
+    ]
+   ]
+  },
+  "R16": {
+   "states": [
+    "NC",
+    "SC",
+    "VA"
+   ],
+   "why": [
+    [
+     "NC",
+     "assigned"
+    ],
+    [
+     "SC",
+     "holds $0.132B there today; state $0.132B, total $0.558B"
+    ],
+    [
+     "VA",
+     "holds $0.116B there today; state $0.280B, total $0.838B"
+    ],
+    [
+     "-",
+     "stop: $0.838B is in $0.815B-$1.102B"
+    ]
+   ]
+  },
+  "R37": {
+   "states": [
+    "OH",
+    "KY",
+    "IN",
+    "TN"
+   ],
+   "why": [
+    [
+     "OH",
+     "assigned"
+    ],
+    [
+     "KY",
+     "holds $0.189B there today; state $0.189B, total $0.624B"
+    ],
+    [
+     "IN",
+     "holds $0.131B there today; state $0.141B, total $0.765B"
+    ],
+    [
+     "TN",
+     "none held today; closest to \u03c4; state $0.170B, total $0.934B"
+    ],
+    [
+     "-",
+     "stop: $0.934B is in $0.815B-$1.102B"
+    ]
+   ]
+  },
+  "NEW-CA": {
+   "states": [
+    "CA"
+   ],
+   "why": [
+    [
+     "CA",
+     "whole state, one territory (owner, #154: CA is one of the 12), $1.175B; not grown, holder not named"
+    ]
+   ]
+  }
+ },
+ "rest": {
+  "delta_asked": 0.15,
+  "banned": [],
+  "k": 5,
+  "tau": 954412416.4719999,
+  "band": [
+   811250554.0011998,
+   1097574278.9427998
+  ],
+  "free": [
+   "FL"
+  ],
+  "status": "optimal",
+  "seconds": 22.5,
+  "allocation": [
+   5
+  ],
+  "max_size": 8,
+  "max_dist_km": 3500.0,
+  "delta": 0.15,
+  "pinned": {},
+  "supports": {
+   "FL#1": [
+    "FL"
+   ],
+   "CO+KS+NM+TX#1": [
+    "CO",
+    "KS",
+    "NM",
+    "TX"
+   ],
+   "AL+AR+GA+LA+MO+MS+OK#1": [
+    "AL",
+    "AR",
+    "GA",
+    "LA",
+    "MO",
+    "MS",
+    "OK"
+   ],
+   "AZ+IA+IL+NE+NV+SD+UT+WY#1": [
+    "AZ",
+    "IA",
+    "IL",
+    "NE",
+    "NV",
+    "SD",
+    "UT",
+    "WY"
+   ],
+   "ID+MI+MN+MT+ND+OR+WA+WI#1": [
+    "ID",
+    "MI",
+    "MN",
+    "MT",
+    "ND",
+    "OR",
+    "WA",
+    "WI"
+   ]
+  },
+  "realize_pieces": [],
+  "method": "td core on the whole rest, uniform band",
+  "states": [
+   "AL",
+   "AR",
+   "AZ",
+   "CO",
+   "FL",
+   "GA",
+   "IA",
+   "ID",
+   "IL",
+   "KS",
+   "LA",
+   "MI",
+   "MN",
+   "MO",
+   "MS",
+   "MT",
+   "ND",
+   "NE",
+   "NM",
+   "NV",
+   "OK",
+   "OR",
+   "SD",
+   "TX",
+   "UT",
+   "WA",
+   "WI",
+   "WY"
+  ],
+  "free_share": 0.8,
+  "plan_band": {
+   "NEW-4": "0.811-1.098",
+   "NEW-2": "0.811-1.098",
+   "NEW-3": "0.811-1.098",
+   "NEW-1": "0.811-1.098",
+   "NEW-5": "0.811-1.098"
+  },
+  "southeast_repair": null
+ },
+ "c12w": {
+  "ne": {
+   "reason": {
+    "seed": 2384,
+    "grown": 3719
+   },
+   "pinned": 69,
+   "seeds": {
+    "R68": 291,
+    "R131": 247,
+    "R72": 1846
+   },
+   "greedy": {
+    "R68": 1143122521.3500001,
+    "R131": 929361052.7800004,
+    "R72": 936879237.7300003
+   },
+   "repaired": 0,
+   "bridge": [],
+   "repaired_usd": {
+    "R68": 1143122521.3500001,
+    "R131": 929361052.7800004,
+    "R72": 936879237.7300003
+   },
+   "swap_needed": true,
+   "after": {
+    "R68": 1130997987.1900003,
+    "R131": 936262142.2500005,
+    "R72": 942102682.4200003
+   }
+  },
+  "ne_swaps": 4,
+  "seconds": 0.4,
+  "west_pa": {
+   "a": "R68",
+   "b": "R37",
+   "moved": 6,
+   "counties": [
+    {
+     "fips": "42073",
+     "zctas": 15,
+     "usd": 15000.0,
+     "name": "Lawrence County"
+    },
+    {
+     "fips": "42085",
+     "zctas": 20,
+     "usd": 595370.41,
+     "name": "Mercer County"
+    },
+    {
+     "fips": "42007",
+     "zctas": 20,
+     "usd": 2941601.31,
+     "name": "Beaver County"
+    },
+    {
+     "fips": "42049",
+     "zctas": 33,
+     "usd": 4311588.97,
+     "name": "Erie County"
+    },
+    {
+     "fips": "42039",
+     "zctas": 18,
+     "usd": 391873.39,
+     "name": "Crawford County"
+    },
+    {
+     "fips": "42125",
+     "zctas": 56,
+     "usd": 22663854.24,
+     "name": "Washington County"
+    }
+   ],
+   "edge_zctas": [
+    {
+     "zip": "15444",
+     "county": "42051",
+     "in": "R37"
+    },
+    {
+     "zip": "16328",
+     "county": "42039",
+     "in": "R68"
+    }
+   ],
+   "before": {
+    "R68": 1130997987.19,
+    "R37": 934463828.3199999
+   },
+   "after": {
+    "R68": 1100078698.87,
+    "R37": 965383116.6399997
+   },
+   "stop": "R68 and R37 are as near equal as a whole county allows",
+   "in_band": true,
+   "a_in_band": true,
+   "b_in_band": true,
+   "max_dev_load": 0.148,
+   "skipped": [],
+   "trail": [
+    {
+     "moved": 0,
+     "R68": 1130997987.19,
+     "R37": 934463828.32
+    },
+    {
+     "moved": 1,
+     "R68": 1130982987.19,
+     "R37": 934478828.32
+    },
+    {
+     "moved": 2,
+     "R68": 1130387616.78,
+     "R37": 935074198.73
+    },
+    {
+     "moved": 3,
+     "R68": 1127446015.47,
+     "R37": 938015800.04
+    },
+    {
+     "moved": 4,
+     "R68": 1123134426.5,
+     "R37": 942327389.01
+    },
+    {
+     "moved": 5,
+     "R68": 1122742553.11,
+     "R37": 942719262.4
+    },
+    {
+     "moved": 6,
+     "R68": 1100078698.87,
+     "R37": 965383116.64
+    },
+    {
+     "moved": 7,
+     "R68": 956782472.91,
+     "R37": 1108679342.6
+    }
+   ],
+   "how": "whole PA counties of R68 go to R37, the county nearest R37 first, each touching R37 on the ZIP rook graph, none that would leave R68 or R37 in more than one piece (a ZCTA cut off on a county line goes with its neighbours); stopped where R68 and R37 are as near equal as a whole county allows"
+  }
+ }
+}

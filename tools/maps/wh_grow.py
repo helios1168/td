@@ -1,6 +1,7 @@
 """tools/maps/wh_grow.py (issue #154): the WH plan under the owner's 2026-12-08 decisions: 12 territories, no WH in CA, target τ = WH $ / 12.
+Since 2026-12-09 a second frame, `--variant c12` / `c12w` (7): California one of the 12, R13 off the shortlist.
 
-    $TD_REPO/.venv/bin/python3 tools/maps/wh_grow.py --data DIR --variant {a12,b12,b10,all} [--west-pa-to-r37] --out results/wh/<date> [--figs docs/figures]
+    $TD_REPO/.venv/bin/python3 tools/maps/wh_grow.py --data DIR --variant {a12,b12,b10,c12,c12w,all} [--west-pa-to-r37] --out results/wh/<date> [--figs docs/figures]
 
 Inputs (the owner's 2026-11-24 run, scenario CA1_R105R, without FIXED; keys and $ only): gap_cell.csv (WH $ = MM_OPP of the rows `takes_wh` picks:
 NEW_DIST 'WH', and 'WELLS WH' where gap_person.csv has no NATIONAL person, in every state but --no-wh-states (default CA); #155;
@@ -33,6 +34,12 @@ Per variant (a = R68 keeps the Manhattan ZIPs it holds today, b = R131 takes the
 A ZIP with $ that is no ZCTA has no shape: it goes with its anchor, the ZCTA with most $ among those with its first three digits, else its state
 (`prepare`; its $ is added to the anchor's for the growth, the core and the pieces).  $ with neither is in no territory and is reported (`outside`).
 
+  7 the 2026-12-09 frame (`c12`, `c12w`; owner, #154: California "a", one of the 12; "its R13" off the shortlist): 12 territories = NEW-CA + R16, R18, R37, R68, R72, R131 + 5 new.
+    NEW-CA is California whole (every CA ZCTA, `WHOLE_C`; its holder is not named, PERSON stays empty), WH $ counts California too (`read` with no `no_wh` state: CA's wirehouse $,
+    and Wells WH where no national is assigned: CA has nationals, so there it stays national, #155).  τ = WH $ (all 49 CONUS states and DC) / 12.  The growth rule of 1 runs for R16, R18 and R37
+    only (`SEED_C`; CA and the Northeast are barred), the Northeast as 2 (Manhattan to R131, `c12w` moves western PA as 5), TX and OK are in the rest, which the td core carves into 5 as 3
+    (the rest is then every CONUS state but CA, the grown 3 and the Northeast).  The 2026-12-08 frame (variants a12, b12, a12w, b12w, b10) is unchanged; its results are the 2026-12-08 files.
+
 Outputs in <out>/<variant>/: wh_ledger.csv.gz, wh_summary.csv, wh_m1.csv (one row per piece); <figs>/<date>_wh_<variant>.png and <date>_wh_compare.png."""
 import argparse
 import collections
@@ -56,6 +63,7 @@ from td import audit, geo  # noqa: E402
 import draft_assign as da  # noqa: E402  (m1_adjacency, keynum, pieces_of)
 
 SCENARIO, DATE = "CA1_R105R", "2026-12-08"
+DATE_C = "2026-12-09"                            # the figures of the c variants
 SEED_STATE = {"R18": "MD", "R16": "NC", "R37": "OH", "R13": "TX"}     # the four whole-state growers and their assigned state (wh_maps: d.assigned)
 NORTHEAST = "NJ NY PA CT MA RI NH ME VT".split()
 NE_SEEDS = {"R68": ("NJ",), "R131": ("NY",), "R72": ("CT", "MA", "RI", "NH", "ME", "VT")}
@@ -66,8 +74,12 @@ BAND = (0.85e9, 1.15e9)                           # the settled band, target ± 
 BAND_FRAC = 0.15
 N_OLD = 7                                         # the shortlisted WH territories; K_total = 7 + K_new of the variant (12 = 7 + 5; b10 = 7 + 3), τ = WH $ / K_total
 VARIANTS = {"a12": ("a", 5), "b12": ("b", 5), "a12w": ("a", 5), "b12w": ("b", 5), "b10": ("b", 3)}   # (side, K_new); a trailing w: western PA moved from R68 to R37 (`west_pa_to_r37`)
+SEED_C = {p: s for p, s in SEED_STATE.items() if p != "R13"}                       # 2026-12-09 frame: R13 is off the shortlist (owner, #154), the three whole-state growers
+WHOLE_C = {"NEW-CA": "CA"}                       # ... and California is one whole-state territory among the 12, its holder not named yet (owner, #154: "a")
+VARIANTS_C = {"c12": ("b", 5), "c12w": ("b", 5)}  # the 2026-12-09 frame, Manhattan to R131; c12w: western PA to R37.  Kept apart from VARIANTS (the dashboard's plans are VARIANTS' keys)
+ALL_VARIANTS = {**VARIANTS, **VARIANTS_C}
 BASE = ("a12", "b12")                                                               # b10 (10 territories, owner 2026-12-08) is asked for by name
-WEST = ("a12w", "b12w")
+WEST = ("a12w", "b12w", "c12w")
 LEDGER_COLS = ["ZIP", "TERRITORY", "STATE", "CRBG_USD", "EQH_USD"]
 SUMMARY_COLS = ["TERRITORY", "PERSON", "STATES", "SPLIT_STATES", "GROWTH", "N_ZIPS", "CRBG_USD", "EQH_USD", "LOAD", "IN_BAND", "IN_BAND_1B", "AREA_KM2",
                 "PIECES", "LARGEST_DETACHED_TAU", "HELD_TODAY_USD", "CHANGES_HANDS_USD", "PLAN_BAND"]
@@ -642,8 +654,8 @@ def audit_pieces(owner, adj, usd):
 
 
 def order(terrs):
-    """The 7 by key number, then NEW-1.. in number order."""
-    return sorted(terrs, key=lambda t: (t.startswith("NEW"), int(t.split("-")[1]) if t.startswith("NEW") else da.keynum(t)))
+    """The people by key number, then NEW-CA (the whole-state territory, when there is one), then NEW-1.. in number order."""
+    return sorted(terrs, key=lambda t: (2, int(t.split("-")[1])) if t.startswith("NEW-") and t[4:].isdigit() else (1, 0) if t in WHOLE_C else (0,) + da.keynum(t))
 
 
 def summary(graph, owner, strays, d, pieces, plan_band, tau, growth=None):
@@ -753,14 +765,14 @@ def growth_of(grown, why, ne_log, rest_info, tau):
     return out
 
 
-def run_variant(name, graph, adj, d, grown, why, rest, tau, out, log=print, west_ctx=None):
+def run_variant(name, graph, adj, d, grown, why, rest, tau, out, log=print, west_ctx=None, no_wh=NO_WH):
     """One variant end to end: the Northeast, the assembly, the audit, the files.  `rest` (owner, info) of the carve; `west_ctx` (county {zcta: FIPS},
     xy {zcta: (x, y)}, names {FIPS: county name}) for the western-PA variants.  The result dict."""
-    side, k = VARIANTS[name]
+    side, k = ALL_VARIANTS[name]
     t0 = time.time()
     ne_owner, ne = northeast(adj, graph["state"], d.eff, d.today, "R68" if side == "a" else "R131", tau)
     rest_owner, info = rest
-    owner, strays = assemble(graph, adj, d, grown, ne_owner, rest_owner)
+    owner, strays = assemble(graph, adj, d, grown, ne_owner, rest_owner, no_wh)
     west = None
     if name in WEST:
         county, xy, names = west_ctx
@@ -835,7 +847,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--data", default=os.path.join(os.environ.get("TD_REPO", ROOT), "data", "safe", "wh_2026-11-24"))
     ap.add_argument("--no-wh-states", default=" ".join(NO_WH), help="states planned with no WH person, space separated; their wirehouse $ is not WH $ and their ZIPs are in no territory")
-    ap.add_argument("--variant", default="all", choices=[*BASE, "b10", "all"])
+    ap.add_argument("--variant", default="all", choices=[*BASE, "b10", *VARIANTS_C, "all"])
     ap.add_argument("--west-pa-to-r37", action="store_true", help="also make each chosen variant with western PA moved from R68 to R37 (a12w, b12w; `west_pa_to_r37`, option 1A of #154)")
     ap.add_argument("--out", required=True, help="results folder; one sub-folder per variant")
     ap.add_argument("--figs", default=os.path.join(ROOT, "docs", "figures"), help="where the PNGs go; 'none' draws no figure")
@@ -847,16 +859,18 @@ def main(argv=None):
     ap.add_argument("--max-dist-km", type=float, default=3500.0, help="the core's support distance cap (3500, raised from the WH scenarios' 900); a tighter one keeps a territory's states closer")
     ap.add_argument("--rest", default="core", choices=["core", "greedy"], help="how the rest is carved; greedy is the labelled fallback")
     a = ap.parse_args(argv)
-    no_wh = a.no_wh_states.split()
     names = list(BASE) if a.variant == "all" else [a.variant]
+    c = names[0] in VARIANTS_C                                        # the 2026-12-09 frame: CA is a territory, no state is without WH, R13 is out
+    no_wh = [] if c else a.no_wh_states.split()
+    seed = SEED_C if c else SEED_STATE
     if a.west_pa_to_r37 and "b10" in names:
-        raise SystemExit("--west-pa-to-r37 is for a12 and b12")
+        raise SystemExit("--west-pa-to-r37 is for a12, b12 and c12")
     if a.west_pa_to_r37:
         names += [n + "w" for n in names]
     graph = geo.polygon_graph(a.ref)
     adj = da.m1_adjacency(graph)
     d = prepare(graph, read(a.data, no_wh))
-    k_new = {VARIANTS[n][1] for n in names}
+    k_new = {ALL_VARIANTS[n][1] for n in names}
     if len(k_new) != 1:
         raise SystemExit(f"one K per run: {names} have K_new {sorted(k_new)}")
     k_new = k_new.pop()
@@ -868,8 +882,11 @@ def main(argv=None):
         by_state[graph["state"][z]] += v
     states = set(graph["state"].values()) - set(no_wh)
     pin = SEED_STATE if names == ["b10"] else None                   # b10: the four keep their assigned state, the core chooses everything else jointly
-    grown, why = ({}, {}) if pin else grow_states(SEED_STATE, by_state, held_by_state(d), state_nbrs(states), tau, barred=set(NORTHEAST) | set(no_wh))
-    for p in sorted(grown, key=da.keynum):
+    grown, why = ({}, {}) if pin else grow_states(seed, by_state, held_by_state(d), state_nbrs(states), tau, barred=set(NORTHEAST) | set(no_wh) | set(WHOLE_C.values() if c else ()))
+    if c:
+        for t, st in WHOLE_C.items():
+            grown[t], why[t] = [st], [(st, f"whole state, one territory (owner, #154: CA is one of the 12), ${by_state[st] / 1e9:.3f}B; not grown, holder not named")]
+    for p in order(grown):
         print(f"  {p}: " + " ".join(grown[p]) + f" = ${sum(by_state[s] for s in grown[p]) / 1e9:.3f}B\n      " + growth_text(why[p]), flush=True)
     key = (tuple(sorted((p, tuple(v)) for p, v in grown.items())), tuple(no_wh), a.rest, a.free_share, tuple(a.ban), k_new, tuple(sorted((pin or {}).items())), a.max_dist_km)
     cached = pickle.load(open(a.cache, "rb")) if a.cache and os.path.exists(a.cache) else None
@@ -882,25 +899,27 @@ def main(argv=None):
     if rest[1]["southeast_repair"]:
         print("repair_fl_ga: " + json.dumps(rest[1]["southeast_repair"], default=str), flush=True)
     west_ctx = None
-    if a.west_pa_to_r37:
+    if any(n in WEST for n in names):
         import pandas as pd
         ref = geo.read_reference(a.ref).set_index("zcta")
         areas = pd.read_csv(os.path.join(a.ref, "areas.csv.gz"), dtype=str)
         areas = areas[areas.layer == "county"].set_index("geoid").name
         west_ctx = (dict(zip(ref.index, ref["county"].astype(str))), dict(zip(ref.index, zip(ref["x"].astype(float), ref["y"].astype(float)))), areas.to_dict())
-    results = {n: run_variant(n, graph, adj, d, grown, why, rest, tau, a.out, west_ctx=west_ctx) for n in names}
+    results = {n: run_variant(n, graph, adj, d, grown, why, rest, tau, a.out, west_ctx=west_ctx, no_wh=no_wh) for n in names}
     if a.figs != "none":
         import wh_grow_figs as figs
         for n, res in results.items():
-            figs.draw_variant(graph, res, adj, a.figs, DATE)
+            figs.draw_variant(graph, res, adj, a.figs, DATE_C if c else DATE)
         if len(results) > 1:
-            figs.draw_compare(results, a.figs, DATE)
-    with open(os.path.join(a.out, "wh_run.json" if k_total == 12 else f"wh_run_k{k_total}.json"), "w") as f:
-        json.dump({"tau": tau, "wh_usd_crbg": sum(d.usd.values()), "wh_usd_eqh": sum(d.eqh.values()), "no_wh_states": no_wh, "west_pa_to_r37": a.west_pa_to_r37,
-                   "grown": {p: {"states": grown[p], "why": why[p]} for p in grown}, "rest": rest[1],
-                   **{n: {"ne": {k: v for k, v in r["ne"].items() if k != "moves"}, "ne_swaps": len(r["ne"]["moves"]), "seconds": r["seconds"],
-                  **({"west_pa": {k: v for k, v in r["west_pa"].items() if k != "zips"}} if r["west_pa"] else {})} for n, r in results.items()}},
-                  f, indent=1, default=str)
+            figs.draw_compare(results, a.figs, DATE_C if c else DATE)
+    path = os.path.join(a.out, "wh_run.json" if k_total == 12 else f"wh_run_k{k_total}.json")
+    run = json.load(open(path)) if c and os.path.exists(path) else {}      # c12 and c12w are separate invocations (c12 only when R68 is in band without the PA move): the file keeps both
+    run.update({"tau": tau, "wh_usd_crbg": sum(d.usd.values()), "wh_usd_eqh": sum(d.eqh.values()), "no_wh_states": no_wh, "whole_state_territories": WHOLE_C if c else {}, "west_pa_to_r37": any(n in WEST for n in names),
+                "grown": {p: {"states": grown[p], "why": why[p]} for p in grown}, "rest": rest[1],
+                **{n: {"ne": {k: v for k, v in r["ne"].items() if k != "moves"}, "ne_swaps": len(r["ne"]["moves"]), "seconds": r["seconds"],
+                       **({"west_pa": {k: v for k, v in r["west_pa"].items() if k != "zips"}} if r["west_pa"] else {})} for n, r in results.items()}})
+    with open(path, "w") as f:
+        json.dump(run, f, indent=1, default=str)
     return 0
 
 
