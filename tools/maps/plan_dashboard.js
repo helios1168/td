@@ -780,7 +780,7 @@ function renderBar() {
     `<option value="${esc(a.id)}"${a.id === S.area ? ' selected' : ''}>${esc(a.id)}</option>`).join('')}</optgroup><optgroup label="States">${ST.map((s) =>
     `<option value="${s.id}"${s.id === S.area ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</optgroup></select><button type="button" class="x" data-whole aria-label="Whole country: clear the area and the selection" title="Whole country: clear the area and the selection (Esc)"${clear ? ' disabled' : ''}>✕</button></span><span class="desc">${S.area ? `${n} state${n === 1 ? '' : 's'}: ${esc(pickedStates().map((s) => ST[s].id).join(' '))}` : 'the whole country'}</span></div>`;
   $('choices').innerHTML = area + P.groups.map((g) => { const cur = g.options.find((o) => o.id === S[g.id]); return `<label class="ctl"><span class="lab">${esc(fill(g.label))}</span><select data-choice="${g.id}"${S.mode === 'today' ? ' disabled' : ''}>${g.options.map((o) =>
-    `<option value="${o.id}"${o.id === S[g.id] ? ' selected' : ''}${o.off ? ' disabled' : ''}>${esc(optionText(g, o))}</option>`).join('')}</select><span class="desc">${esc(fill(cur.desc))}</span></label>`; }).join('') +
+    `<option value="${o.id}"${o.id === S[g.id] ? ' selected' : ''}${o.off ? ' disabled' : ''}>${esc(optionText(g, o))}</option>`).join('')}</select><span class="desc" title="${esc(fill(cur.desc))}">${esc(fill(cur.desc))}</span></label>`; }).join('') +
     `<button type="button" class="plain" data-reset${P.groups.every((g) => S[g.id] === g.default) ? ' disabled' : ''}>Reset</button>` +
     (S.mode === 'today' ? '<span class="small">Today ignores the plan choices.</span>' : '');
 }

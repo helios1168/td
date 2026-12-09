@@ -105,6 +105,7 @@ console.log(JSON.stringify(new Function('P', 'E', 'return (' + body + ')')(P, E)
 
 
 DEFAULTS = "Object.fromEntries(P.groups.map((g) => [g.id, g.default]))"
+DEFAULT_WH = "(" + DEFAULTS + ").wh"
 OLD_WH_DEFAULTS = "{..." + DEFAULTS + ", wh: 'b12w'}"                        # the defaults with a WH plan of 2026-12-08 (California has no WH territory: its wirehouse $ is outside them)
 
 
@@ -248,7 +249,7 @@ def test_bprime_is_disabled_while_its_ledger_is_missing_and_on_once_it_is_there(
 
 def test_the_footer_counts_follow_the_choices():
     """The plan in one line: nationals against the 11 target.  The suggested set has 10 (4 in California, 2 in New York, R95, R166, R153, R86); California A adds NEW-N and
-    California C makes R108 national (11); Texas national makes R105 one (11, and no Texas regional) with either California; WH counts the territories (b10: 10)."""
+    California C makes R108 national (11); Texas national makes R105 one (11, and no Texas regional) with either California; WH counts the territories (the default compact plan: 11; b10: 10)."""
     if not have_run():
         return
     got = footers({}, {"ca": "A"}, {"ca": "C"}, {"tx": "national"}, {"ca": "A", "tx": "national"}, {"wh": "b10"}, {"n": "N0"}, {"g": "G2"})
@@ -256,7 +257,7 @@ def test_the_footer_counts_follow_the_choices():
         return
     nat = [g["counts"][0] for g in got]
     assert nat == [10, 11, 11, 11, 12, 10, 10, 10], nat                    # California A or C, and Texas national, move it; N0 and G2 do not
-    assert [g["counts"][1] for g in got] == [12, 12, 12, 12, 12, 10, 12, 12]
+    assert [g["counts"][1] for g in got] == [11, 11, 11, 11, 11, 10, 11, 11]      # the default WH plan (compact) has 11 territories
     assert [g["counts"][2] for g in got] == [28, 28, 27, 27, 27, 28, 28, 29], [g["counts"][2] for g in got]      # C: R108 leaves regional; TX national: R105 does; G2 adds R36
     assert got[0]["counts"][0] == pdash.NATIONAL_TARGET - 1 and core()["nationalTarget"] == 11
     assert got[3]["open"] > got[0]["open"], "Texas national: TX bank $ is open"
@@ -379,7 +380,7 @@ def test_a_choice_lets_go_of_a_selection_it_leaves_without_a_place_and_a_hash_wi
     if not have_geo() or chromium() is None:
         return
     with built() as (_, path):
-        on, off, ca_on, ca_off, r36, loaded = in_chromium(path, "--hash=tab=WH&sel=NEW-5", SEL, choose("wh", "b10"), SEL, "--hash=ca=A&sel=NEW-N", SEL, choose("ca", "B"), SEL,
+        on, off, ca_on, ca_off, r36, loaded = in_chromium(path, "--hash=tab=WH&wh=b12w&sel=NEW-5", SEL, choose("wh", "b10"), SEL, "--hash=ca=A&sel=NEW-N", SEL, choose("ca", "B"), SEL,
                                                           "--hash=g=G2&tab=REGIONAL&sel=R36", SEL, "--hash=wh=b10&tab=WH&sel=NEW-5", SEL)
     assert on["close"] and "NEW-5" in on["side"] and on["dim"] > 0 and "sel=NEW-5" in on["hash"], on
     assert not off["close"] and off["dim"] == 0 and off["zips"] > 1000 and "NEW-5" not in off["hash"] and "sel" not in off["hash"] and "wh=b10" in off["hash"], off
@@ -395,10 +396,11 @@ def test_the_page_opens_in_chromium_shows_the_plan_and_asks_for_nothing_online()
     if not have_geo() or chromium() is None:
         return
     with built(NAMES) as (_, path):
-        first, old_wh, ca_a, tx_n, bp, wh, card, today = in_chromium(path, LOOK, "--hash=wh=b12w", LOOK, "--hash=ca=A", LOOK, "--hash=tx=national", LOOK, "--hash=ca=Bprime", LOOK, "--hash=tab=WH&wh=b10", LOOK,
+        first, c12w, old_wh, ca_a, tx_n, bp, wh, card, today = in_chromium(path, LOOK, "--hash=wh=c12w", LOOK, "--hash=wh=b12w", LOOK, "--hash=ca=A", LOOK, "--hash=tx=national", LOOK, "--hash=ca=Bprime", LOOK, "--hash=tab=WH&wh=b10", LOOK,
                                                          "--hash=sel=R47", LOOK, "--hash=mode=today&tab=REGIONAL", LOOK)
     assert (first["tab"], first["mode"], first["ca"], first["bprime"], first["map"], first["title"]) == ("National", "Plan", "B", True, True, "WIFI Scenarios: National, plan"), first
-    assert re.search(r"Plan National 10 of 11 not 11 WH 12 \$[\d.]+B = \$[\d.]+B in WH territories[^R]*Regional 28 Open \$[\d.]+B\s*Shared, not yet split \$[\d.]+B\s*In band: national \d+ of \d+", first["foot"]), first["foot"]       # the default WH plan (c12w): California is a territory, nothing of the WH $ is outside them but the ZIPs with no state
+    assert re.search(r"Plan National 10 of 11 not 11 WH 11 \$[\d.]+B = \$[\d.]+B in WH territories \+ \$[\d.]+B outside WH territories \(goes to regional, open where there is none; California \$[\d.]+MM\) \+ \$[\d.]+MM in ZIPs with no state\s*Regional 28 Open \$[\d.]+B\s*Shared, not yet split \$[\d.]+B\s*In band: national \d+ of \d+", first["foot"]), first["foot"]       # the default WH plan (compact, 11 territories, partial coverage): $1.35B of the WH $ is outside them, a little of it California's (NEW-CA covers CA and NV)
+    assert re.search(r"Plan National 10 of 11 not 11 WH 12 \$[\d.]+B = \$[\d.]+B in WH territories[^R]*Regional 28 Open \$[\d.]+B\s*Shared, not yet split \$[\d.]+B\s*In band: national \d+ of \d+", c12w["foot"]) and "outside WH territories" not in c12w["foot"], c12w["foot"]       # c12w: California is a territory, nothing of the WH $ is outside them but the ZIPs with no state
     assert re.search(r"Plan National 10 of 11 not 11 WH 12 \$[\d.]+B = \$[\d.]+B in WH territories \+ \$[\d.]+B outside WH territories \(goes to regional, open where there is none; California \$[\d.]+B\)[^R]*Regional 28 Open \$[\d.]+B\s*Shared, not yet split \$[\d.]+B\s*In band: national \d+ of \d+", old_wh["foot"]), old_wh["foot"]
     assert "Qalderz" in first["side"] and "Qbirchz" in first["side"] and "Ann" not in first["side"] and "Bo " not in first["side"] and first["zips"] > 1000, first    # last names on screen
     assert "National 11 of 11" in ca_a["foot"] and "not 11" not in ca_a["foot"] and "NEW-N" in ca_a["side"], ca_a
@@ -517,7 +519,8 @@ def test_placeholders_resolve_to_last_names_and_fall_back_to_keys():
 
 ALLOWED = set("""a add adds an and as banks california ca conv de e g keeps left manhattan national nat nj ny nyc of open or part pa reg regional re stays swap texas the to today tx west western wh
 with becomes has no only fifth new four five six two three one n r for takes
-before off seat compact within miles partial coverage rest wirehouse goes""".split())
+before off seat compact within miles partial coverage rest wirehouse goes
+at each floor infeasible is that""".split())      # the last line: the words of WH11-COMPACT's description ("12 is infeasible at that floor", "each"), plain English
 CODE_TOKENS = {"b", "bprime", "c", "njn", "njr", "w"}                  # the option codes' letters (B, B', C, NJN, NJR, b12w, c12w): named, not a pattern that lets any short word through
 
 
@@ -936,16 +939,18 @@ def test_the_zoom_out_controls_clear_the_area_and_the_selection_and_fit_the_coun
     click = lambda sel_: f"--eval=document.querySelector({json.dumps(sel_)}).click()"
     to_conus = "--eval=(() => { const s = document.querySelector('[data-area]'); s.value = ''; s.dispatchEvent(new Event('change', {bubbles: true})); })()"
     with built(NAMES) as (_, path):
-        fresh, state, cross, esc_, button, conus, area, area_esc = in_chromium(
+        fresh, state, cross, esc_, button, conus, fresh_wh, area, area_esc = in_chromium(
             path, "--hash=mode=today", d, "--hash=mode=today&sel=st:NJ", d, click("[data-whole]"), d, "--hash=mode=today&sel=st:NJ", "--key=Escape", d, "--hash=mode=today&sel=st:NJ", click(".wholemap"), d,
-            "--hash=mode=today&area=Northeast", to_conus, d, "--hash=mode=plan&tab=WH&area=NJ", d, "--key=Escape", d)
+            "--hash=mode=today&area=Northeast", to_conus, d, "--hash=mode=plan&tab=WH", d, "--hash=mode=plan&tab=WH&area=NJ", d, "--key=Escape", d)
     base = fresh["cam"].split()
+    base_wh = fresh_wh["cam"].split()          # a fresh WH tab: its side panel is a few pixels narrower (a scrollbar), and a camera that fits the country is clamped at the world's edge by the map's width, so the baseline of Esc on an area is the same view fresh
     assert fresh["x"] and fresh["first"] == "All of CONUS" and fresh["area"] == "" and fresh["dim"] == 0, fresh
     assert not state["x"] and "sel=st:NJ" in state["hash"] and float(state["cam"].split()[2]) > float(base[2]) + 1 and state["dim"] > 0, state
     assert "area=NJ" in area["hash"] and not area["x"] and area["dim"] > 0
     for name, got in (("the cross", cross), ("Esc", esc_), ("the Whole map button", button), ("All of CONUS", conus), ("Esc on an area", area_esc)):
         assert "sel=" not in got["hash"] and "area=" not in got["hash"] and got["area"] == "" and not got["sel"] and got["dim"] == 0 and got["x"], (name, got)
-        assert all(abs(float(a) - float(b)) < 0.01 for a, b in zip(got["cam"].split(), base)), (name, got["cam"], base)          # the camera of a fresh page: the country
+        want = base_wh if got is area_esc else base
+        assert all(abs(float(a) - float(b)) < 0.01 for a, b in zip(got["cam"].split(), want)), (name, got["cam"], want)          # the camera of a fresh page of the same view: the country
 
 
 def test_the_wholesaler_filter_works_on_any_tab_and_drops_the_people_a_choice_removes():
@@ -1196,6 +1201,26 @@ def test_under_c12w_california_is_a_wh_territory_and_the_total_is_the_same():
     assert abs(new["wh"]["terr"] + new["wh"]["outside"] + new["wh"]["nostate"] - new["wh"]["total"]) < 1e-3, new["wh"]
 
 
+def test_under_compact_the_wh_dollars_in_territories_and_to_regional_tie_to_the_plans_run():
+    """WH11-COMPACT (11 territories, partial coverage, NEW-CA spans CA and NV): the page's $ in WH territories plus the ZIPs with no state is the run's covered $ (results/wh/2026-12-09/compact/wh_run.json, $10.14B), the $ outside
+    them (to regional, $1.36B) is the run's to_regional, the total is the same total as under c12w, and California's $ outside the territories is only the part of it NEW-CA does not cover."""
+    run = os.path.join(pdash.RESULTS, "wh", "2026-12-09", "compact", "wh_run.json")
+    if not have_run() or not os.path.exists(run):
+        return
+    with open(run, encoding="utf-8") as f:
+        want = json.load(f)
+    got = node_engine(f"""(() => {{ const f = (wh) => E.run({{...{DEFAULTS}, wh}}).wh; return [f('compact'), f('c12w')]; }})()""")
+    if got is None:
+        return
+    new, old = got
+    assert abs(new["total"] - old["total"]) < 1.0 and abs(new["terr"] + new["outside"] + new["nostate"] - new["total"]) < 1e-3, (new, old)
+    assert abs((new["terr"] + new["nostate"]) / want["covered_usd_eqh"] - 1) < 0.005 and abs(new["outside"] / want["to_regional_usd_eqh"] - 1) < 0.005, (new, want["covered_usd_eqh"], want["to_regional_usd_eqh"])
+    assert 10.1e9 < new["terr"] + new["nostate"] < 10.2e9 and 1.35e9 < new["outside"] < 1.37e9, new           # $10.14B in territories, $1.36B to regional
+    assert 0 < new["ca"] < 1.0e8 and abs(new["outside"] - new["ca"]) > 1.0e9, new          # California's $ outside is NEW-CA's gap (about $30MM); the rest of the $ outside is other states'
+    with open(os.path.join(os.path.dirname(run), "wh_summary.csv"), encoding="utf-8") as f:
+        assert next(r["STATES"] for r in csv.DictReader(f) if r["TERRITORY"] == "NEW-CA") == "CA NV"
+
+
 def test_the_wh_total_with_california_is_in_the_footer_the_wh_list_and_the_table_in_chromium():
     """The footer, the WH tab's list and its table note all show the total with California and its two parts, and the numbers on the page are the engine's (under WH plan b12w, which has no California territory)."""
     if not have_geo() or chromium() is None:
@@ -1347,7 +1372,7 @@ def test_labels_are_on_in_plan_and_compare_off_in_today_have_a_toggle_and_the_wh
     assert cmp_["labs"] and cmp_["labs2"] is not None and all("needed" in t for t in cmp_["labs"]) and any("Contested" in t or "\n$" in t for t in cmp_["labs2"]), (cmp_["labs"][:2], cmp_["labs2"][:2])
     # the WH tab: a label for each WH territory, "name\n$X · N%", equal to the table row's $ and load
     terr = {t.split("\n")[0]: t.split("\n")[1] for t in wh["labs"]}
-    assert len(wh["rows"]) == 12 and len(terr) == 12, (len(wh["rows"]), len(terr))
+    assert len(wh["rows"]) == 11 and len(terr) == 11, (len(wh["rows"]), len(terr))          # the default WH plan (compact) has 11 territories
     assert {k for k, *_ in wh["rows"]} == set(terr), (sorted(terr), [k for k, *_ in wh["rows"]])             # (no WH person has a made-up name here: a label starts with the key)
     for key, plan_usd, load in wh["rows"]:
         assert terr[key] == f"{plan_usd} · {load}", (key, terr[key], plan_usd, load)                              # the territory label's $ and load are the table row's
@@ -1357,27 +1382,38 @@ def test_labels_are_on_in_plan_and_compare_off_in_today_have_a_toggle_and_the_wh
 def test_the_impact_of_a_choice_ties_to_the_footer_and_the_tables_differences_for_texas_national_and_ca_4n_swap():
     """Owner, 2026-12-09: an "Impact of this choice" panel in every tab: per channel the $ moved, the people, the in-band change and the open change; per person their role before and after and $ in each channel.
     The tie: the panel's $ per channel is the table's (what the people own + what is shared, not yet split) less the default's, its open change is the footer's, and together they add up to 0; for Texas
-    national (R105 regional -> national, the national count 10 -> 11, TX bank $ becomes open) and for CA-4N-SWAP (R47 national -> regional, R108 regional -> national) and both at once."""
+    national (R105 regional -> national, the national count 10 -> 11, TX bank $ becomes open) and for CA-4N-SWAP (R47 national -> regional, R108 regional -> national) and both at once.
+    The engine's ties run under the WH plans c12w (12 territories, California one) and compact (11, partial coverage: part of the WH $ goes to regional), the page's under the default (compact)."""
     if not have_run():
         return
-    body = f"""(() => {{ const base = E.run({DEFAULTS}, true), A = E.run({DEFAULTS});
-      return [{{tx: 'national'}}, {{ca: 'Bprime'}}, {{tx: 'national', ca: 'Bprime'}}].map((c) => {{ const B = E.run({{...{DEFAULTS}, ...c}}), x = E.impact(A, B);
+    def ties(wh):
+        """The engine's impact numbers for each change, the WH plan `wh` pinned in the defaults and in the changed runs."""
+        D = f"{{...{DEFAULTS}, wh: '{wh}'}}"
+        body = f"""(() => {{ const base = E.run({D}, true), A = E.run({D});
+      return [{{tx: 'national'}}, {{ca: 'Bprime'}}, {{tx: 'national', ca: 'Bprime'}}].map((c) => {{ const B = E.run({{...{D}, ...c}}), x = E.impact(A, B);
         const tb = (r, ci) => {{ const t = E.table(r, base, [ci], null, 'plan'); return t.rows.reduce((a, q) => a + q.plan, 0) + t.rest.plan.shared; }};
         return {{c, ch: x.ch.map((r) => [r.c, r.d, tb(B, r.ci) - tb(A, r.ci), r.n0, r.n1, r.moved]), open: [x.open.d, B.open - A.open, A.open, B.open], sum: x.ch.reduce((a, r) => a + r.d, 0) + x.open.d,
           counts: [B.counts, B.shared], people: x.people.map((p) => [P.keys[p.k], p.roles0.join('+'), p.roles1.join('+')]), wh: [x.wh.before, x.wh.after]}}; }}); }})()"""
-    got = node_engine(body)
-    if got is None:
+        got = node_engine(body)
+        if got is None:
+            return None
+        for g in got:
+            for name, d, table_diff, *_ in g["ch"]:
+                assert abs(d - table_diff) < 1.0, (wh, g["c"], name, d, table_diff)                        # the table's difference
+            assert abs(g["open"][0] - g["open"][1]) < 1.0 and abs(g["sum"]) < 1.0 and abs(g["wh"][0] - g["wh"][1]) < 1.0, (wh, g)   # the footer's open; $ only moves; the WH total with California does not change
+        tx, swap, both = got
+        nat, whc, reg = tx["ch"]
+        assert (nat[3], nat[4]) == (10, 11) and reg[1] < -1e8 and tx["open"][0] > 1e8 and abs(tx["open"][0] + reg[1] + nat[1] + whc[1]) < 1.0, (wh, tx)          # R105 makes it 11 nationals; TX bank $ becomes open
+        assert ["R105", "REGIONAL", "NATIONAL"] in tx["people"] and tx["counts"][0] == [11, {"c12w": 12, "compact": 11}[wh], 27], (wh, tx["people"], tx["counts"])
+        assert ["R47", "NATIONAL", "REGIONAL"] in swap["people"] and ["R108", "REGIONAL", "NATIONAL"] in swap["people"] and abs(swap["open"][0]) < 1.0 and (swap["ch"][0][3], swap["ch"][0][4]) == (10, 10), (wh, swap)
+        assert ["R105", "REGIONAL", "NATIONAL"] in both["people"] and ["R47", "NATIONAL", "REGIONAL"] in both["people"] and (both["ch"][0][3], both["ch"][0][4]) == (10, 11), (wh, both["people"])
+        return got
+    default = node_engine(DEFAULT_WH)
+    if default is None:
         return
-    tx, swap, both = got
-    for g in got:
-        for name, d, table_diff, *_ in g["ch"]:
-            assert abs(d - table_diff) < 1.0, (g["c"], name, d, table_diff)                        # the table's difference
-        assert abs(g["open"][0] - g["open"][1]) < 1.0 and abs(g["sum"]) < 1.0 and abs(g["wh"][0] - g["wh"][1]) < 1.0, g   # the footer's open; $ only moves; the WH total with California does not change
-    nat, wh, reg = tx["ch"]
-    assert (nat[3], nat[4]) == (10, 11) and reg[1] < -1e8 and tx["open"][0] > 1e8 and abs(tx["open"][0] + reg[1] + nat[1] + wh[1]) < 1.0, tx          # R105 makes it 11 nationals; TX bank $ becomes open
-    assert ["R105", "REGIONAL", "NATIONAL"] in tx["people"] and tx["counts"][0] == [11, 12, 27], tx["people"]
-    assert ["R47", "NATIONAL", "REGIONAL"] in swap["people"] and ["R108", "REGIONAL", "NATIONAL"] in swap["people"] and abs(swap["open"][0]) < 1.0 and (swap["ch"][0][3], swap["ch"][0][4]) == (10, 10), swap
-    assert ["R105", "REGIONAL", "NATIONAL"] in both["people"] and ["R47", "NATIONAL", "REGIONAL"] in both["people"] and (both["ch"][0][3], both["ch"][0][4]) == (10, 11), both["people"]
+    assert default == "compact", default                # the page's default WH plan: the page part below is the default's; the engine part runs under both
+    ties("c12w")
+    tx, swap, both = ties(default)
     # the page: the same numbers in the panel, the footer's open, in every tab (here the WH and All tabs), and the person's card with every channel
     d = ("--dump=({blocks: [...document.querySelectorAll('#impact-body table.imp:not(.people)')].map((t) => ({id: t.dataset.block, ch: [...t.querySelectorAll('tr[data-ch]')].map((r) => [r.dataset.ch, +r.dataset.d]), open: +t.querySelector('tr[data-open]').dataset.d,"
          " openAfter: t.querySelector('tr[data-open] td:nth-child(3)').textContent})), people: [...document.querySelectorAll('#impact-body table.people tbody tr')].map((r) => [r.dataset.k, r.children[1].textContent.replace(/\\s+/g, ' ').trim()]),"
@@ -1408,18 +1444,21 @@ OLD_WH = ["b12w", "b12", "a12", "b10"]
 def test_the_choices_that_move_a_person_across_channels_are_texas_national_and_the_california_options_and_re_adds_and_wh10():
     """Owner, 2026-12-09: "find out which choices move a person across channels".  Each option against the suggested ones (the others suggested), from the roles: Texas national moves R105 regional ->
     national; CA-4N-SWAP moves R47 national -> regional and R108 regional -> national; CA-5N-CONV moves R108 regional -> national; CA-5N-ADD gives NEW-N a national role; the re-add NJR G2 gives R36 a
-    regional role; WH10 takes the WH role from NEW-4 and NEW-5.  Under the WH default WH12-CA (c12w, 2026-12-09: R13 off the shortlist, NEW-CA the California seat) each of the four old WH plans (before R13 left)
-    takes NEW-CA's WH role and gives R13 one.  Nothing else moves anyone: the list is exactly this (so a new option that moves a person shows up as a failure here, on purpose, and so does a new default
-    WH plan: WH11-COMPACT, when its folder comes, changes the WH rows here deliberately)."""
+    regional role; WH10 has neither NEW-4 nor NEW-5.  Against the WH default WH11-COMPACT (2026-12-09: R13 off the shortlist, NEW-CA the California seat, no NEW-5) each of the four old WH plans (before R13 left)
+    takes NEW-CA's WH role and gives R13 one; b12w, b12 and a12 give NEW-5 one; WH10 takes NEW-4's; WH12-CA (c12w) gives NEW-5 one.  Nothing else moves anyone: the list is exactly this (so a new option that moves
+    a person shows up as a failure here, on purpose, and so does a new default WH plan: it changes the WH rows here deliberately)."""
     if not have_run():
         return
     got = node_engine("E.movers().map((m) => [m.group, m.option, P.keys[m.k], m.before.join('+'), m.after.join('+')])")
     if got is None:
         return
-    assert sorted(map(tuple, got)) == sorted([("ca", "Bprime", "R47", "NATIONAL", "REGIONAL"), ("ca", "Bprime", "R108", "REGIONAL", "NATIONAL"), ("ca", "A", "NEW-N", "", "NATIONAL"),
-                                              ("ca", "C", "R108", "REGIONAL", "NATIONAL"), ("tx", "national", "R105", "REGIONAL", "NATIONAL"), ("wh", "b10", "NEW-4", "WH", ""),
-                                              ("wh", "b10", "NEW-5", "WH", ""), ("g", "G2", "R36", "", "REGIONAL")]
-                                             + [("wh", o, "NEW-CA", "WH", "") for o in OLD_WH] + [("wh", o, "R13", "", "WH") for o in OLD_WH]), got
+    other = [("ca", "Bprime", "R47", "NATIONAL", "REGIONAL"), ("ca", "Bprime", "R108", "REGIONAL", "NATIONAL"), ("ca", "A", "NEW-N", "", "NATIONAL"),
+             ("ca", "C", "R108", "REGIONAL", "NATIONAL"), ("tx", "national", "R105", "REGIONAL", "NATIONAL"), ("g", "G2", "R36", "", "REGIONAL")]
+    # against the default WH plan compact (NEW-1..NEW-4, NEW-CA and six existing people; no NEW-5, no R13): the old plans have R13 and take NEW-CA's role away; b12w, b12 and a12 add NEW-5; b10 has neither NEW-4 nor NEW-5 nor NEW-CA;
+    # c12w (compact's 11 and NEW-5) adds NEW-5
+    wh = [("wh", o, "R13", "", "WH") for o in OLD_WH] + [("wh", o, "NEW-CA", "WH", "") for o in OLD_WH] + [("wh", o, "NEW-5", "", "WH") for o in ("b12w", "b12", "a12")] \
+        + [("wh", "b10", "NEW-4", "WH", ""), ("wh", "c12w", "NEW-5", "", "WH")]
+    assert sorted(map(tuple, got)) == sorted(other + wh), sorted(set(map(tuple, got)) ^ set(other + wh))
 
 
 def test_a_persons_key_is_on_the_card_and_in_the_table_and_find_by_last_name_gives_it_and_the_card_shows_every_channel():
@@ -1679,12 +1718,16 @@ def test_floating_labels_follow_the_filter_the_selection_and_the_area_and_are_no
 
 
 def test_floating_labels_keep_clear_of_the_state_names():
-    """No placed floating label's box meets a state name's box on the map (the state names' boxes are reserved first): California (regional, then WH) and the Northeast (WH); a view too wide to show a label at all is not one of them.  The page reports the boxes it placed."""
+    """No placed floating label's box meets a state name's box on the map (the state names' boxes are reserved first): California (regional, then WH) and the Northeast (WH); a view too wide to show a label at all is not one of them.  The page reports the boxes it placed.  The WH choice's description (WH11-COMPACT's is long) is three lines at most, so the map keeps its height for the labels."""
     if not have_geo() or chromium() is None:
         return
     d = "--dump=JSON.parse(document.body.dataset.boxes || 'null')"
     with built(NAMES, made_up_sales()) as (_, path):
         got = in_chromium(path, "--hash=tab=REGIONAL&area=CA", "--sleep=2500", d, "--hash=tab=WH&area=Northeast", "--sleep=2500", d, "--hash=tab=WH&area=CA", "--sleep=2500", d)
+    desc = "--dump=({tall: Math.max(...[...document.querySelectorAll('.choices .desc')].map((e) => e.offsetHeight)), wh: document.querySelector('[data-choice=wh]').parentElement.querySelector('.desc').title})"
+    with built(NAMES) as (_, path):
+        (tall,) = in_chromium(path, "--hash=tab=WH", desc)
+    assert tall["tall"] <= 48 and tall["wh"] == pdash.WH_VARIANTS["compact"][1], tall          # WH11-COMPACT's long description is three lines (whole in its title), it does not take the map's height
     hit = lambda a, b: a[0] < b[2] and a[2] > b[0] and a[1] < b[3] and a[3] > b[1]
     for boxes in got:
         assert boxes and boxes["states"] and boxes["labels"], boxes

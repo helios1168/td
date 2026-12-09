@@ -59,7 +59,7 @@ body[data-mode="compare"] .maps { grid-template-columns: repeat(2, minmax(0, 1fr
 .choices .x { flex: 0 0 auto; width: 30px; height: 30px; border: 1px solid var(--ink); border-radius: 50%; background: #fff; padding: 0; font-size: 12px; line-height: 1; }
 .choices .x:hover:not(:disabled) { background: var(--ink); color: #fff; }
 .choices .x:disabled { opacity: .35; cursor: default; }
-.choices .desc { font-size: 12px; color: var(--ink-2); line-height: 1.25; }
+.choices .desc { font-size: 12px; color: var(--ink-2); line-height: 1.25; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }       /* a long description (WH11-COMPACT's) is three lines, whole in its title and in the open list: it must not take the map's height */
 .choices .area select { border-width: 2px; background: var(--wash); font-weight: 700; }
 .map-wrap { position: relative; min-height: 0; background: var(--wash-2); }
 #map, #map2 { position: absolute; inset: 0; }
