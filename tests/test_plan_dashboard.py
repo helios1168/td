@@ -13,6 +13,10 @@ and the option ledgers tracked in results/.  The page's engine (plan_dashboard.j
   - the bottom table of every view (#153, owner 2026-12-09): the wholesalers with $ in the area, today and under the plan, tie to the area's channel $; a person with no $ there is absent; All lists the
     three channels; the filter, the zoom-out controls and the title are tried in Chromium; "Changes only" gives each (ZIP, channel) one type from today's holders and the plan's owner, and its
     $ (changed, gains, gives up, per person) tie exactly, for the base choices and for one other set.
+  - 2026-12-09 (#153, #154): every WH total includes California's wirehouse $ (gap_cell's NEW_DIST WH plus Wells WH where no national is assigned, in territories + California + no state) and the "California WH"
+    seam; sales (made up in the tests, on screen only: row, card, "sales not in this build" and n/a when there are none); floating labels (text = the tooltip block, numbers = the cells, on in Plan and Compare, off in
+    Today, the toggle); to target (target less the whole book today, WH τ = $ in territories / K); the impact of a choice ties to the footer and the tables' differences for Texas national and CA-4N-SWAP, and
+    the list of choices that move a person across channels is exact; the key beside the last name on the card and in the table, and the card's every-channel table.
 A missing run folder, shapes cache or node/browser is a printed SKIP line, as tests/test_dashboard.py does."""
 import collections
 import contextlib
@@ -289,34 +293,46 @@ def tmp_results():
     return results_with("ledger_B.csv", "ledger_A.csv", "ledger_C.csv")
 
 
-def build_plan(d, names=None, results=None):
+def build_plan(d, names=None, results=None, sales=None):
     geo = sm.load_geo(None, GEO)
-    return pdash.build(geo, RUN, os.path.join(d, "plan.html"), names, "run_2026-12-08", results)
+    return pdash.build(geo, RUN, os.path.join(d, "plan.html"), names, "run_2026-12-08", results, sales)
 
 
 @contextlib.contextmanager
-def built(names=None):
-    """The page built from the owner's run in a temporary folder (B' not built there): (its folder, its path)."""
+def built(names=None, sales=None):
+    """The page built from the owner's run in a temporary folder (B' not built there): (its folder, its path); `sales` [(seller key, ZIP, $)] are MADE UP (pdash.dev_sales), never a real sale."""
     with tempfile.TemporaryDirectory() as d, tmp_results() as res:
-        yield d, build_plan(d, names, res)
+        yield d, build_plan(d, names, res, sales)
 
 
-def test_only_plan_html_is_written_names_only_when_given_and_no_sales():
+def made_up_sales():
+    if "sales" not in _CACHE:
+        _CACHE["sales"] = pdash.dev_sales(RUN)
+    return _CACHE["sales"]
+
+
+def test_only_plan_html_is_written_names_and_sales_only_when_given():
     """No names or sales in any file but plan.html: a build writes that one file (no side file left), without names the page has none and the made-up names are in it
-    only when given; the page has no sales at all, is under 15 MB and holds no http(s) URL outside the vendored library and its licence."""
+    only when given; sales likewise (the page has none of them without; with made-up ones it has them in its data only); it is under 15 MB and holds no http(s) URL outside the vendored library and its licence."""
     if not have_geo():
         return
     with built() as (d, path):
         assert os.listdir(d) == ["plan.html"], os.listdir(d)
         bare = open(path, encoding="utf-8").read()
         assert not any(n in bare for n in NAMES.values()) and '"names":{}' in bare
-    with built(NAMES) as (d, path):
+        bare_data = json.loads(re.search(r'<script type="application/json" id="data">(.*?)</script>', bare, re.S).group(1))
+        assert bare_data["sales"] == {"k": [], "z": [], "v": []} and bare_data["salesOff"] == 0 and bare_data["salesNoKey"] == 0, "no sales given, none on the page"
+    sales = made_up_sales()
+    with built(NAMES, sales) as (d, path):
         assert os.listdir(d) == ["plan.html"], os.listdir(d)
         page = open(path, encoding="utf-8").read()
         size = os.path.getsize(path)
     assert all(n in page for n in NAMES.values()) and '"names":{"R11":"Bo Qbirchz","R47":"Ann Qalderz"}' in page
     data = json.loads(re.search(r'<script type="application/json" id="data">(.*?)</script>', page, re.S).group(1))
-    assert not [k for k in data if "sale" in k.lower()] and data["names"] == NAMES
+    assert data["names"] == NAMES and len(data["sales"]["k"]) > 1000 and data["sales"]["k"] and len(data["sales"]["k"]) == len(data["sales"]["z"]) == len(data["sales"]["v"]), "the made-up sales are in the page's data"
+    keys, zips = set(data["keys"]), set(data["zips"])
+    kept = sum(v for k, z, v in sales if k in keys and z in zips)
+    assert abs(sum(data["sales"]["v"]) - kept) < 1.0 and abs(data["salesOff"] + sum(data["sales"]["v"]) + data["salesNoKey"] - sum(v for _, _, v in sales)) < 1.0, "every sale is on a row, off the page or with no key"
     assert size < dash.MAX_BYTES, size / 2 ** 20
     lib = re.search(r'<script type="module">\n(/\*\*\n\* MapLibre GL JS\n.*?)</script>', page, re.S).group(1)
     licence = re.search(r'<script type="text/plain" id="licence">(.*?)</script>', page, re.S).group(1)
@@ -379,7 +395,7 @@ def test_the_page_opens_in_chromium_shows_the_plan_and_asks_for_nothing_online()
         first, ca_a, tx_n, bp, wh, card, today = in_chromium(path, LOOK, "--hash=ca=A", LOOK, "--hash=tx=national", LOOK, "--hash=ca=Bprime", LOOK, "--hash=tab=WH&wh=b10", LOOK,
                                                          "--hash=sel=R47", LOOK, "--hash=mode=today&tab=REGIONAL", LOOK)
     assert (first["tab"], first["mode"], first["ca"], first["bprime"], first["map"], first["title"]) == ("National", "Plan", "B", True, True, "WIFI Scenarios: National, plan"), first
-    assert re.search(r"Plan National 10 of 11 not 11 WH 12\s*Regional 28 Open \$[\d.]+B\s*Shared, not yet split \$[\d.]+B\s*In band: national \d+ of \d+", first["foot"]), first["foot"]
+    assert re.search(r"Plan National 10 of 11 not 11 WH 12 \$[\d.]+B = \$[\d.]+B in WH territories \+ \$[\d.]+B California WH \$ \(goes to regional while CA has no WH\)[^R]*Regional 28 Open \$[\d.]+B\s*Shared, not yet split \$[\d.]+B\s*In band: national \d+ of \d+", first["foot"]), first["foot"]
     assert "Qalderz" in first["side"] and "Qbirchz" in first["side"] and "Ann" not in first["side"] and "Bo " not in first["side"] and first["zips"] > 1000, first    # last names on screen
     assert "National 11 of 11" in ca_a["foot"] and "not 11" not in ca_a["foot"] and "NEW-N" in ca_a["side"], ca_a
     assert "National 11 of 11" in tx_n["foot"] and "R105" in tx_n["side"], tx_n
@@ -579,7 +595,7 @@ def test_all_tab_compare_and_names_in_chromium():
     assert cmp_ca["w2"] and cmp_ca["zips"] > 100 and cmp_ca["zips2"] > 100 and "California" in cmp_ca["side"] and "Today" in cmp_ca["side"] and "Open" in cmp_ca["side"], cmp_ca
     assert cmp_ca["row"] and today["side"].count("<b>") == 0
     held = re.search(r"a book of (\$[\d.,]+(?:B|MM|K)?)\.", today["side"])
-    assert held and cmp_ca["row"][3] == held.group(1), (cmp_ca["row"], today["side"])            # Compare's today $ (the 4th column: name, channel, firm, today) is the Today card's
+    assert held and cmp_ca["row"][4] == held.group(1), (cmp_ca["row"], today["side"])            # Compare's today $ (the 5th column: name, key, channel, firm, today) is the Today card's
 
 
 def test_last_names_keep_particles_drop_suffixes_and_a_name_that_does_not_parse_is_its_key():
@@ -1111,3 +1127,286 @@ def test_escape_in_a_text_box_or_a_list_does_not_clear_the_area_and_the_selectio
     assert area["at"] == "SELECT" and "area=Northeast" in area["hash"] and "sel=st:NJ" in area["hash"], area
     assert "area=" not in off["hash"] and "sel=" not in off["hash"] and not off["close"], off                              # with the focus on the page, Esc is "whole map" as before
     assert "area=Northeast" in none["hash"], none
+
+
+# ---------------------------------------------------------------- 2026-12-09 (#153, #154): WH totals with California, sales, labels, to target, the impact of a choice, keys
+
+def gap_cell_wh():
+    """{(state, NEW_DIST): $} of gap_cell.csv for BASE_SCENARIO and CRBG, the NEW_DIST WH and WELLS WH rows only (state '' = a cell with no state)."""
+    out = collections.Counter()
+    with open(os.path.join(RUN, "gap_cell.csv"), newline="", encoding="utf-8-sig") as f:
+        for r in csv.DictReader(f):
+            if pdash.BASE_SCENARIO in r["SCENARIO"].split() and r["EST_SOURCE"] == pdash.EST and r["NEW_DIST"] in ("WH", "WELLS WH"):
+                out[r["STATE"], r["NEW_DIST"]] += float(r["MM_OPP"] or 0)
+    return out
+
+
+def test_the_wh_total_includes_california_and_ties_to_gap_cells_wh_plus_wells_wh_where_there_is_no_national():
+    """Owner, 2026-12-09: "in all totals we include all wirehouse dollars including california".  The page's WH total = the $ in WH territories + the wirehouse $ the rule sends to no WH person (California's
+    while it has no WH territory, which goes to regional) + the WH cells with no state; it equals gap_cell.csv's NEW_DIST WH plus WELLS WH where no national is assigned (a Wells WH $ under a national stays
+    national's), for the defaults and for Texas national; WH τ is the $ in territories / K (not the total); and a WH person in California (the seam of the "California WH" choice) moves its $ into the territories
+    and leaves the total as it was."""
+    if not have_run():
+        return
+    cells = gap_cell_wh()
+    body = f"""(() => {{ return [{DEFAULTS}, {{...{DEFAULTS}, tx: 'national'}}].map((c) => {{ const r = E.run(c);
+      return {{wh: r.wh, tot1: r.tot[1], tau: r.target[1], k: r.counts[1], nat: P.states.map((s, i) => [s.id, (r.code[i] & 4) > 0])}}; }}); }})()"""
+    got = node_engine(body)
+    if got is None:
+        return
+    for run in got:
+        nat = dict(run["nat"])
+        want = sum(v for (st, d), v in cells.items() if d == "WH" or d == "WELLS WH" and (st == "" or not nat[st]))
+        wh = run["wh"]
+        assert abs(wh["total"] - want) < 5.0, (wh["total"], want)
+        assert abs(wh["terr"] + wh["ca"] + wh["other"] + wh["nostate"] - wh["total"]) < 1e-3 and not wh["caRole"], wh
+        ca_want = cells["CA", "WH"] + (0 if nat["CA"] else cells["CA", "WELLS WH"])
+        assert abs(wh["ca"] - ca_want) < 5.0 and wh["ca"] > 1.0e9, (wh["ca"], ca_want)            # California's wirehouse $: about $1.2B, in the total
+        assert abs(wh["nostate"] - sum(v for (st, d), v in cells.items() if st == "")) < 5.0
+        assert run["tot1"] == wh["terr"] and abs(run["tau"] - wh["terr"] / run["k"]) < 1e-6, (run["tau"], wh)       # WH τ for load: the plan's WH $ in territories / K, California's $ is not in it
+        assert 11.0e9 < wh["total"] < 12.0e9, wh["total"]
+    # the seam: a WH person in California (a base role; the choices' options do not carry one yet)
+    page = core()
+    ca, who = page["states"].index({"id": "CA", "name": dash.STATE_NAME["CA"]}), page["keys"].index("R47")
+    both = node_engine(f"(() => {{ const r = E.run({DEFAULTS}, true); return {{wh: r.wh, code: r.code[{ca}]}}; }})()", page={**page, "base": page["base"] + [[who, "WH", [ca]]]})
+    plain = node_engine(f"(() => {{ const r = E.run({DEFAULTS}, true); return {{wh: r.wh, code: r.code[{ca}]}}; }})()")
+    assert not plain["wh"]["caRole"] and both["wh"]["caRole"] and both["wh"]["ca"] == 0 and plain["wh"]["ca"] > 1.0e9, (plain, both)
+    assert abs(both["wh"]["total"] - plain["wh"]["total"]) < 1e-3 and abs(both["wh"]["terr"] - (plain["wh"]["terr"] + plain["wh"]["ca"])) < 1e-3, (plain, both)
+
+
+def test_the_wh_total_with_california_is_in_the_footer_the_wh_list_and_the_table_in_chromium():
+    """The footer, the WH tab's list and its table note all show the total with California and its two parts, and the numbers on the page are the engine's."""
+    if not have_geo() or chromium() is None:
+        return
+    d = ("--dump=({foot: document.querySelector('#foot').textContent.replace(/\\s+/g, ' '), list: document.querySelector('#whtot') ? [+document.querySelector('#whtot').dataset.total, +document.querySelector('#whtot').dataset.terr, +document.querySelector('#whtot').dataset.ca] : null,"
+         " table: document.querySelector('#whrecon') ? [+document.querySelector('#whrecon').dataset.total, +document.querySelector('#whrecon').dataset.terr, +document.querySelector('#whrecon').dataset.ca] : null,"
+         " side: document.querySelector('#side-body').textContent.replace(/\\s+/g, ' ')})")
+    eng = node_engine(f"E.run({DEFAULTS}).wh")
+    if eng is None:
+        return
+    with built(NAMES) as (_, path):
+        nat, wh, ca = in_chromium(path, "--hash=tab=NATIONAL", d, "--hash=tab=WH", d, "--hash=tab=WH&area=CA", d)
+    money = lambda v: f"${v / 1e9:.2f}B" if abs(v) >= 1e9 else f"${v / 1e6:.1f}MM"
+    for got in (nat, wh):
+        assert f"WH 12 {money(eng['total'])} = {money(eng['terr'])} in WH territories + {money(eng['ca'])} California WH $ (goes to regional while CA has no WH)" in got["foot"], got["foot"]
+    assert nat["list"] is None and all(abs(a - b) < 1 for a, b in zip(wh["list"], [eng["total"], eng["terr"], eng["ca"]])) and all(abs(a - b) < 1 for a, b in zip(wh["table"], [eng["total"], eng["terr"], eng["ca"]])), (wh, eng)
+    assert f"WH total with California {money(eng['total'])}" in wh["side"] and "τ = WH $ in WH territories / 12" in wh["side"], wh["side"]
+    assert abs(ca["table"][2] - eng["ca"]) < 1 and ca["table"][1] < 1 and ca["table"][0] < eng["total"], ca["table"]       # the California area: its wirehouse $ is all outside the WH territories
+
+
+def test_sales_are_on_screen_only_in_the_table_and_the_card_and_say_so_when_there_are_none():
+    """Owner, 2026-12-09: sales today in the area and in the plan (on the ZIPs a person owns), credited to the seller, and the share of today's sales a person keeps.  Engine, on the page's data with MADE-UP sales:
+    a person's sales today are their sales in the area's ZIPs, their plan sales are the sales on the ZIPs they own in the channel (the sum over everyone is the sales on owned ZIPs); the row and the card show
+    the same figures.  With no sales on the page: "sales not in this build" and an n/a, never a 0 or a number, in the table and on the card."""
+    if not have_geo() or chromium() is None:
+        return
+    sales = made_up_sales()
+    with built(NAMES, sales) as (_, path):
+        pd_ = page_data(path)
+    eng = node_engine("""(() => { const now = E.run(%s), base = E.run(%s, true), out = {has: E.HAS_SALES, rows: [], plan: [0, 0, 0], want: [0, 0, 0], who: null};
+      for (let ci = 0; ci < 3; ci++) {
+        const t = E.table(now, base, [ci], null, 'plan');
+        for (const r of t.rows) { out.plan[ci] += r.salesPlan; if (r.k === P.keys.indexOf('R47') && ci === 0) out.who = [r.sales, r.salesPlan]; }
+        P.sales.k.forEach((k, i) => { if (P.zst[P.sales.z[i]] >= 0 && now.own[ci][P.sales.z[i]] === k) out.want[ci] += P.sales.v[i]; });
+      }
+      const k = P.keys.indexOf('R47'); let all = 0; P.sales.k.forEach((s, i) => { if (s === k && P.zst[P.sales.z[i]] >= 0) all += P.sales.v[i]; });
+      out.all = [all, E.salesToday(k, null)];
+      return out; })()""" % (DEFAULTS, DEFAULTS), page=pd_)
+    if eng is None:
+        return
+    assert eng["has"] and all(abs(a - b) < 0.01 for a, b in zip(eng["plan"], eng["want"])) and eng["want"][0] > 0 and abs(eng["all"][0] - eng["all"][1]) < 0.01 and eng["who"], eng
+    d = ("--dump=({row: (() => { const r = document.querySelector('#cmp tbody tr[data-k=R47]'); return r ? [r.querySelector('td[data-c=sales]').dataset.v, r.querySelector('td[data-c=splan]').dataset.v, r.querySelector('td[data-c=splan]').textContent] : null; })(),"
+         " line: document.querySelector('#sales-line') ? [document.querySelector('#sales-line').dataset.sales, document.querySelector('#sales-line').dataset.plan, document.querySelector('#sales-line').textContent] : null,"
+         " head: [...document.querySelectorAll('#cmp thead th')].map((t) => t.textContent.replace(/\\s+/g, ' ').trim()), note: document.querySelector('#sales-note').textContent,"
+         " cells: [...document.querySelectorAll('#cmp td[data-c=sales], #cmp td[data-c=splan]')].map((c) => c.textContent)})")
+    with built(NAMES, sales) as (_, path):
+        withs, = in_chromium(path, "--hash=tab=NATIONAL&sel=R47", d)
+    assert withs["row"] and abs(float(withs["row"][0]) - eng["who"][0]) < 0.01 and abs(float(withs["row"][1]) - eng["who"][1]) < 0.01, (withs["row"], eng["who"])
+    assert withs["line"] and abs(float(withs["line"][0]) - eng["who"][0]) < 0.01 and "keeps" in withs["line"][2] and "of today's sales" in withs["line"][2], withs["line"]       # the card's figures are the row's
+    heads = [h for h in withs["head"] if h.startswith("2025 sales")]
+    assert len(heads) == 2 and heads[0].endswith("today") and heads[1].endswith("in the plan") and "credited to the seller, FIXED left out" in withs["note"], (withs["head"], withs["note"])
+    with built(NAMES) as (_, path):
+        none, = in_chromium(path, "--hash=tab=NATIONAL&sel=R47", d)
+        none_eng = node_engine(f"(() => {{ const t = E.table(E.run({DEFAULTS}), E.run({DEFAULTS}, true), [0], null, 'plan'); return {{has: E.HAS_SALES, rows: t.rows.map((r) => [r.sales, r.salesPlan]), who: E.salesToday(0, null)}}; }})()")
+    assert none_eng and not none_eng["has"] and all(r == [None, None] for r in none_eng["rows"]) and none_eng["who"] is None, none_eng               # null, not 0
+    assert "sales not in this build" in none["note"] and none["cells"] and set(none["cells"]) == {"n/a"} and "sales not in this build" in none["line"][2] and none["line"][0] is None, none
+
+
+def test_to_target_is_the_target_less_the_whole_book_today_and_the_wh_target_is_the_plans_tau():
+    """Owner, 2026-12-09: in Today (and Compare's left) each person's gap: the target less their own book today in the whole channel, "+$X needed" or "$X over"; national and regional $1.25B, WH τ as in the plan
+    (WH $ in territories / K) with the settled $1.0B beside it.  Engine: need = target - book for every national, WH and regional (book = the channel's $ in the ZIPs they hold today, both firms, open seats
+    included); a row of the table and the card say the same; the Today labels (on when asked) name only the people with a need."""
+    if not have_geo() or chromium() is None:
+        return
+    eng = node_engine(f"""(() => {{ const now = E.run({DEFAULTS}), base = E.run({DEFAULTS}, true), out = [];
+      for (let ci = 0; ci < 3; ci++) for (const [k, zs] of E.todayBy('both', ci)) {{
+        let book = 0; for (const z of zs) if (P.zst[z] >= 0) book += base.usd[ci][z] + base.openNat[ci][z];
+        const g = E.gap(now, base, k, ci); out.push([ci, P.keys[k], book, g.book, g.target, g.need, g.settled]); }}
+      return {{rows: out, tau: now.target[1], terr: now.wh.terr, k: now.counts[1], text: [E.needText(5e8), E.needText(-5e8)]}}; }})()""")
+    if eng is None:
+        return
+    assert len(eng["rows"]) > 40 and {r[0] for r in eng["rows"]} == {0, 1, 2}
+    for ci, key, book, gb, target, need, settled in eng["rows"]:
+        assert abs(book - gb) < 0.01 and abs(target - need - gb) < 0.01 and target == (eng["tau"] if ci == 1 else 1.25e9), (ci, key)
+        assert (settled is not None) == (ci == 1) and (ci != 1 or abs(settled - (1.0e9 - gb)) < 0.01)
+    assert abs(eng["tau"] - eng["terr"] / eng["k"]) < 1e-6 and eng["text"] == ["+$500.0MM needed", "$500.0MM over"], eng["text"]
+    short, over = [r for r in eng["rows"] if r[0] == 0 and r[5] > 0.5][0], [r for r in eng["rows"] if r[0] == 0 and r[5] < -0.5][0]
+    d = ("--dump=({row: [...document.querySelectorAll('#cmp tbody tr[data-k]')].map((r) => { const c = r.querySelector('td[data-c=need]'); return c ? [r.dataset.k, r.dataset.ch, c.dataset.v, c.textContent] : [r.dataset.k, r.dataset.ch, null, null]; }),"
+         " card: document.querySelector('#side-body p.need') ? [+document.querySelector('#side-body p.need').dataset.need, document.querySelector('#side-body p.need').textContent] : null,"
+         " list: [...document.querySelectorAll('#side-body td[data-need]')].map((c) => +c.dataset.need), labs: JSON.parse(document.body.dataset.labs || '[]'), pressed: document.querySelector('#labseg button').getAttribute('aria-pressed'),"
+         " head: [...document.querySelectorAll('#cmp thead th')].map((t) => t.textContent.replace(/\\s+/g, ' ').trim())})")
+    with built(NAMES) as (_, path):
+        today, card, plan, lab, wh = in_chromium(path, "--hash=mode=today&tab=NATIONAL", d, f"--hash=mode=today&tab=NATIONAL&sel={short[1]}", d, "--hash=mode=plan&tab=NATIONAL", d, "--hash=mode=today&tab=NATIONAL&lab=1", d, "--hash=mode=today&tab=WH", d)
+    ch_of = {"NATIONAL": 0, "WH": 1, "REGIONAL": 2}
+    by = {(r[0], r[1]): r for r in eng["rows"]}
+    assert today["row"] and all(abs(float(need) - by[ch_of[ch], k][5]) < 0.01 for k, ch, need, _ in today["row"] if need), today["row"][:3]
+    assert any(h.startswith("To target") for h in today["head"]) and not any(h.startswith("To target") for h in plan["head"]), (today["head"], plan["head"])         # a Today figure: in Today and Compare, not in Plan
+    assert card["card"] and abs(card["card"][0] - short[5]) < 0.01 and "needed" in card["card"][1], card["card"]
+    assert today["list"] and all(any(abs(x - r[5]) < 0.01 for r in eng["rows"] if r[0] == 0) for x in today["list"]), today["list"]            # the side list's To target, from the same engine
+    assert today["labs"] == [] and today["pressed"] == "false", today["labs"]                                                  # Labels are off in Today unless asked
+    names = {"Qalderz": "R47", "Qbirchz": "R11"}
+    shortlist = {r[1] for r in eng["rows"] if r[0] == 0 and r[5] > 0.5}
+    who = [names.get(t.split("\n")[0], t.split("\n")[0]) for t in lab["labs"]]
+    assert lab["pressed"] == "true" and who and set(who) <= shortlist and all(t.endswith(" needed") for t in lab["labs"]), (who, lab["labs"][:2])      # only people short of target
+    assert over[1] not in who and wh["row"] and all("vs $1.00B" in t for _, ch, _, t in wh["row"] if ch == "WH"), wh["row"][:2]  # (an over-target person has no label) the settled $1.0B beside τ
+
+
+def test_a_floating_labels_text_is_the_hover_tooltips_block_and_its_numbers_tie_to_the_cells():
+    """Owner, 2026-12-09: a label for each ZIP cluster contested today or shared, not yet split, with the people (last names), their $ there (and sales there) and the cluster's total, "the same as the hover
+    tooltip".  Engine (the ZIPs given made-up places in a grid; the clusters are ZIPs of one state close together): every cluster's label text is the tooltip block's text line for line, its total is the cells'
+    $ under the plan, each person's today $ is the cells they hold, the plan $ the cells they own, the shares the cells shared, the sales the sales in the cluster; every ZIP of a cluster is contested today
+    (two or more hold it) or shared, not yet split; a cluster below $2MM has no label."""
+    if not have_run():
+        return
+    sales = [(k, z, v) for k, z, v in made_up_sales()]
+    page = pdash.core(RUN, STATES, sales=sales)
+    body = f"""(() => {{ const centre = (z) => [(z % 400) * 0.02, Math.floor(z / 400) * 0.02], now = E.run({DEFAULTS}), base = E.run({DEFAULTS}, true), out = [];
+      const sold = new Map(); P.sales.k.forEach((k, i) => sold.set(k + '|' + P.sales.z[i], (sold.get(k + '|' + P.sales.z[i]) || 0) + P.sales.v[i]));
+      for (const ci of [0, 1, 2]) for (const c of E.areas(now, base, ci, centre)) {{
+        const H = E.holdersOf('both', ci), z0 = c.zs[0];
+        const tip = E.areaTip(c).replace(/<\\/(h3|p)>/g, '\\n').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').trim();
+        let total = 0; const per = new Map(), ok = c.zs.every((z) => now.own[ci][z] === -3 || (H[z] || []).length > 1);
+        for (const z of c.zs) {{ total += now.usd[ci][z] + now.openNat[ci][z]; }}
+        for (const p of c.people) {{ let t = 0, pl = 0, sh = 0, sa = 0; for (const z of c.zs) {{ const w = base.usd[ci][z] + base.openNat[ci][z], v = now.usd[ci][z] + now.openNat[ci][z];
+            if ((H[z] || []).includes(p.k)) t += w; if (now.own[ci][z] === p.k) pl += v; if (now.own[ci][z] === -3 && now.asg[ci][P.zst[z]].includes(p.k)) sh += v; sa += sold.get(p.k + '|' + z) || 0; }}
+          per.set(p.k, [t - p.today, pl - p.plan, sh - p.shared, sa - p.sales]); }}
+        out.push({{ci, kind: c.kind, text: E.areaText(c), tip, total: total - c.total, ok, state: P.states[c.state].id, n: c.people.length, size: c.zs.length, max: Math.max(...[...per.values()].flat().map(Math.abs)), lines: E.areaLines(c).length, big: c.total}});
+      }}
+      return {{labels: out, sales: E.HAS_SALES}}; }})()"""
+    got = node_engine(body, page=page)
+    if got is None:
+        return
+    labels = got["labels"]
+    assert got["sales"] and len(labels) > 10 and {l["kind"] for l in labels} == {"contested", "shared"} and {l["ci"] for l in labels} >= {0, 2}, (len(labels), {l["kind"] for l in labels})
+    for l in labels:
+        assert l["text"] == l["tip"], (l["text"], l["tip"])                                       # the label's text is the tooltip block's
+        assert abs(l["total"]) < 0.01 and l["ok"] and l["max"] < 0.01 and l["big"] >= 2e6, l       # the numbers are the cells'
+        assert l["text"].split("\n")[0].startswith("Contested today · " if l["kind"] == "contested" else "Shared, not yet split · ") and l["state"] in l["text"].split("\n")[0], l["text"]
+        assert l["lines"] <= 6, l["text"]
+    assert any("sales $" in l["text"] for l in labels) and (any(l["text"].endswith(" more") for l in labels) or all(l["n"] <= 4 for l in labels))
+
+
+def test_labels_are_on_in_plan_and_compare_off_in_today_have_a_toggle_and_the_wh_territories_tie_to_the_table():
+    """Owner, 2026-12-09: labels in Plan and Compare (the right map), not in Today; a Labels toggle on by default in Plan and Compare; one label per option territory (CA, NY, NJ, PA) and per WH territory with
+    name, $ and load.  Chromium: the Labels button is pressed in Plan and Compare and not in Today and hidden on All; Today with it on has labels, Plan with it off (lab=0) has none; on the WH tab every WH
+    territory has one label and its $ and load are the table row's; the plan labels name the contested or shared areas with last names and sales; the same labels sit under a choice (the Texas national: R105)."""
+    if not have_geo() or chromium() is None:
+        return
+    sales = made_up_sales()
+    d = ("--dump=({pressed: document.querySelector('#labseg button') ? document.querySelector('#labseg button').getAttribute('aria-pressed') : null, hidden: document.querySelector('#labseg').hidden,"
+         " labs: JSON.parse(document.body.dataset.labs || '[]'), labs2: JSON.parse(document.body.dataset.labs2 || '[]'), shown: +document.body.dataset.shown || 0, hash: location.hash,"
+         " rows: [...document.querySelectorAll('#cmp tbody tr[data-k]')].map((r) => [r.dataset.k, r.querySelector('td[data-c=plan]').textContent, r.children[r.children.length - 2].textContent])})")
+    with built({**NAMES, "R86": "Bo Qbrookz"}, sales) as (_, path):
+        plan, today, today_on, off, all_, wh, cmp_, tx = in_chromium(path, "--hash=tab=NATIONAL", d, "--hash=mode=today", d, "--hash=mode=today&lab=1", d, "--hash=lab=0", d, "--hash=tab=ALL", d,
+                                                                    "--hash=tab=WH", d, "--hash=mode=compare&area=Northeast", d, "--hash=tx=national&tab=NATIONAL", d)
+    assert plan["pressed"] == "true" and today["pressed"] == "false" and cmp_["pressed"] == "true" and all_["hidden"], (plan["pressed"], today["pressed"], cmp_["pressed"], all_["hidden"])
+    assert plan["labs"] and any(t.startswith(("Contested today · ", "Shared, not yet split · ")) for t in plan["labs"]) and any(t.startswith("Fairberton") or "\n$" in t for t in plan["labs"]), plan["labs"][:3]
+    assert today["labs"] == [] and "lab" not in today["hash"] and today_on["labs"] and "lab=1" in today_on["hash"] and off["pressed"] == "false" and off["labs"] == [] and "lab=0" in off["hash"], (today, today_on, off)
+    assert cmp_["labs"] and cmp_["labs2"] is not None and all("needed" in t for t in cmp_["labs"]) and any("Contested" in t or "\n$" in t for t in cmp_["labs2"]), (cmp_["labs"][:2], cmp_["labs2"][:2])
+    # the WH tab: a label for each WH territory, "name\n$X · N%", equal to the table row's $ and load
+    terr = {t.split("\n")[0]: t.split("\n")[1] for t in wh["labs"]}
+    assert len(wh["rows"]) == 12 and len(terr) == 12, (len(wh["rows"]), len(terr))
+    assert {k for k, *_ in wh["rows"]} == set(terr), (sorted(terr), [k for k, *_ in wh["rows"]])             # (no WH person has a made-up name here: a label starts with the key)
+    for key, plan_usd, load in wh["rows"]:
+        assert terr[key] == f"{plan_usd} · {load}", (key, terr[key], plan_usd, load)                              # the territory label's $ and load are the table row's
+    assert tx["labs"] and any("Shared, not yet split · TX" in t for t in tx["labs"]), tx["labs"][:2]               # under Texas national the three nationals share TX, not yet split: labelled
+
+
+def test_the_impact_of_a_choice_ties_to_the_footer_and_the_tables_differences_for_texas_national_and_ca_4n_swap():
+    """Owner, 2026-12-09: an "Impact of this choice" panel in every tab: per channel the $ moved, the people, the in-band change and the open change; per person their role before and after and $ in each channel.
+    The tie: the panel's $ per channel is the table's (what the people own + what is shared, not yet split) less the default's, its open change is the footer's, and together they add up to 0; for Texas
+    national (R105 regional -> national, the national count 10 -> 11, TX bank $ becomes open) and for CA-4N-SWAP (R47 national -> regional, R108 regional -> national) and both at once."""
+    if not have_run():
+        return
+    body = f"""(() => {{ const base = E.run({DEFAULTS}, true), A = E.run({DEFAULTS});
+      return [{{tx: 'national'}}, {{ca: 'Bprime'}}, {{tx: 'national', ca: 'Bprime'}}].map((c) => {{ const B = E.run({{...{DEFAULTS}, ...c}}), x = E.impact(A, B);
+        const tb = (r, ci) => {{ const t = E.table(r, base, [ci], null, 'plan'); return t.rows.reduce((a, q) => a + q.plan, 0) + t.rest.plan.shared; }};
+        return {{c, ch: x.ch.map((r) => [r.c, r.d, tb(B, r.ci) - tb(A, r.ci), r.n0, r.n1, r.moved]), open: [x.open.d, B.open - A.open, A.open, B.open], sum: x.ch.reduce((a, r) => a + r.d, 0) + x.open.d,
+          counts: [B.counts, B.shared], people: x.people.map((p) => [P.keys[p.k], p.roles0.join('+'), p.roles1.join('+')]), wh: [x.wh.before, x.wh.after]}}; }}); }})()"""
+    got = node_engine(body)
+    if got is None:
+        return
+    tx, swap, both = got
+    for g in got:
+        for name, d, table_diff, *_ in g["ch"]:
+            assert abs(d - table_diff) < 1.0, (g["c"], name, d, table_diff)                        # the table's difference
+        assert abs(g["open"][0] - g["open"][1]) < 1.0 and abs(g["sum"]) < 1.0 and abs(g["wh"][0] - g["wh"][1]) < 1.0, g   # the footer's open; $ only moves; the WH total with California does not change
+    nat, wh, reg = tx["ch"]
+    assert (nat[3], nat[4]) == (10, 11) and reg[1] < -1e8 and tx["open"][0] > 1e8 and abs(tx["open"][0] + reg[1] + nat[1] + wh[1]) < 1.0, tx          # R105 makes it 11 nationals; TX bank $ becomes open
+    assert ["R105", "REGIONAL", "NATIONAL"] in tx["people"] and tx["counts"][0] == [11, 12, 27], tx["people"]
+    assert ["R47", "NATIONAL", "REGIONAL"] in swap["people"] and ["R108", "REGIONAL", "NATIONAL"] in swap["people"] and abs(swap["open"][0]) < 1.0 and (swap["ch"][0][3], swap["ch"][0][4]) == (10, 10), swap
+    assert ["R105", "REGIONAL", "NATIONAL"] in both["people"] and ["R47", "NATIONAL", "REGIONAL"] in both["people"] and (both["ch"][0][3], both["ch"][0][4]) == (10, 11), both["people"]
+    # the page: the same numbers in the panel, the footer's open, in every tab (here the WH and All tabs), and the person's card with every channel
+    d = ("--dump=({blocks: [...document.querySelectorAll('#impact-body table.imp:not(.people)')].map((t) => ({id: t.dataset.block, ch: [...t.querySelectorAll('tr[data-ch]')].map((r) => [r.dataset.ch, +r.dataset.d]), open: +t.querySelector('tr[data-open]').dataset.d,"
+         " openAfter: t.querySelector('tr[data-open] td:nth-child(3)').textContent})), people: [...document.querySelectorAll('#impact-body table.people tbody tr')].map((r) => [r.dataset.k, r.children[1].textContent.replace(/\\s+/g, ' ').trim()]),"
+         " foot: document.querySelector('#foot').textContent.replace(/\\s+/g, ' '), sum: document.querySelector('#impact-sum').textContent, isOpen: document.querySelector('#impact').open,"
+         " movers: document.querySelector('#movers').textContent.replace(/\\s+/g, ' ')})")
+    sleep = "--sleep=1500"
+    with tempfile.TemporaryDirectory() as tmp:
+        path = build_plan(tmp, NAMES)                                                                  # the repo's results: B' is built there
+        none, txp, swp, bothp, tab_wh, tab_all = in_chromium(path, "--hash=tab=NATIONAL", sleep, d, "--hash=tx=national", d, "--hash=ca=Bprime&tab=REGIONAL", d, "--hash=tx=national&ca=Bprime", d,
+                                                               "--hash=tx=national&tab=WH", d, "--hash=tx=national&tab=ALL", d)
+    assert not none["blocks"] and "none, all suggested" in none["sum"] and not none["isOpen"], none["sum"]
+    for page_, want in ((txp, tx), (swp, swap), (tab_wh, tx), (tab_all, tx)):
+        b = page_["blocks"][0]
+        assert len(page_["blocks"]) == 1 and abs(b["open"] - want["open"][0]) < 0.01 and all(abs(c[1] - w[1]) < 0.01 for c, w in zip(b["ch"], want["ch"])) and page_["isOpen"], (b, want["ch"])
+        money = lambda v: f"${v / 1e9:.2f}B" if abs(v) >= 1e9 else f"${v / 1e6:.1f}MM"
+        assert f"Open {money(want['open'][3])}" in page_["foot"] and b["openAfter"] == money(want["open"][3]), (page_["foot"], b["openAfter"])    # the footer's open is the panel's
+    assert [p for p in txp["people"] if p[0] == "R105"] and "regional → national" in [p[1] for p in txp["people"] if p[0] == "R105"][0], txp["people"]
+    assert [p[1] for p in swp["people"] if p[0] == "R47"] == ["national → regional"] and [p[1] for p in swp["people"] if p[0] == "R108"] == ["regional → national"], swp["people"]
+    assert [b["id"] for b in bothp["blocks"]] == ["all", "ca", "tx"] or sorted(b["id"] for b in bothp["blocks"]) == ["all", "ca", "tx"], bothp["blocks"]
+    assert all(abs(c[1] - w[1]) < 0.01 for c, w in zip(bothp["blocks"][0]["ch"], both["ch"])), "the 'all together' block is the default against all the choices"
+    for m in ("R105", "R47", "R108", "NEW-N", "R36", "NEW-4"):
+        assert m in none["movers"], (m, none["movers"])                                          # the note lists who changes channel (or role) under which choice
+
+
+def test_the_choices_that_move_a_person_across_channels_are_texas_national_and_the_california_options_and_re_adds_and_wh10():
+    """Owner, 2026-12-09: "find out which choices move a person across channels".  Each option against the suggested ones (the others suggested), from the roles: Texas national moves R105 regional ->
+    national; CA-4N-SWAP moves R47 national -> regional and R108 regional -> national; CA-5N-CONV moves R108 regional -> national; CA-5N-ADD gives NEW-N a national role; the re-add NJR G2 gives R36 a
+    regional role; WH10 takes the WH role from NEW-4 and NEW-5.  Nothing else moves anyone: the list is exactly this (so a new option that moves a person shows up as a failure here, on purpose)."""
+    if not have_run():
+        return
+    got = node_engine("E.movers().map((m) => [m.group, m.option, P.keys[m.k], m.before.join('+'), m.after.join('+')])")
+    if got is None:
+        return
+    assert sorted(map(tuple, got)) == sorted([("ca", "Bprime", "R47", "NATIONAL", "REGIONAL"), ("ca", "Bprime", "R108", "REGIONAL", "NATIONAL"), ("ca", "A", "NEW-N", "", "NATIONAL"),
+                                              ("ca", "C", "R108", "REGIONAL", "NATIONAL"), ("tx", "national", "R105", "REGIONAL", "NATIONAL"), ("wh", "b10", "NEW-4", "WH", ""),
+                                              ("wh", "b10", "NEW-5", "WH", ""), ("g", "G2", "R36", "", "REGIONAL")]), got
+
+
+def test_a_persons_key_is_on_the_card_and_in_the_table_and_find_by_last_name_gives_it_and_the_card_shows_every_channel():
+    """Owner, 2026-12-09: the person's key (R-number) on the card and in a table column beside the last name, so typing a last name in Find gives the code; the card shows every channel the person has a role in,
+    under the suggested choices and these, with $ in each.  Chromium: Find "Qalderz" opens R47's card with "R47" beside the name; every table row's Key cell is its person's key; R105 under Texas national
+    has regional $ under the suggested choices and no role now, and a national role now and none suggested."""
+    if not have_geo() or chromium() is None:
+        return
+    d = ("--dump=({tag: document.querySelector('#side-body h2 .keytag') ? document.querySelector('#side-body h2 .keytag').textContent : null, h2: document.querySelector('#side-body h2').textContent,"
+         " keys: [...document.querySelectorAll('#cmp tbody tr[data-k]')].map((r) => [r.dataset.k, r.querySelector('td[data-c=key]').textContent]), head: [...document.querySelectorAll('#cmp thead th')].map((t) => t.textContent.trim()).slice(0, 3),"
+         " roles: [...document.querySelectorAll('#roles tbody tr')].map((r) => [r.dataset.ch, r.children[2].dataset.v, r.children[3].dataset.v, r.children[1].textContent]), hash: location.hash})")
+    find = "--eval=(() => { const i = document.querySelector('#c-find'); i.value = 'Qalderz'; i.dispatchEvent(new Event('change', {bubbles: true})); })()"
+    with built(NAMES) as (_, path):
+        found, table, r105 = in_chromium(path, "--hash=tab=NATIONAL", find, d, "--hash=tab=REGIONAL", d, "--hash=tx=national&sel=R105&tab=NATIONAL", d)
+    assert found["tag"] == "R47" and "Qalderz" in found["h2"] and "sel=R47" in found["hash"], found
+    assert table["keys"] and all(k == c for k, c in table["keys"]) and table["head"][:2] == ["Wholesaler", "Key"], table
+    roles = {r[0]: r for r in r105["roles"]}
+    assert r105["tag"] == "R105" and roles["REGIONAL"][1] and not roles["REGIONAL"][2] and roles["NATIONAL"][2] != "" and not roles["NATIONAL"][1] and roles["REGIONAL"][3] != "–", r105["roles"]

@@ -403,7 +403,7 @@ function makeEngine(P) {
     return out.filter((c) => c.total >= 2e6).sort((a, b) => b.total - a.total);
   }
   const areaLines = (c) => [`${c.kind === 'shared' ? 'Shared, not yet split' : 'Contested today'} · ${P.states[c.state].id} · ${money(c.total)}`,
-    ...c.people.slice(0, 4).map((p) => `${shortKey(P.keys[p.k])}: today ${money(p.today)}${p.plan > 0 || !p.shared ? ' · plan ' + money(p.plan) : ''}${p.shared > 0 ? ' · shares ' + money(p.shared) : ''}${HAS_SALES ? ' · sales ' + money(p.sales) : ''}`),
+    ...c.people.slice(0, 4).map((p) => `${shortKey(P.keys[p.k])}: ` + ([p.today > 0.5 && 'today ' + money(p.today), p.plan > 0.5 && 'plan ' + money(p.plan), p.shared > 0.5 && 'shares ' + money(p.shared), HAS_SALES && Math.abs(p.sales) >= 0.5 && 'sales ' + money(p.sales)].filter(Boolean).join(' · ') || 'no $ here')),
     ...(c.people.length > 4 ? [`+${c.people.length - 4} more`] : [])];
   const areaText = (c) => areaLines(c).join('\n');
   const areaTip = (c) => areaLines(c).map((t, i) => i ? `<p>${esc(t)}</p>` : `<h3>${esc(t)}</h3>`).join('');
@@ -559,11 +559,9 @@ async function startMap(v) {
       {id: 'mark', type: 'line', source: 'zips', paint: {'line-color': '#20113E', 'line-width': ['case', ['boolean', ['feature-state', 'sel'], false], 3, ['boolean', ['feature-state', 'hover'], false], 1.5, 0]}},
       {id: 'labels', type: 'symbol', source: 'labels', layout: {'text-field': ['get', 't'], 'text-font': ['Arial'], 'text-size': ['interpolate', ['linear'], ['zoom'], 3, 11, 7, 14], 'text-padding': 3},
         paint: {'text-color': '#20113E', 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.5}},
-      // floating labels, three tiers by $ (and by zoom, so the map stays readable); the engine of the map drops one that would overlap another (text-allow-overlap false), the biggest first (symbol-sort-key), tier 0 on top
-      ...[2, 1, 0].map((t) => ({id: 'plab' + t, type: 'symbol', source: 'plabels', minzoom: [2.5, 4.5, 6][t], filter: ['==', ['get', 'tier'], t],
-        layout: {'text-field': ['get', 'text'], 'text-font': ['Arial'], 'text-size': ['interpolate', ['linear'], ['zoom'], 3, 11, 9, 14], 'text-allow-overlap': false, 'text-ignore-placement': false, 'text-padding': 4,
-                 'text-max-width': 20, 'text-justify': 'left', 'symbol-sort-key': ['get', 'sort']},
-        paint: {'text-color': '#20113E', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 2}}))]}});
+      // floating labels: the page places them (layoutLabels: biggest first, none over another, hidden below their zoom); the library's own collision does not stop overlaps with this build's text
+      {id: 'plab', type: 'symbol', source: 'plabels', layout: {'text-field': ['get', 'text'], 'text-font': ['Arial'], 'text-size': 12, 'text-line-height': 1.2, 'text-allow-overlap': true, 'text-ignore-placement': true,
+                 'text-max-width': 40, 'text-justify': 'left'}, paint: {'text-color': '#20113E', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.6}}]}});
   m.touchZoomRotate.disableRotation();
   m.keyboard.disableRotation();
   m.addControl(new gl.NavigationControl({showCompass: false}), 'bottom-right');
@@ -572,6 +570,7 @@ async function startMap(v) {
     box.firstChild.addEventListener('click', whole);
     return this.box = box;
   }, onRemove() { this.box.remove(); }}, 'bottom-right');
+  m.on('moveend', () => layoutLabels(v));
   m.on('mousemove', (e) => hover(v, e));
   m.on('mouseout', () => hover(v, null));
   m.on('idle', () => { if (v.ready) { v.busy = false; const c = m.getCenter(); document.body.dataset[v.i ? 'cam2' : 'cam'] = [c.lng, c.lat, m.getZoom()].map((x) => x.toFixed(3)).join(' '); mapState(); } });       // (the camera is on the body for the tests)
@@ -703,12 +702,32 @@ function paintLabels(v) {                       // the floating labels of a view
   if (v.lab && v.lab.key === key) return;
   const plan = kind === 'plan' && ci >= 0, areas = plan ? E.areas(NOW, BASE, ci, centre) : [];
   const list = !on ? [] : kind === 'today' ? E.gapLabels(NOW, BASE, ci, S.firm, centre).map((c) => ({at: c.at, text: c.text, tier: 1, sort: -c.need}))
-    : [...E.territories(NOW, ci, centre).map((c) => ({at: c.at, text: c.text, tier: 0, sort: -1e12 - c.usd})), ...areas.map((c) => ({at: c.at, text: E.areaText(c), tier: c.total >= 5e7 ? 0 : c.total >= 1e7 ? 1 : 2, sort: -c.total}))];
+    : [...E.territories(NOW, ci, centre).map((c) => ({at: c.at, text: c.text, tier: 0, sort: -1e12 - c.usd})), ...areas.map((c) => ({at: c.at, text: E.areaText(c), tier: c.total >= 5e8 ? 0 : c.total >= 1e8 ? 1 : 2, sort: -2e12 - c.total}))]       // contested and shared areas first, then the option territories;
   v.areaAt = new Map(areas.flatMap((c) => c.zs.map((z) => [z, c])));
-  v.lab = {key, list};
-  v.map.getSource('plabels').setData({type: 'FeatureCollection', features: list.map((l) => ({type: 'Feature', properties: {text: l.text, tier: l.tier, sort: l.sort}, geometry: {type: 'Point', coordinates: l.at}}))});
-  document.body.dataset[v.i ? 'labs2' : 'labs'] = JSON.stringify(list.map((l) => l.text));
-  if (list.length) { v.busy = true; mapState(); }
+  v.lab = {key, list: list.sort((a, b) => a.sort - b.sort), shown: null};
+  document.body.dataset[v.i ? 'labs2' : 'labs'] = JSON.stringify(v.lab.list.map((l) => l.text));
+  layoutLabels(v);
+}
+const LABEL_ZOOM = [3, 4, 6];                // a label's tier (by $) shows from this zoom
+function layoutLabels(v) {                      // greedy: in priority order a label is placed if it is in view, past its zoom, and its box (estimated from its text) meets none placed; below it, above it, then it is dropped
+  const m = v.map, lab = v.lab;
+  if (!m || !lab) return;
+  const zoom = m.getZoom(), cv = m.getCanvas(), W = cv.clientWidth, H = cv.clientHeight, placed = [], out = [];
+  for (const l of lab.list) {
+    if (zoom < LABEL_ZOOM[l.tier]) continue;
+    const p = m.project(l.at), lines = l.text.split('\n'), w = 6.6 * Math.max(...lines.map((t) => t.length)) + 10, h = 14.5 * lines.length + 6;
+    for (const dy of [0, h, -h]) {
+      const box = [p.x - w / 2, p.y + dy - h / 2, p.x + w / 2, p.y + dy + h / 2];
+      if (box[2] < 0 || box[0] > W || box[3] < 0 || box[1] > H || placed.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+      placed.push(box); out.push({...l, dy, at: dy ? m.unproject([p.x, p.y + dy]).toArray() : l.at}); break;
+    }
+  }
+  const id = out.map((l) => l.text + l.dy).join('|') + zoom.toFixed(1);
+  if (lab.shown === id) return;
+  lab.shown = id;
+  m.getSource('plabels').setData({type: 'FeatureCollection', features: out.map((l) => ({type: 'Feature', properties: {text: l.text}, geometry: {type: 'Point', coordinates: l.at}}))});
+  document.body.dataset[v.i ? 'shown2' : 'shown'] = out.length;
+  v.busy = true; mapState();
 }
 function whole() {                              // Whole country: no area, no selection (the filter stays), and the maps fit the country again even if they already read so
   for (const v of VIEWS) v.painted.fit = '';
@@ -945,7 +964,7 @@ function renderTable(tr = tableRows()) {
     <p class="small" id="recon" data-chan-plan="${rest.chan.plan}" data-chan-today="${rest.chan.today}">The area's ${what} (everyone in it, whatever the filter): under the plan ${money(rest.chan.plan)} = owned by people ${money(rest.plan.owned)} + shared, not yet split ${money(rest.plan.shared)} + open or no owner ${money(rest.plan.open)}; today ${money(rest.chan.today)} = held by one person ${money(rest.today.one)} + held by two or more ${money(rest.today.multi)} (in each holder's row) + held by no one ${money(rest.today.none)}.</p>
     ${wh ? `<p class="small" id="whrecon" data-total="${wh.total}" data-terr="${wh.terr}" data-ca="${wh.ca}" data-nostate="${wh.nostate}">WH total in ${esc(areaName())} with California: ${money(wh.total)} = ${money(wh.terr)} in WH territories${NOW.wh.caRole ? '' : ` + ${money(wh.ca)} California wirehouse $ (goes to regional while CA has no WH)`}${wh.other > 0.5 ? ` + ${money(wh.other)} in other states with no WH territory` : ''}${wh.nostate > 0.5 ? ` + ${money(wh.nostate)} in ZIPs with no state` : ''}. WH τ for load is the plan's WH $ in territories / ${NOW.counts[1]} = ${money(NOW.target[1])}.</p>` : ''}
     <p class="small">Today $ is the ${ci < 0 ? 'channel' : CH_WORD[S.tab]} $ in the ZIPs of the area the person holds today (their own holdings, whichever firm the map shows), open seats' $ included; plan $ is what they own there under the choices; shared, not yet split is the $ of ZIPs in the area that several are assigned and none is given; kept share is the part of today's ZIPs still theirs. Load vs target is the person's whole plan book (not the area's) against the target; click a row to select the person. To target is the target less their own book today in the whole channel (${money(P.target)} national and regional; the WH target is the plan's τ, the settled ${money(P.whSettled)} beside it).${chgOn() ? ' Gains $ is the plan $ of ZIPs they get and did not hold, with the $ added to ZIPs they keep; Gives up $ is the today $ of ZIPs they hold and do not own, with the $ taken from ZIPs they keep: today $ − gives up $ + gains $ = plan $.' : ''}</p>
-    <p class="small" id="sales-note">${E.HAS_SALES ? `2025 sales: actual, credited to the seller, FIXED left out, main-map products${P.products ? ' (' + esc(P.products) + ')' : ''}, on this page only. “Today” is all of the person's sales in the area's ZIPs (once per person in the total); “in the plan” is their sales on the ZIPs they own in the row's channel, and the share is of today's. ${money(P.salesNoKey + P.salesOff)} of sales belongs to a seller with no key, no place on this page or a ZIP it does not have, and is in no row.` : 'Sales not in this build: the run\'s dashboard.html has none, so no sales figure is shown (n/a is not 0).'}</p></div>`;
+    <p class="small" id="sales-note">${E.HAS_SALES ? `2025 sales: actual, credited to the seller, FIXED left out, main-map products${P.products ? ' (' + esc(P.products) + ')' : ''}, on this page only. “Today” is all of the person's sales in the area's ZIPs (once per person in the total); “in the plan” is their sales on the ZIPs they own in the row's channel, and the share is of today's. ${money(P.salesNoKey + P.salesOff)} of sales belongs to a seller with no key, no place on this page or a ZIP it does not have, and is in no row.` : '2025 sales: sales not in this build (the run\'s dashboard.html has none), so no sales figure is shown; n/a is not 0.'}</p></div>`;
 }
 function changeSide(tr) {                       // Changes only: the $ of each change type in the area (the map's holders), the total changed, and what the gains and give-ups of the table below are made of: its rows as rendered (view, area, filter)
   const ci = CI(), cis = ci < 0 ? [0, 1, 2] : [ci], x = E.changeSums(changed(), tr.rows, cis, inArea()), what = ci < 0 ? 'All channels' : CH_TAB[S.tab], g = x.gain, l = x.give;
@@ -995,13 +1014,13 @@ const roleText = (rs) => rs.length ? rs.map((c) => CH_WORD[c]).join(' + ') : 'no
 const fromTo = (a, b) => a === null && b === null ? '<span class="sub">–</span>' : a !== null && b !== null && Math.abs(a - b) < 0.5 ? money(b) : `${a === null ? '–' : money(a)} → ${b === null ? '–' : money(b)}`;
 function impactBlock(title, x, id) {
   const tone = (v) => v < -0.5 ? 'neg' : v > 0.5 ? 'pos' : '', sumD = x.ch.reduce((a, r) => a + r.d, 0) + x.open.d, more = x.people.length - 12;
-  return `<h3>${esc(title)}</h3><table class="imp" data-block="${esc(id)}"><thead><tr><th class="l">Channel</th><th>$ before</th><th>$ after</th><th>Change</th><th>People</th><th>In band</th></tr></thead><tbody>${x.ch.map((r) =>
-    `<tr data-ch="${r.c}" data-d="${r.d}"><td class="l">${CH_TAB[r.c]}</td><td>${money(r.before)}</td><td>${money(r.after)}</td><td class="${tone(r.d)}">${signed(r.d)}</td><td>${r.n0} → ${r.n1}<div class="sub">${r.moved} affected</div></td><td>${r.in0} of ${r.of0} → ${r.in1} of ${r.of1}</td></tr>`).join('')}
-    <tr data-open data-d="${x.open.d}"><td class="l">Open</td><td>${money(x.open.before)}</td><td>${money(x.open.after)}</td><td class="${tone(-x.open.d)}">${signed(x.open.d)}</td><td></td><td></td></tr>
-    <tr class="total" data-sum="${sumD}"><td class="l">All</td><td colspan="2"></td><td>${signed(sumD)}</td><td colspan="2"><span class="sub">$ moved between channels and open: adds to 0</span></td></tr></tbody></table>
-    <p class="small">$ is what the channel's people own or share (the list's “people share” total less $ no one owns); open is $ no one can cover. WH total with California: ${money(x.wh.before)} → ${money(x.wh.after)}.</p>
-    ${x.people.length ? `<table class="imp people" data-block="${esc(id)}"><thead><tr><th class="l">Person</th><th class="l">Role</th><th>National $</th><th>WH $</th><th>Regional $</th></tr></thead><tbody>${x.people.slice(0, 12).map((p) =>
-      `<tr data-k="${esc(P.keys[p.k])}"><td class="l"><button class="who" data-go="sel=${esc(P.keys[p.k])}" title="${esc(P.keys[p.k])}">${esc(label(p.k))}</button><div class="sub">${esc(P.keys[p.k])}</div></td><td class="l">${p.roles0.join() === p.roles1.join() ? roleText(p.roles1) : `${roleText(p.roles0)} → <b>${roleText(p.roles1)}</b>`}</td>${p.before.map((b, i) => `<td>${fromTo(b, p.after[i])}</td>`).join('')}</tr>`).join('')}</tbody></table>${more > 0 ? `<p class="small">and ${more} more whose $ changes less.</p>` : ''}` : '<p class="small">No role or $ changes.</p>'}`;
+  return `<h3>${esc(title)}</h3><table class="imp" data-block="${esc(id)}"><thead><tr><th class="l">Channel</th><th>$ before</th><th>$ after</th><th>Change</th><th>People</th></tr></thead><tbody>${x.ch.map((r) =>
+    `<tr data-ch="${r.c}" data-d="${r.d}"><td class="l">${CH_TAB[r.c]}</td><td>${money(r.before)}</td><td>${money(r.after)}</td><td class="${tone(r.d)}">${signed(r.d)}</td><td>${r.n0} → ${r.n1}<div class="sub">${r.moved} affected</div><div class="sub">in band ${r.in0} of ${r.of0} → ${r.in1} of ${r.of1}</div></td></tr>`).join('')}
+    <tr data-open data-d="${x.open.d}"><td class="l">Open</td><td>${money(x.open.before)}</td><td>${money(x.open.after)}</td><td class="${tone(-x.open.d)}">${signed(x.open.d)}</td><td></td></tr>
+  </tbody></table>
+    <p class="small" data-sum="${sumD}">$ is what the channel's people own or share (the list's “people share” total less $ no one owns); open is $ no one can cover. The channel changes and open add up to ${signed(sumD) === '–' ? '$0' : signed(sumD)}: $ only moves. WH total with California: ${money(x.wh.before)} → ${money(x.wh.after)}.</p>
+    ${x.people.length ? `<table class="imp people" data-block="${esc(id)}"><thead><tr><th class="l">Person</th><th class="l">Role</th><th class="l">$ before → after</th></tr></thead><tbody>${x.people.slice(0, 12).map((p) =>
+      `<tr data-k="${esc(P.keys[p.k])}"><td class="l"><button class="who" data-go="sel=${esc(P.keys[p.k])}" title="${esc(P.keys[p.k])}">${esc(label(p.k))}</button><div class="sub">${esc(P.keys[p.k])}</div></td><td class="l">${p.roles0.join() === p.roles1.join() ? roleText(p.roles1) : `${roleText(p.roles0)} → <b>${roleText(p.roles1)}</b>`}</td><td class="l">${CHS.map((c, i) => p.before[i] === null && p.after[i] === null ? '' : `<div>${CH_TAB[c]} ${fromTo(p.before[i], p.after[i])}</div>`).join('')}</td></tr>`).join('')}</tbody></table>${more > 0 ? `<p class="small">and ${more} more whose $ changes less.</p>` : ''}` : '<p class="small">No role or $ changes.</p>'}`;
 }
 function renderImpact() {
   const ch = choicesOf(), off = P.groups.filter((g) => ch[g.id] !== g.default), key = JSON.stringify(ch);
