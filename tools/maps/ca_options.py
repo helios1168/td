@@ -490,7 +490,7 @@ def headline(out, opt):
     if opt == "B_today":
         td = out["today"]
         return (f"Today: the four nationals hold {_range(td['NATIONAL']['usd'].values())} each of California's national $; "
-                f"no one holds ${b(td['REGIONAL']['open_usd'])}B of the ${b(t['REGIONAL'])}B regional $").replace("the four nationals hold", "nationals hold")
+                f"none of the 6 holds ${b(td['REGIONAL']['open_usd'])}B of the ${b(t['REGIONAL'])}B regional $").replace("the four nationals hold", "nationals hold")
     res = out["options"][opt]
     n = {c: t[c] / len(res["people"][c]) for c in CHANNELS}
     nat, reg = f"about ${b(n['NATIONAL'])}B", f"about ${b(n['REGIONAL'])}B"
@@ -517,7 +517,7 @@ def option_figure(out, opt):
             tt, people = out["today"][c], people_of("B")[c]
             fills = [(OPEN, out["universe"]), (SHARED, tt["shared"])] + [(COLOUR[p], tt["sole"][p]) for p in people]
             labels = [(p, f"{p}\n${b(tt['usd'][p])}B", tt["sole"][p]) for p in people if tt["sole"][p]]
-            _panel(fig, PANEL_X[c], f"{c.title()} today · {len(people)} people · ${b(t[c])}B", "who holds each ZCTA today; a ZCTA two people hold is dark, one no one holds is grey", fills, {}, labels)
+            _panel(fig, PANEL_X[c], f"{c.title()} today · {len(people)} people · ${b(t[c])}B", "who holds each ZCTA today; a ZCTA two people hold is dark, one none of them holds is grey", fills, {}, labels)
             rows = [(COLOUR[p], f"{p} · holds ${b(tt['usd'][p])}B", f"{tt['usd'][p] / (t[c] / len(people)):.2f} of an even split (${b(t[c] / len(people))}B)\n"
                                                                     f"{tt['pieces'][p]} pieces today, M1 {'pass' if tt['pieces'][p] == 1 else 'FAIL'}") for p in people]
             rows += [(SHARED, f"Shared · ${b(tt['shared_usd'])}B", "held by two people, in both their $")] if tt["shared_usd"] >= 5e6 else []
@@ -558,7 +558,7 @@ def table_figure(out):
     wm, _ = _mods()
     fig = _page("California's options: what each person gets", _frame(out), "SUGGESTED: B")
     t, td = out["totals"], out["today"]
-    rows = [("Today, as held", "6: 4 national, 2 regional", "-", _range(td["NATIONAL"]["usd"].values()), "-", _range(td["REGIONAL"]["usd"].values()), f"no one holds ${b(td['REGIONAL']['open_usd'])}B\nof the regional $")]
+    rows = [("Today, as held", "6: 4 national, 2 regional", "-", _range(td["NATIONAL"]["usd"].values()), "-", _range(td["REGIONAL"]["usd"].values()), f"none of the 6 holds ${b(td['REGIONAL']['open_usd'])}B\nof the regional $")]
     for opt, name in (("B", "B. Today's people, rebalanced"), ("A", "A. Add a person (NEW-N)"), ("C", "C. Convert a regional (R108)")):
         name += "\nSUGGESTED" if opt == SUGGESTED else ""
         res = out["options"][opt]
