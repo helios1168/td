@@ -23,7 +23,8 @@ button { cursor: pointer; }
 .seg button[aria-pressed="true"] { background: #fff; color: var(--ink); font-weight: 700; }
 #mode { margin-left: auto; }
 #chgseg { margin-left: -12px; }
-#chgseg[hidden], .chips:empty { display: none; }
+#chgseg[hidden], #labseg[hidden], .chips:empty { display: none; }
+#labseg { margin-left: -12px; }
 .seg.light { border-color: var(--ink); }
 .seg.light button { color: var(--ink); font-size: 13px; padding: 4px 12px; }
 .seg.light button:hover { background: var(--wash); }
@@ -155,3 +156,15 @@ dialog::backdrop { background: rgba(32, 17, 62, .45); }
   .side { border-left: 0; border-top: 1px solid var(--ink); }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* ---- the impact of a choice (top of the side), the keys, and the floating labels' tooltip block */
+.impact { border: 1px solid var(--ink); border-radius: 8px; padding: 6px 10px 8px; margin-bottom: 12px; background: var(--wash-2); }
+.impact > summary { cursor: pointer; font-weight: 700; }
+#impact-body { max-height: 40vh; overflow: auto; margin-top: 4px; }
+#impact-body h3 { margin-top: 8px; }
+table.imp { font-size: 12px; margin-top: 4px; }
+table.imp th, table.imp td { padding: 2px 4px; white-space: nowrap; }
+table.imp.people { margin-top: 6px; }
+.keytag { font-size: 13px; font-weight: 400; margin-left: 4px; }
+.areatip { margin-top: 6px; padding-top: 4px; border-top: 1px solid var(--line); }
+#tip .areatip h3, #tip2 .areatip h3 { font-size: 12px; }
