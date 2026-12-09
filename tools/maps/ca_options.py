@@ -9,6 +9,8 @@ R50 R114, regional R38 R108.  Every option splits all of CA's ZCTAs, once per ch
   B        4 national + 2 regional, rebalanced
   A        5 national + 2 regional: the fifth national is NEW-N (regional as in B)
   C        5 national + 1 regional: R108 becomes the fifth national (seeded from its regional territory today), R38 takes all of CA regional
+  Bprime   B′: B with R47 and R108 swapped, R108 national and R47 regional (scenario CA2_R105N's CA staffing; owner, 2026-12-08).  R108 is seeded and claims its ZIPs as in C.  R47 holds
+           only national territory today (no regional one), so its regional territory is seeded as a new person is (step 4, over the regionals' $), not from its national ZIPs
 Per option and channel (`plan`), τ = the channel's CA $ / its people:
   1 seeds (`seeds_of`): every ZCTA a person holds today (territory_today.csv, KEPT Y, any estimate, any fine channel; a ZIP code that is no ZCTA has no shape and is not a seed).  A ZCTA
     two people hold goes to the one with more of their seeds around it, ties to the lighter; in C R108's ZIPs are its claim and go to R108 first.
@@ -17,13 +19,13 @@ Per option and channel (`plan`), τ = the channel's CA $ / its people:
     tried first: a territory enclosed by the others stops growing, and R38 and R108 stayed $1.17B and $1.74B.)
   3 balance (`balance`): `wh_grow.swap_pass` to τ ± 1%, first with every ZCTA a person keeps pinned (only ZCTAs nobody holds, or holds elsewhere, move: nothing is lost), then
     with only NEW-N's seed pinned, every territory staying one piece.
-  4 NEW-N (option A only, `new_seed`): the largest connected area of national $ that no national holds today, when it carries at least half of τ; else the area that balances the
+  4 NEW-N (option A; B′'s R47 regional, `new_seed`): the largest connected area of national $ that no national holds today, when it carries at least half of τ; else the area that balances the
     four: the highest-$ ZCTA of the national who holds most $ today; its cell is a ball around it, sized by the offsets.  Printed and in new_seed.txt.
 A ZIP code with $ that is no ZCTA rides with its anchor ZCTA (`wh_grow.prepare`) and has its owner.  Kept $ = channel $ in the ZIPs a person holds today and keeps; KEPT_SHARE of the
 $ they hold today (a shared ZIP counts in full for each holder), KEPT_OF_NEW of the $ they have in the plan.  M1: `audit.district_pieces`, one piece per territory.
 
-Outputs: <out>/ledger_<option>.csv (ZIP, CHANNEL, PERSON, USD; B_today: HOLDERS), summary.csv, new_seed.txt; <figs>/<date>_ca_options_{B_today,B,A,C,table}.png.
-`pages(pdf, run)` writes the same five figures as pages of an open PdfPages (`run`: a run folder of the owner's masked CSVs, or the dict `compute` returns).
+Outputs: <out>/ledger_<option>.csv (ZIP, CHANNEL, PERSON, USD; B_today: HOLDERS), summary.csv, new_seed.txt; <figs>/<date>_ca_options_{B_today,B,A,C,Bprime,table}.png.
+`pages(pdf, run)` writes the table and the maps B_today, B, A, C and B′ as pages of an open PdfPages (`run`: a run folder of the owner's masked CSVs, or the dict `compute` returns).
 Keys and $ only: persons are R-keys and NEW-N."""
 import argparse
 import collections
@@ -46,7 +48,8 @@ TD_REPO = os.environ.get("TD_REPO", ROOT)
 SCENARIO, EST, STATE, DATE = "CA1_R105R", "CRBG", "CA", "2026-12-08"
 NATIONALS, REGIONALS, NEW = ("R27", "R47", "R50", "R114"), ("R38", "R108"), "NEW-N"
 SIX = NATIONALS + REGIONALS
-OPTIONS = ("B", "A", "C")                         # B_today is drawn from B's people
+OPTIONS = ("B", "A", "C", "Bprime")               # B_today is drawn from B's people
+LABEL = {"Bprime": "B′: R108 national, R47 regional"}
 CHANNELS = ("NATIONAL", "REGIONAL")
 TARGET = 1.25e9                                   # the settled target per person, and its ± 15% band
 PENALTIES = (0.0, 20.0, 60.0, 150.0)              # km added to a step into a ZCTA someone else holds today: the plan keeps the one that keeps most $ in the band
@@ -57,7 +60,9 @@ SUMMARY_COLS = ["OPTION", "PERSON", "CHANNEL", "USD", "TAU", "LOAD", "VS_TARGET"
 
 
 def people_of(option):
-    """{channel: [people]} of option B, A or C."""
+    """{channel: [people]} of option B, A, C or Bprime."""
+    if option == "Bprime":
+        return {"NATIONAL": [p for p in NATIONALS if p != "R47"] + ["R108"], "REGIONAL": ["R38", "R47"]}
     nat = NATIONALS + {"B": (), "A": (NEW,), "C": ("R108",)}[option]
     return {"NATIONAL": list(nat), "REGIONAL": list(REGIONALS if option != "C" else ("R38",))}
 
@@ -107,8 +112,8 @@ def seeds_of(adj, universe, held, mass, claim=()):
     return seeds
 
 
-def new_seed(adj, universe, seeds, mass, tau):
-    """(ZCTAs, text): where NEW-N starts.  The largest connected area of ZCTAs with $ that no national holds (not in `seeds`) when its $ is at least FILL_MIN · τ; else the area that
+def new_seed(adj, universe, seeds, mass, tau, channel="national"):
+    """(ZCTAs, text): where NEW-N starts.  The largest connected area of ZCTAs with $ that no one of the channel holds (not in `seeds`) when its $ is at least FILL_MIN · τ; else the area that
     balances the four: the highest-$ ZCTA among the seeds of the national who holds most $ today, and the balance grows NEW-N as a ball around it."""
     free = {z for z in universe if z not in seeds and mass.get(z, 0.0) > 0}
     seen, areas = set(), []
@@ -125,12 +130,12 @@ def new_seed(adj, universe, seeds, mass, tau):
         areas.append((wg.msum(mass, comp), sorted(comp)))
     big = max(areas, default=(0.0, []))
     if big[0] >= FILL_MIN * tau:
-        return set(big[1]), f"the largest area of national $ no national holds today: {len(big[1])} ZCTAs, ${big[0] / 1e9:.3f}B"
+        return set(big[1]), f"the largest area of {channel} $ no {channel} holds today: {len(big[1])} ZCTAs, ${big[0] / 1e9:.3f}B"
     tot = wg.totals(seeds, mass)
     heavy = max(tot, key=lambda p: (tot[p], -da.keynum(p)[0]))
     z = max((z for z, p in seeds.items() if p == heavy), key=lambda z: (mass.get(z, 0.0), z))
-    return {z}, (f"no area to fill: the largest area of national $ no national holds today is ${big[0] / 1e9:.4f}B ({len(big[1])} ZCTAs), under {FILL_MIN:g} of τ ${tau / 1e9:.3f}B; "
-                 f"so the area that balances the four: the highest-$ ZCTA {z} (${mass.get(z, 0.0) / 1e6:.1f}M, ZIP3 {z[:3]}), held today by {heavy}, who holds most national $ today (${tot[heavy] / 1e9:.3f}B)")
+    return {z}, (f"no area to fill: the largest area of {channel} $ no {channel} holds today is ${big[0] / 1e9:.4f}B ({len(big[1])} ZCTAs), under {FILL_MIN:g} of τ ${tau / 1e9:.3f}B; "
+                 f"so the area that balances the four: the highest-$ ZCTA {z} (${mass.get(z, 0.0) / 1e6:.1f}M, ZIP3 {z[:3]}), held today by {heavy}, who holds most {channel} $ today (${tot[heavy] / 1e9:.3f}B)")
 
 
 def voronoi(adj, universe, sources, offset, xy=None, holders=None, penalty=0.0):
@@ -184,21 +189,21 @@ def balance(owner, adj, mass, tau, holders, fixed=frozenset(), eps=EPS):
     return one, two
 
 
-def plan(adj, universe, mass, held, people, claim=(), xy=None, eps=EPS):
-    """(owner {zcta: person}, log) for `people` (R-keys, and NEW-N last when it is there) over the ZCTAs `universe`.  `held` {person: ZIPs}, `mass` {zcta: $}.  A person alone owns it all.
+def plan(adj, universe, mass, held, people, claim=(), xy=None, eps=EPS, new=NEW, channel="national"):
+    """(owner {zcta: person}, log) for `people` (R-keys, and `new` when it is there: a person seeded as new, whatever `held` says of them) over the ZCTAs `universe`.  `held` {person: ZIPs}, `mass` {zcta: $}.  A person alone owns it all.
     One plan per PENALTIES entry; the kept is the one with all loads in τ ± eps and most $ kept (else the one nearest τ), its penalty in log['penalty']."""
     if len(people) == 1:
         return dict.fromkeys(universe, people[0]), {"seed": None, "moves": (0, 0), "penalty": None}
     tau = wg.msum(mass, universe) / len(people)
-    old = [p for p in people if p != NEW]
+    old = [p for p in people if p != new]
     seeds = seeds_of(adj, universe, {p: held.get(p, set()) for p in old}, mass, claim)
     sources = collections.defaultdict(list)
     for z, p in sorted(seeds.items()):
         sources[p].append(z)
     seed_log, fixed = None, set()
-    if NEW in people:
-        fixed, seed_log = new_seed(adj, universe, seeds, mass, tau)
-        sources[NEW] = sorted(fixed)
+    if new in people:
+        fixed, seed_log = new_seed(adj, universe, seeds, mass, tau, channel)
+        sources[new] = sorted(fixed)
         for q in {seeds[z] for z in fixed if z in seeds}:
             sources[q] = [y for y in sources[q] if y not in fixed]
     holders = collections.defaultdict(set)
@@ -264,14 +269,16 @@ def compute(run, ref=None, log=print):
             if opt == "A" and c == "REGIONAL":                             # the regional channel of A is B's: same people, same seeds
                 res["channels"][c] = out["options"]["B"]["channels"][c]
                 continue
-            owner, lg = plan(adj, universe, eff[c], held, people, claim=("R108",) if opt == "C" and c == "NATIONAL" else (), xy=xy)
+            fresh = "R47" if (opt, c) == ("Bprime", "REGIONAL") else NEW          # R47 holds no regional territory today: seeded as a new person
+            owner, lg = plan(adj, universe, eff[c], held, people, claim=("R108",) if opt in ("C", "Bprime") and c == "NATIONAL" else (), xy=xy, new=fresh, channel=c.lower())
             rows = ledger_of(owner, d, anchor, c)
             pcs = audit.district_pieces(owner, adj, eff[c])
             tau = out["totals"][c] / len(people)
-            kept, n = kept_of(rows, d.held)
-            held_usd = {p: sum(v for z, v in d.mass[c].items() if z in d.held.get(p, ())) for p in people}
+            today = {p: set() if p == fresh else d.held.get(p, set()) for p in people}
+            kept, n = kept_of(rows, today)
+            held_usd = {p: sum(v for z, v in d.mass[c].items() if z in today[p]) for p in people}
             res["channels"][c] = {"owner": owner, "rows": rows, "tau": tau, "pieces": {p: [(len(cs), wg.msum(eff[c], cs)) for cs in pcs[p]] for p in people},
-                                  "usd": {p: sum(v for _, _, q, v in rows if q == p) for p in people}, "kept": kept, "n": n, "held_usd": held_usd, "log": lg}
+                                  "usd": {p: sum(v for _, _, q, v in rows if q == p) for p in people}, "kept": kept, "n": n, "held_usd": held_usd, "log": lg, "fresh": fresh}
             log(f"{opt} {c}: " + " ".join(f"{p} ${res['channels'][c]['usd'][p] / 1e9:.3f}B" for p in people) + f"  τ ${tau / 1e9:.3f}B  moves {lg['moves']}")
         out["options"][opt] = res
     out["today"] = {c: today_of(out, c) for c in CHANNELS}
@@ -316,7 +323,7 @@ def drawn_parts(owner, mass, person):
 
 
 def summary_rows(out):
-    """The summary.csv rows of B, A, C (SUMMARY_COLS order)."""
+    """The summary.csv rows of every option (SUMMARY_COLS order)."""
     rows = []
     for opt in OPTIONS:
         res = out["options"][opt]
@@ -357,8 +364,10 @@ def write_all(out, path):
         w.writerow(SUMMARY_COLS)
         w.writerows(summary_rows(out))
     lg = out["options"]["A"]["channels"]["NATIONAL"]["log"]
+    lb = out["options"]["Bprime"]["channels"]["REGIONAL"]["log"]
     with open(os.path.join(path, "new_seed.txt"), "w") as f:
-        f.write(f"NEW-N, option A, seeded: {lg['seed']}\nseed ZCTAs: {' '.join(lg['seed_zips'])}\n")
+        f.write(f"NEW-N, option A, seeded: {lg['seed']}\nseed ZCTAs: {' '.join(lg['seed_zips'])}\n"
+                f"R47 (regional), option B′, seeded as a new person: {lb['seed']}\nseed ZCTAs: {' '.join(lb['seed_zips'])}\n")
 
 
 # ---------------------------------------------------------------- figures
@@ -496,6 +505,7 @@ def headline(out, opt):
     nat, reg = f"about ${b(n['NATIONAL'])}B", f"about ${b(n['REGIONAL'])}B"
     return {"B": f"Option B (suggested): keep 4 national and 2 regional, rebalanced: each national {nat}, each regional {reg}",
             "A": f"Option A: a fifth national makes each national {nat}; the 2 regionals stay at {reg}",
+            "Bprime": f"Option {LABEL['Bprime']}: each national {nat}, each regional {reg}",
             "C": f"Option C: R108 becomes the fifth national, each national {nat}; R38 is the only regional and carries all ${b(t['REGIONAL'])}B"}[opt]
 
 
@@ -503,7 +513,7 @@ def suggestion(out):
     """The sentence that backs SUGGESTED: its $ per person against the target, beside the other options'."""
     t = out["totals"]
     per = {o: {c: t[c] / len(people_of(o)[c]) for c in CHANNELS} for o in OPTIONS}
-    other = lambda c: ", ".join(f"{o} ${b(per[o][c])}B" for o in OPTIONS if o != SUGGESTED)    # noqa: E731
+    other = lambda c: ", ".join(f"{o} ${b(per[o][c])}B" for o in OPTIONS if o not in (SUGGESTED, "Bprime"))    # noqa: E731  (B′ has B's headcounts: the same $ per person)
     return (f"Suggested on the numbers: option {SUGGESTED} is closest to the ${b(TARGET)}B target in both channels: national ${b(per[SUGGESTED]['NATIONAL'])}B each (the others: {other('NATIONAL')}), "
             f"regional ${b(per[SUGGESTED]['REGIONAL'])}B each ({other('REGIONAL')}).")
 
@@ -538,7 +548,8 @@ def option_figure(out, opt):
         for p in people:
             held, kept = ch["held_usd"][p], ch["kept"][p]
             m1 = "M1 pass" if len(ch["pieces"][p]) == 1 else f"M1 FAIL {len(ch['pieces'][p])} pieces"
-            keeps = f"keeps ${b(kept)}B of ${b(held)}B held today ({kept / held:.0%})" if held > 0 else "new person: no territory today"
+            keeps = f"keeps ${b(kept)}B of ${b(held)}B held today ({kept / held:.0%})" if held > 0 else (
+                "new person: no territory today" if p == NEW else f"no {c.lower()} territory today (new person)")
             rows.append((COLOUR[p], f"{p} · ${b(ch['usd'][p])}B", f"load {ch['usd'][p] / ch['tau']:.2f} of τ · {ch['usd'][p] / TARGET:.2f} of the ${b(TARGET)}B target\n{keeps} · {m1}"))
         _keys(fig, PANEL_X[c], rows)
     lg = res["channels"]["NATIONAL"]["log"]
@@ -549,6 +560,9 @@ def option_figure(out, opt):
         notes.append("NEW-N is seeded: " + lg["seed"] + ". The regional map is option B's.")
     if opt == "C":
         notes.append("R108's national territory is seeded from its regional territory today (its ZIPs are its own first); R38 takes all of CA regional.")
+    if opt == "Bprime":
+        notes.append("R108's national territory is seeded from its regional territory today (its ZIPs are its own first). R47 holds only national territory today, so its regional territory is seeded as a "
+                     "new person is: " + res["channels"]["REGIONAL"]["log"]["seed"] + ".")
     _foot(fig, " ".join(notes))
     return fig
 
@@ -559,7 +573,7 @@ def table_figure(out):
     fig = _page("California's options: what each person gets", _frame(out), "SUGGESTED: B")
     t, td = out["totals"], out["today"]
     rows = [("Today, as held", "6: 4 national, 2 regional", "-", _range(td["NATIONAL"]["usd"].values()), "-", _range(td["REGIONAL"]["usd"].values()), f"none of the 6 holds ${b(td['REGIONAL']['open_usd'])}B\nof the regional $")]
-    for opt, name in (("B", "B. Today's people, rebalanced"), ("A", "A. Add a person (NEW-N)"), ("C", "C. Convert a regional (R108)")):
+    for opt, name in (("B", "B. Today's people, rebalanced"), ("Bprime", LABEL["Bprime"]), ("A", "A. Add a person (NEW-N)"), ("C", "C. Convert a regional (R108)")):
         name += "\nSUGGESTED" if opt == SUGGESTED else ""
         res = out["options"][opt]
         n, r = len(res["people"]["NATIONAL"]), len(res["people"]["REGIONAL"])
@@ -572,7 +586,7 @@ def table_figure(out):
     tab = ax.table(cellText=[list(r) for r in rows], colLabels=head, cellLoc="center", loc="upper center", colWidths=[0.23, 0.15, 0.10, 0.14, 0.10, 0.14, 0.14])
     tab.auto_set_font_size(False)
     tab.set_fontsize(12.5)
-    tab.scale(1, 5.4)
+    tab.scale(1, 4.6)
     for (i, j), cell in tab.get_celld().items():
         cell.set_edgecolor("white")
         if i == 0:
@@ -592,15 +606,15 @@ def table_figure(out):
 
 
 def figures(run):
-    """{name: Figure}: B_today, B, A, C, table (`run`: the dict `compute` returns, or the run folder)."""
+    """{name: Figure}: B_today, B, A, C, Bprime, table (`run`: the dict `compute` returns, or the run folder)."""
     out = compute(run)
-    return {**{o: option_figure(out, o) for o in ("B_today", "B", "A", "C")}, "table": table_figure(out)}
+    return {**{o: option_figure(out, o) for o in ("B_today", "B", "A", "C", "Bprime")}, "table": table_figure(out)}
 
 
 def pages(pdf, run):
-    """Write the five figures as pages of the open PdfPages `pdf`: the table, then B today, B, A, C.  `run`: the run folder of the owner's masked CSVs, or the dict `compute` returns."""
+    """Write the six figures as pages of the open PdfPages `pdf`: the table, then B today, B, A, C, B′.  `run`: the run folder of the owner's masked CSVs, or the dict `compute` returns."""
     figs_ = figures(run)
-    for name in ("table", "B_today", "B", "A", "C"):
+    for name in ("table", "B_today", "B", "A", "C", "Bprime"):
         pdf.savefig(figs_[name], dpi=150)
 
 

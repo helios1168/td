@@ -1,4 +1,4 @@
-"""tools/maps/ca_options.py (issue #154): California's staffing options, B (4 national + 2 regional), A (+ NEW-N) and C (R108 becomes a national).
+"""tools/maps/ca_options.py (issue #154): California's staffing options, B (4 national + 2 regional), A (+ NEW-N), C (R108 becomes a national) and B′ (R108 national, R47 regional).
 
 TOY: a grid of 3 rows x 6 columns, one ZCTA per cell, $1 each.  R1 holds columns 0-2 today, R2 columns 3-5: the plan is that split and keeps all of it (kept share 1.0).  The mutation
 check gives every person one arbitrary ZCTA as the seed instead of the ZCTAs they hold (R1 the last cell, R2 the first): the plan is still balanced and one piece each, but the
@@ -79,6 +79,21 @@ def test_mutation_dropping_the_seeding_fails_the_kept_share_check():
     assert kept_share(owner, held, mass) < 0.5, owner            # ... that keeps almost nothing of what was held
     owner, _ = co.plan(adj, set(cells), mass, held, ["R1", "R2"])
     assert kept_share(owner, held, mass) >= KEPT_MIN
+
+
+def test_bprime_people_and_labels():
+    assert co.people_of("Bprime") == {"NATIONAL": ["R27", "R50", "R114", "R108"], "REGIONAL": ["R38", "R47"]}
+    assert co.OPTIONS == ("B", "A", "C", "Bprime") and co.LABEL["Bprime"] == "B′: R108 national, R47 regional"
+    assert co.SUGGESTED == "B" and "B′" in co.headline(fake(), "Bprime")
+
+
+def test_a_person_seeded_as_new_ignores_what_they_hold_today():
+    cells, adj, mass, held = grid()
+    held = {"R1": held["R1"], "R2": {"r0c0"}}                    # R2 "holds" a ZCTA inside R1's territory: as `new` it is no seed
+    owner, log = co.plan(adj, set(cells), mass, held, ["R1", "R2"], new="R2")
+    assert owner["r0c0"] == "R1" and log["seed_zips"] == ["r0c3", "r0c4", "r0c5", "r1c3", "r1c4", "r1c5", "r2c3", "r2c4", "r2c5"], (owner, log)
+    assert pieces(owner, adj, mass) == {"R1": 1, "R2": 1}
+    assert kept_share(owner, {"R1": held["R1"]}, mass) == 1.0
 
 
 def test_a_zcta_two_people_hold_goes_to_the_one_with_more_seeds_around_it():
@@ -235,3 +250,16 @@ def test_kept_share_of_today_is_high():
                 continue
             share = sum(float(x["KEPT_USD"]) for x in rows) / held
             assert share >= KEPT_MIN, (o, c, round(share, 3))
+
+
+def test_bprime_r47_is_regional_only_as_a_new_person():
+    r = real()
+    if not r:
+        return
+    graph, adj, led, summ, gap = r
+    bp = [x for x in summ if x["OPTION"] == "Bprime"]
+    assert {(x["PERSON"], x["CHANNEL"]) for x in bp} == {(p, c) for c in co.CHANNELS for p in co.people_of("Bprime")[c]}
+    r47 = [x for x in bp if x["PERSON"] == "R47"]
+    assert len(r47) == 1 and r47[0]["CHANNEL"] == "REGIONAL" and float(r47[0]["HELD_TODAY_USD"]) == 0 and r47[0]["KEPT_SHARE"] == "", r47
+    for x in bp:
+        assert abs(float(x["LOAD"]) - 1) <= 0.01 + 1e-9, x                  # within ±1% of τ
