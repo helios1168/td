@@ -1,4 +1,4 @@
-"""tools/maps/leadership_pdf.py (#154): the owner's leadership deck, a 16:9 PDF of 35 slides: docs/figures/2026-12-08_leadership.pdf.
+"""tools/maps/leadership_pdf.py (#154): the owner's leadership deck, a 16:9 PDF of 37 slides: docs/figures/2026-12-08_leadership.pdf.
 
     $TD_REPO/.venv/bin/python3 tools/maps/leadership_pdf.py [--run <folder>] [--results results/wh/2026-12-08] [--out docs/figures/2026-12-08_leadership.pdf]
                                                              [--date 2026-12-08] [--png DIR] [--names <csv>] [--fetch-names <csv>]
@@ -6,11 +6,12 @@
 A 30-minute slot to inform leadership; they decide later (#154).  Shown as a PDF, with a live dashboard demo after the open-seats slide (12, before 13).  One action title per slide (a sentence that
 states the message), big type, at most about five lines of text, $ rounded to $0.1B unless a slide needs more.  Slides: 1 title, 2 summary, 3 how the map works, 4 national today,
 5 WH today and the proposal, 6 regional today, 7 coverage at a glance, 8 hot spots, 9 California: how many nationals (the three staffing options, ca_fifth_national_fig.py's figure),
-10 California's staffing options (ca_options.py's table, a picture), 11 New York, New Jersey, Pennsylvania (ny_options.py's table, a picture), 12 open seats, 13 options being worked,
-14 decisions and next steps, 15 appendix (divider), 16-19 the WH options (b12w, b12, b10, the comparison: wh_review_pdf.py's pages), 20-23 the CA option maps (B_today, B, A, C),
-24-30 the NY/NJ/PA option maps (N0, N1, N2, R0, R1, R2, R3), 31-34 the person tables per channel, 35 method and caveats.  The option tables and maps are the committed PNGs of
-docs/figures (never ca_options.pages / ny_options.pages: their vector maps make a 34 MB PDF), a picture each, so a name cannot be swapped inside them: in the names build those slides
-say "keys shown; names on the dashboard".
+10 California's staffing options (native: today as held, B suggested, A; `california_staffing`), 11 New York, New Jersey, Pennsylvania (native, two blocks of three rows: N0, N2 suggested, N1 and
+G0, G1 suggested, G3; `ny_staffing`), 12 open seats, 13 options being worked, 14 decisions and next steps, 15 appendix (divider), 16-19 the WH options (b12w, b12, b10, the comparison:
+wh_review_pdf.py's pages), 20 the full CA options table (a picture), 21-24 the CA option maps (B_today, B, A, C), 25 the full NY/NJ/PA options table (a picture), 26-32 the NY/NJ/PA option maps
+(N0, N1, N2, G0, G1, G2, G3), 33-36 the person tables per channel, 37 method and caveats.  The full tables and the maps are the committed PNGs of docs/figures (never ca_options.pages /
+ny_options.pages: their vector maps make a 34 MB PDF), a picture each, so a name cannot be swapped inside them: in the names build those slides say "keys shown; names on the dashboard".
+Slides 10 and 11 are text, so a name is swapped there.
 Data: the owner's run folder `--run` (default $TD_REPO/data/safe/run_2026-12-08, the owner's run of 2026-12-08: gap_person, gap_cell, gap_summary, seat_plan, territory_today; keys and $ only) and `--results`
 (wh_grow.py's variants).  Scenario CA1_R105R, the CRBG estimate, no fixed annuity.  The four coverage classes are the dashboard's (dashboard.CLASSES: Uncontested = COVERED, Contested =
 OVERLAP, Transition = HELD BY ANOTHER + GAP (HELD TODAY), Open = GAP (UNHELD) + both OPEN SEAT classes).  `facts` ties every class $ to gap_summary.csv or stops.
@@ -60,7 +61,7 @@ GROUPS = list(COLOUR)
 SHOW = ("NATIONAL", "WH", "REGIONAL", "OPEN")
 PALE, ORANGE = "#EEEDFB", "#EC602F"
 FOOT = f"For discussion, no decisions today  ·  {EST} estimate, no fixed annuity  ·  scenario {SCEN}"
-KEY = re.compile(r"(?<!Option )\bR(\d+)\b")                                  # "Option R1" is the NY/NJ/PA regional option 1, not wholesaler R1
+KEY = re.compile(r"\bR(\d+)\b")                                               # a wholesaler key; no option label looks like one (the NY/NJ/PA regional options are G0-G3)
 APPENDIX = 15
 TARGET, BAND = 1.25e9, 0.15                                                      # national and regional $ per person (#130): the band is ±15%
 FIGS = os.path.join(ROOT, "docs", "figures")
@@ -71,7 +72,7 @@ CA_MAPS = [("ca_options_B_today", "ca_B_today", "Today: nationals hold $0.79B to
            ("ca_options_B", "ca_B", "Option B (suggested): keep 4 national and 2 regional, rebalanced: each national about $1.02B, each regional about $1.45B"),
            ("ca_options_A", "ca_A", "Option A: a fifth national makes each national about $0.81B; the 2 regionals stay at about $1.45B"),
            ("ca_options_C", "ca_C", "Option C: R108 becomes the fifth national, each national about $0.81B; R38 is the only regional and carries all $2.91B")]
-NY_MAPS = [(f"ny_options_{o}", f"ny_{o}", f"Option {o}: {ny_options.OPTIONS[o]['words']}") for o in ("N0", "N1", "N2", "R0", "R1", "R2", "R3")]
+NY_MAPS = [(f"ny_options_{o}", f"ny_{o}", f"Option {o}: {ny_options.OPTIONS[o]['words']}") for o in ("N0", "N1", "N2", "G0", "G1", "G2", "G3")]
 MONTHS = "January February March April May June July August September October November December".split()
 CH = {"NATIONAL": "National", "WH": "WH", "REGIONAL": "Regional"}
 BAY = ("SF Bay", cr.INSETS[1][1])                                                # the box channel_review zooms on
@@ -480,6 +481,101 @@ def california(f, d):
     return fig
 
 
+def summary_rows(country):
+    """The rows of results/<country>/<date>/summary.csv (ca_options.py, ny_options.py: the committed numbers)."""
+    with open(os.path.join(ROOT, "results", country, DATE, "summary.csv"), newline="") as fh:
+        return list(csv.DictReader(fh))
+
+
+def usd_range(lo, hi):
+    return bn(lo, 2) if round(lo / 1e9, 2) == round(hi / 1e9, 2) else f"{bn(lo, 2)} to {bn(hi, 2)}"
+
+
+def out_of_band(*usd):
+    return any(not TARGET * (1 - BAND) <= v <= TARGET * (1 + BAND) for v in usd)
+
+
+def ca_choice():
+    """[(option, tag, people, (lo, hi) per national, (lo, hi) per regional)] of results/ca/2026-12-08/summary.csv: today as held (the range of the $ in the ZIPs each of option B's people
+    holds today), B and A (the mean of each channel's people: the options split the channel to within 1% of equal)."""
+    rows = summary_rows("ca")
+    of = lambda o, ch, col="USD": [float(r[col]) for r in rows if r["OPTION"] == o and r["CHANNEL"] == ch]      # noqa: E731
+    n, r = of("B", "NATIONAL", "HELD_TODAY_USD"), of("B", "REGIONAL", "HELD_TODAY_USD")
+    out = [("Today as held", "ranges", f"{len(n)}N + {len(r)}R", (min(n), max(n)), (min(r), max(r)))]
+    for o, tag in (("B", "SUGGESTED"), ("A", "")):
+        n, r = of(o, "NATIONAL"), of(o, "REGIONAL")
+        label = f"B: keep {len(n)} + {len(r)}" if o == "B" else "A: add a fifth national"
+        out.append((label, tag, f"{len(n)}N + {len(r)}R", (sum(n) / len(n),) * 2, (sum(r) / len(r),) * 2))
+    return out
+
+
+def ca_c_regional():
+    """Option C's one regional's $ (it converts R108 to a national)."""
+    return sum(float(r["USD"]) for r in summary_rows("ca") if r["OPTION"] == "C" and r["CHANNEL"] == "REGIONAL")
+
+
+NY_BLOCKS = (("National", ("N0", "N2", "N1")), ("Regional", ("G0", "G1", "G3")))      # today, suggested, the main alternative
+
+
+def ny_choice():
+    """[(block, [(option, tag, what changes, [(keys, $)], NJ open $ left)])] of results/ny/2026-12-08/summary.csv: people with the same $ (to $0.01B) share a line."""
+    rows = summary_rows("ny")
+    out = []
+    for block, opts in NY_BLOCKS:
+        rs = []
+        for o in opts:
+            ps = [r for r in rows if r["OPTION"] == o]
+            by = collections.defaultdict(list)
+            for r in ps:
+                by[round(float(r["USD"]) / 1e9, 2)].append((r["PERSON"], float(r["USD"])))
+            groups = [(", ".join(k for k, _ in g), sum(v for _, v in g) / len(g)) for g in by.values()]
+            tag = "SUGGESTED" if o in ny_options.SUGGESTED else ("today" if o in ("N0", "G0") else "")
+            rs.append((o, tag, ny_options.OPTIONS[o]["words"].removeprefix("Today: "), groups, float(ps[0]["OPEN_USD_LEFT"])))
+        out.append((block, rs))
+    return out
+
+
+def staff_table(fig, x0, w, hy, hh, head_h, heads, rows, fs, wraps):
+    """A DARK header row (its bottom at `hy`) and `rows` [(name, tag, [(text, shaded)])] under it, each hh high: the name bold with its tag under it, a SUGGESTED row tinted violet, a shaded cell
+    in the warning colour."""
+    for j, t in enumerate(heads):
+        box(fig, x0 + sum(w[:j]), hy, w[j] - 0.004, head_h, DARK)
+        put(fig, x0 + sum(w[:j]) + (0.01 if j == 0 else w[j] / 2), hy + head_h / 2, t, fs=fs - 3, bold=True, color="white", ha="left" if j == 0 else "center", va="center")
+    for i, (name, tag, cells) in enumerate(rows):
+        y, h = hy - (i + 1) * hh, hh - 0.01
+        row = LIGHT if tag == "SUGGESTED" else "#F6F5FD"
+        box(fig, x0, y, w[0] - 0.004, h, row)
+        put(fig, x0 + 0.01, y + h * (0.66 if tag else 0.5), name, fs=fs + 2, bold=True, va="center", width=wraps[0])
+        if tag:
+            put(fig, x0 + 0.01, y + h * 0.25, tag, fs=fs - 6, bold=True, color=VIOLET, va="center")
+        for j, (text, shaded) in enumerate(cells, 1):
+            box(fig, x0 + sum(w[:j]), y, w[j] - 0.004, h, cr.BAD if shaded else row)
+            put(fig, x0 + sum(w[:j]) + w[j] / 2, y + h / 2, text, fs=fs, bold=j > 1 and wraps[j] is None, ha="center", va="center", width=wraps[j])
+
+
+def california_staffing():
+    """Slide 10: three rows (today as held, B suggested, A), the numbers of results/ca/2026-12-08/summary.csv."""
+    fig = slide(CA_TABLE[2])
+    rows = [(name, tag, [(people, False), (usd_range(*en), out_of_band(*en)), (usd_range(*er), out_of_band(*er))]) for name, tag, people, en, er in ca_choice()]
+    staff_table(fig, 0.03, (0.30, 0.14, 0.255, 0.255), 0.665, 0.15, 0.09, ["Option", "People in CA", "Each national", "Each regional"], rows, 22, (16, None, None, None))
+    put(fig, 0.03, 0.195, f"C (convert R108) leaves one regional at {bn(ca_c_regional())}: appendix", fs=22, bold=True)
+    put(fig, 0.03, 0.125, f"N national, R regional. Shaded: outside the {bn(TARGET, 2)} target ±15% ({bn(TARGET * (1 - BAND), 2)} to {bn(TARGET * (1 + BAND), 2)}).  "
+        "Today: the $ in the ZIPs each person holds now.  B and A: the whole channel in one-piece territories.", fs=13.5, color=VIOLET, width=118)
+    return fig
+
+
+def ny_staffing():
+    """Slide 11: a national block and a regional block of three rows each (today, suggested, the main alternative), the numbers of results/ny/2026-12-08/summary.csv."""
+    fig = slide(NY_TABLE[2])
+    for (block, opts), hy in zip(ny_choice(), (0.77, 0.44)):
+        rows = [(o, tag, [(words, False), ("\n".join(f"{k}  {bn(v, 2)}" for k, v in groups), out_of_band(*(v for _, v in groups))), (bn(left, 2) if left else "none", left > 0)])
+                for o, tag, words, groups, left in opts]
+        staff_table(fig, 0.03, (0.10, 0.43, 0.27, 0.14), hy, 0.09, 0.04, [block, "What changes", "$ each", "NJ open left"], rows, 15, (None, 52, 36, None))
+    put(fig, 0.03, 0.15, "Full options (including G2, the R36 re-add): appendix", fs=22, bold=True)
+    put(fig, 0.03, 0.093, f"Shaded: outside the {bn(TARGET, 2)} target ±15%, or NJ still open.  National and regional are separate channels.", fs=12, color=VIOLET)
+    return fig
+
+
 def open_seats(geo, d, f):
     ob = {s: sum(v) for s, v in cr.open_by_state(d).items()}
     states = {s: v for s, v in ob.items() if s}
@@ -560,7 +656,7 @@ def decisions():
     fig = slide("Five decisions are coming; the map work continues until they are made")
     put(fig, 0.05, 0.79, "Decisions", fs=25, bold=True, color=VIOLET)
     y = 0.70
-    for i, t in enumerate(["Scenario: CA1_R105R, CA1_R105N or CA2_R105N", "WH territories: 12 or 10, and the Northeast", "California staffing: B, A or C", "NY, NJ, PA staffing: N and R options",
+    for i, t in enumerate(["Scenario: CA1_R105R, CA1_R105N or CA2_R105N", "WH territories: 12 or 10, and the Northeast", "California staffing: B, A or C", "NY, NJ, PA staffing: N and G options",
                            "The open-seat plan"]):
         put(fig, 0.05, y, f"{i + 1}  {t}", fs=22, width=36)
         y -= 0.05 * len(textwrap.wrap(f"{i + 1}  {t}", 36)) + 0.035
@@ -575,7 +671,7 @@ def divider():
     fig = blank(DARK)
     box(fig, 0.06, 0.45, 0.012, 0.1, "#C053EF")
     put(fig, 0.085, 0.55, "Appendix", fs=50, bold=True, color="white")
-    put(fig, 0.085, 0.40, "The WH options, the California and NY/NJ/PA staffing maps,\nthe people in each channel, method and caveats", fs=24, color="#E0E0FB")
+    put(fig, 0.085, 0.40, "The WH options, the California and NY/NJ/PA staffing tables and maps,\nthe people in each channel, method and caveats", fs=24, color="#E0E0FB")
     return fig
 
 
@@ -707,7 +803,7 @@ def build(data, draft, results, ref, date=DATE, names=None, geo=None):
              ("wh", wh_today_proposed(geo, d, res, wh)),
              ("regional", channel_slide(geo, d, "REGIONAL", f"Regional today: {bn(cr.contested(d, 'REGIONAL')[1])} sits in ZIPs that two or more regional people hold", 10.5, False, (0.34e6, 0.17e6))),
              ("coverage", coverage(f)), ("hot", hot), ("california", california(f, d)),
-             *[(k, picture(stem, h)) for stem, k, h in (CA_TABLE, NY_TABLE)],
+             ("ca_staff", california_staffing()), ("ny_staff", ny_staffing()),
              ("open", open_seats(geo, d, f)), ("options", options(d, f, res, geo)), ("decisions", decisions()), ("divider", divider())]
     c = {n: wr.counts(res[n])[0] for n in (*wr.ORDER, "b10")}
     r68 = wr.cell(res["b12"], "R68")["CRBG_USD"]
@@ -723,7 +819,7 @@ def build(data, draft, results, ref, date=DATE, names=None, geo=None):
     for n, h in apx:
         pages.append((f"wh_{n}", embed(figs.variant_figure(graph, res[n], adj, wr.TITLE[n]), h, names, miss)))
     pages.append(("wh_compare", embed(wr.compare(res), cmp_, names, miss)))
-    pages += [(k, picture(stem, h)) for stem, k, h in (*CA_MAPS, *NY_MAPS)]
+    pages += [(k, picture(stem, h)) for stem, k, h in (CA_TABLE, *CA_MAPS, NY_TABLE, *NY_MAPS)]
     for ch in ("NATIONAL", "WH", "REGIONAL"):
         people = cr.people_of(d, ch)
         chunks = [people[i:i + 14] for i in range(0, len(people), 14)]

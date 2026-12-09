@@ -6,9 +6,12 @@ Checks, each against a second read of the CSVs by `csv` only:
   masking    without names no names file is opened, the source mentions none, every person label is an R-key or NEW-k of the run;
   names      with a fake key,name csv every R-key on every slide is swapped (none left), a key with no name stays and is reported, the output must be under data/safe;
   script     leadership_names.ps1 holds no key and no name, and writes only under data\\safe;
-  pictures   the CA and NY/NJ/PA option tables and maps are committed PNGs on slides of their own, in order; their headlines tie to results/ca and results/ny; with names in play each says
-             "keys shown; names on the dashboard" (a picture cannot be swapped); the committed PDF is 35 pages and under 25 MB.
-The full 35-slide build (about 1.5 minutes, twice) runs with TD_SLOW=1."""
+  slides 10, 11  native text slides (no picture): California's today as held, B, A, and NY/NJ/PA's N0, N2, N1 and G0, G1, G3, every number a read of results/ca and results/ny by `csv`
+             alone, in that order, with the C line and the "Full options ... appendix" line;
+  pictures   the full CA and NY/NJ/PA option tables and the option maps are committed PNGs on slides of their own in the appendix, table before its maps; their headlines tie to results/ca
+             and results/ny; with names in play each says "keys shown; names on the dashboard" (a picture cannot be swapped); no option label (N0-N2, G0-G3) looks like an R-key;
+             the committed PDF is 37 pages and under 25 MB.
+The full 37-slide build (about 1.5 minutes, twice) runs with TD_SLOW=1."""
 import collections
 import csv
 import os
@@ -29,9 +32,9 @@ PS1 = os.path.join(ROOT, "tools", "maps", "leadership_names.ps1")
 SCEN, EST = "CA1_R105R", "CRBG"
 PDF = os.path.join(ROOT, "docs", "figures", "2026-12-08_leadership.pdf")
 MAX_MB = 25
-PICS = ["ca_table", "ny_table", "ca_B_today", "ca_B", "ca_A", "ca_C", *[f"ny_{o}" for o in ("N0", "N1", "N2", "R0", "R1", "R2", "R3")]]
-ORDER = ["title", "summary", "how", "national", "wh", "regional", "coverage", "hot", "california", "ca_table", "ny_table", "open", "options", "decisions", "divider",
-         "wh_b12w", "wh_b12", "wh_b10", "wh_compare", *PICS[2:], "NATIONAL_table_0", "WH_table_0", "REGIONAL_table_0", "REGIONAL_table_1", "method"]
+PICS = ["ca_table", "ca_B_today", "ca_B", "ca_A", "ca_C", "ny_table", *[f"ny_{o}" for o in ("N0", "N1", "N2", "G0", "G1", "G2", "G3")]]
+ORDER = ["title", "summary", "how", "national", "wh", "regional", "coverage", "hot", "california", "ca_staff", "ny_staff", "open", "options", "decisions", "divider",
+         "wh_b12w", "wh_b12", "wh_b10", "wh_compare", *PICS, "NATIONAL_table_0", "WH_table_0", "REGIONAL_table_0", "REGIONAL_table_1", "method"]
 FILES = ("gap_person.csv", "gap_cell.csv", "gap_summary.csv", "seat_plan.csv", "territory_today.csv")
 GROUP = {"COVERED": "Uncontested", "OVERLAP": "Contested", "HELD BY ANOTHER": "Transition", "GAP (HELD TODAY)": "Transition", "GAP (UNHELD)": "Open",
          "OPEN SEAT HELD": "Open", "OPEN SEAT UNHELD": "Open"}                  # the owner's mapping (2026-11-19, #153), written out here on its own
@@ -295,7 +298,7 @@ def test_ps1_holds_no_names_and_writes_under_safe():
 
 def test_picture_slides_note_the_keys():
     import leadership_pdf as lp
-    assert len(ORDER) == 35 and ORDER.index("divider") == lp.APPENDIX - 1 and [k for k in ORDER if k in PICS] == PICS
+    assert len(ORDER) == 37 and ORDER.index("divider") == lp.APPENDIX - 1 and [k for k in ORDER if k in PICS] == PICS
     stems = [x[1] for x in (lp.CA_TABLE, lp.NY_TABLE, *lp.CA_MAPS, *lp.NY_MAPS)]
     assert sorted(stems) == sorted(PICS), stems
     for stem, key, head in (lp.CA_TABLE, lp.NY_TABLE, *lp.CA_MAPS, *lp.NY_MAPS):
@@ -333,12 +336,56 @@ def test_picture_headlines_tie():
     assert "(suggested)" in lp.CA_TABLE[2] and "about $0.8B" in lp.CA_TABLE[2]
     with open(os.path.join(ROOT, "results", "ny", "2026-12-08", "summary.csv"), newline="") as fh:
         ny = list(csv.DictReader(fh))
-    left = {o: {float(r["OPEN_USD_LEFT"]) for r in ny if r["OPTION"] == o} for o in ("N0", "R0", "N2", "R1")}
-    assert left["N2"] == left["R1"] == {0.0} and min(left["N0"]) > 0.9e9 and min(left["R0"]) > 0.5e9    # NJ is open today; the two suggested options close it
-    assert [k for _, k, _ in lp.NY_MAPS] == [f"ny_{o}" for o in ("N0", "N1", "N2", "R0", "R1", "R2", "R3")]
-    assert all(h.startswith(f"Option {k[3:]}: ") for _, k, h in lp.NY_MAPS)               # "Option R1" is a regional option, not wholesaler R1: the names swap must leave it
+    left = {o: {float(r["OPEN_USD_LEFT"]) for r in ny if r["OPTION"] == o} for o in ("N0", "G0", "N2", "G1")}
+    assert left["N2"] == left["G1"] == {0.0} and min(left["N0"]) > 0.9e9 and min(left["G0"]) > 0.5e9    # NJ is open today; the two suggested options close it
+    assert [k for _, k, _ in lp.NY_MAPS] == [f"ny_{o}" for o in ("N0", "N1", "N2", "G0", "G1", "G2", "G3")]
+    assert all(h.startswith(f"Option {k[3:]}: ") and not re.search(r"\bR\d+\b", h.split(":")[0]) for _, k, h in lp.NY_MAPS)      # no option label is an R-key: the names swap needs no exception
     keys = {"R1": "Zed Quill1", "R161": "Zed Quill161"}
-    assert lp.sub(lp.NY_MAPS[4][2], keys, set()) == lp.NY_MAPS[4][2].replace("R161", "Zed Quill161") and lp.sub("R1 and R161", keys, set()) == "Zed Quill1 and Zed Quill161"
+    assert lp.NY_MAPS[4][2].startswith("Option G1: ") and lp.sub(lp.NY_MAPS[4][2], keys, set()) == lp.NY_MAPS[4][2].replace("R161", "Zed Quill161") and lp.sub("R1 and R161", keys, set()) == "Zed Quill1 and Zed Quill161"
+
+
+def test_staffing_slides_tie():
+    """Slides 10 and 11 are native text (no picture): the rows, in order, and every number a read of the committed summaries by `csv` alone."""
+    import leadership_pdf as lp
+
+    def read(country):
+        with open(os.path.join(ROOT, "results", country, "2026-12-08", "summary.csv"), newline="") as fh:
+            return list(csv.DictReader(fh))
+    ca, ny = read("ca"), read("ny")
+    b2 = lambda v: f"${v / 1e9:.2f}B"                                                          # noqa: E731
+    col = lambda rows, o, ch, c="USD": [float(r[c]) for r in rows if r["OPTION"] == o and r["CHANNEL"] == ch]      # noqa: E731
+    at = lambda fig, text: next(t for t in fig.texts if t.get_text().startswith(text))         # noqa: E731
+    # slide 10
+    fig = lp.california_staffing()
+    assert not fig.axes                                    # no picture
+    t = " ".join(" ".join(texts(fig)).split())
+    hn, hr = col(ca, "B", "NATIONAL", "HELD_TODAY_USD"), col(ca, "B", "REGIONAL", "HELD_TODAY_USD")
+    assert f"{b2(min(hn))} to {b2(max(hn))}" in t and f"{b2(min(hr))} to {b2(max(hr))}" in t, t
+    for o, a in (("B", "4N + 2R"), ("A", "5N + 2R")):
+        n, r = col(ca, o, "NATIONAL"), col(ca, o, "REGIONAL")
+        assert a == f"{len(n)}N + {len(r)}R" and a in t and b2(sum(n) / len(n)) in t and b2(sum(r) / len(r)) in t, (o, a)
+    ys = [at(fig, x).get_position()[1] for x in ("Today as held", "B: keep 4 + 2", "A: add a fifth")]
+    assert ys == sorted(ys, reverse=True) and texts(fig).count("SUGGESTED") == 1, ys           # today, B, A
+    c_reg = sum(float(r["USD"]) for r in ca if r["OPTION"] == "C" and r["CHANNEL"] == "REGIONAL")
+    assert f"C (convert R108) leaves one regional at ${c_reg / 1e9:.1f}B: appendix" in t and "$2.9B" in t
+    # slide 11
+    fig = lp.ny_staffing()
+    assert not fig.axes and texts(fig).count("SUGGESTED") == 2 and texts(fig).count("today") == 2
+    assert "Full options (including G2, the R36 re-add): appendix" in texts(fig)
+    names = [o for o in ("N0", "N2", "N1", "G0", "G1", "G3") if any(x.get_text() == o for x in fig.texts)]
+    assert names == ["N0", "N2", "N1", "G0", "G1", "G3"], names
+    ys = [at(fig, o).get_position()[1] for o in names]
+    assert ys == sorted(ys, reverse=True), ys                                                  # national block above regional, today, suggested, alternative
+    for o in names:
+        y0 = at(fig, o).get_position()[1]
+        near = lambda lo, hi: min((x for x in fig.texts if lo < x.get_position()[0] < hi), key=lambda x: abs(x.get_position()[1] - y0)).get_text()    # noqa: E731
+        each, left = near(0.6, 0.8), near(0.85, 1.0)
+        rows = [r for r in ny if r["OPTION"] == o]
+        for r in rows:
+            assert any(re.search(rf"\b{r['PERSON']}\b", ln) and b2(float(r["USD"])) in ln for ln in each.split("\n")), (o, r["PERSON"], each)
+        open_ = float(rows[0]["OPEN_USD_LEFT"])
+        assert left == (b2(open_) if open_ else "none"), (o, left)
+    assert lp.NY_BLOCKS == (("National", ("N0", "N2", "N1")), ("Regional", ("G0", "G1", "G3"))) and lp.ny_options.SUGGESTED == ("N2", "G1")
 
 
 def test_committed_deck():
@@ -360,18 +407,18 @@ def test_full_build():
     ref = os.path.join(TD_REPO, "reference", "2025")
     pages, miss = lp.build(DATA, DRAFT, RES, ref)
     keys = [k for k, _ in pages]
-    assert keys == ORDER and len(keys) == 35, keys
+    assert keys == ORDER and len(keys) == 37, keys
     assert not miss
     keyset = {r["HOLDER"] for r in rows("gap_person.csv")} | {r["HOLDER"] for r in rows("seat_plan.csv") if r["HOLDER"]}
     for k, fig in pages:
         ts = texts(fig)
         if k not in ("title", "divider"):
-            assert any(re.fullmatch(r"\d+ of 35", t) for t in ts), k                           # every slide but the two dark ones carries its number
+            assert any(re.fullmatch(r"\d+ of 37", t) for t in ts), k                           # every slide but the two dark ones carries its number
         for t in ts:
-            for tok in re.findall(r"(?<!Option )\b(?:R\d+|NEW-\d+)\b", t):                  # an option label ("Option R0") is not a person
+            for tok in re.findall(r"\b(?:R\d+|NEW-\d+)\b", t):
                 assert tok in keyset or re.fullmatch(r"NEW-\d+", tok), (k, tok)
     assert any("live dashboard demo" in t for t in texts(dict(pages)["open"]))                 # the demo follows slide 12, the open seats
-    assert keys.index("california") == 8 and keys.index("open") == 11 and keys.index("options") == 12 and keys.index("decisions") == 13
+    assert keys.index("california") == 8 and keys[9:11] == ["ca_staff", "ny_staff"] and keys.index("open") == 11 and keys.index("options") == 12 and keys.index("decisions") == 13
     assert not any(lp.NAMES_NOTE in t for k, fig in pages if k in PICS for t in texts(fig))
     dec = " ".join(" ".join(texts(dict(pages)["decisions"])).split())
     assert "California staffing" in dec and "NY, NJ, PA staffing" in dec and dec.startswith("Five decisions are coming"), dec
@@ -379,7 +426,7 @@ def test_full_build():
     pages, miss = lp.build(DATA, DRAFT, RES, ref, names=fake)
     for k, fig in pages:
         for t in texts(fig):
-            assert not re.search(r"(?<!Option )\bR\d+\b", t), (k, t)
+            assert not re.search(r"\bR\d+\b", t), (k, t)
     for k, fig in pages:
         assert (lp.NAMES_NOTE in texts(fig)) == (k in PICS), k                                  # the picture slides, and only they, say the keys stay
     maps = " ".join(t for k, fig in pages if k in ("national", "wh", "regional") for t in texts(fig))
@@ -395,7 +442,7 @@ def test_full_build():
     assert lp.main(["--run", DATA, "--results", RES, "--draft", DRAFT, "--ref", ref, "--names", names, "--out", out]) == 0
     raw = open(out, "rb").read()
     assert raw[:5] == b"%PDF-" and 100_000 < len(raw) < MAX_MB * 1e6, len(raw)
-    assert len(re.findall(rb"/Type\s*/Page\b", raw)) == 35
+    assert len(re.findall(rb"/Type\s*/Page\b", raw)) == 37
 
 
 if __name__ == "__main__":

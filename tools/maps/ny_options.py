@@ -1,11 +1,13 @@
 """tools/maps/ny_options.py (issue #154): the New York / New Jersey / Pennsylvania staffing options, at ZIP level, national and regional apart.
 
-    $TD_REPO/.venv/bin/python3 tools/maps/ny_options.py [--data DIR] [--out results/ny/2026-12-08] [--figs docs/figures] [--only N2 R1]
+    $TD_REPO/.venv/bin/python3 tools/maps/ny_options.py [--data DIR] [--out results/ny/2026-12-08] [--figs docs/figures] [--only N2 G1]
     from a PDF script:  ny_options.pages(pdf, run)   (the table first, then one map per option)
 
 Owner, 2026-12-08: "lets look at all options before settling on anything but be sure to note what your suggestions are anyways".  Inputs: the owner's 2026-12-08 run
 (gap_cell, territory_today, gap_person, gap_load, seat_plan; masked: R-keys and $ only), scenario CA1_R105R, the CRBG estimate, no fixed annuity; the WH plan b12w
 (results/wh/2026-12-08/b12w) for where a WH person is assigned; the channel rule (#155, tools/channel_rule.csv).
+
+Options are N0-N2 (national) and G0-G3 (regional): G, not R, because R1, R2 and R3 are wholesaler keys.
 
 Pools (channel $, per ZIP).  A cell of gap_cell.csv is a national-firm dollar when the rule gives it to NATIONAL with everyone assigned (NATIONAL (CHASE), WELLS FI, WELLS WH),
 a bank dollar when it gives it to REGIONAL (FI, and WH where no WH person is assigned).  The WH plan covers NY, NJ and PA, so the regional pool is bank $ only.  The national
@@ -54,7 +56,7 @@ RULE = os.path.join(ROOT, "tools", "channel_rule.csv")
 WH_PLAN = os.path.join(ROOT, "results", "wh", DATE, "b12w", "wh_ledger.csv.gz")
 ROLE = {"NATIONAL": "NATIONAL", "REGIONAL": "WIFI"}         # territory_today.csv ROLE of a channel's people
 TERR = {"NATIONAL": ("WH", "FI"), "REGIONAL": ("FI",)}      # the fine channels of a person's territory today that their pool is made of
-SUGGESTED = ("N2", "R1")
+SUGGESTED = ("N2", "G1")
 # option -> channel, the blocks (people, states, pin {state: person}), the one-line words
 OPTIONS = {
     "N0": dict(channel="NATIONAL", blocks=[(("R11", "R113"), ("NY",), {}), (("R95",), ("PA",), {})],
@@ -63,13 +65,13 @@ OPTIONS = {
                words="R95 adds New Jersey to Pennsylvania; R11 and R113 split New York"),
     "N2": dict(channel="NATIONAL", blocks=[(("R11", "R113"), ("NY", "NJ"), {}), (("R95",), ("PA",), {})],
                words="R11 and R113 add New Jersey and split it with New York; R95 keeps Pennsylvania"),
-    "R0": dict(channel="REGIONAL", blocks=[(("R41", "R161"), ("NY",), {}), (("R128",), ("PA",), {})],
+    "G0": dict(channel="REGIONAL", blocks=[(("R41", "R161"), ("NY",), {}), (("R128",), ("PA",), {})],
                words="Today: R41 and R161 share New York, R128 has Pennsylvania, New Jersey banks are open"),
-    "R1": dict(channel="REGIONAL", blocks=[(("R41", "R161"), ("NY", "NJ"), {"NJ": "R161"}), (("R128",), ("PA",), {})],
+    "G1": dict(channel="REGIONAL", blocks=[(("R41", "R161"), ("NY", "NJ"), {"NJ": "R161"}), (("R128",), ("PA",), {})],
                words="R161 takes New Jersey banks and part of New York; R41 keeps most of New York"),
-    "R2": dict(channel="REGIONAL", blocks=[(("R41", "R161"), ("NY",), {}), (("R36",), ("NJ",), {}), (("R128",), ("PA",), {})],
+    "G2": dict(channel="REGIONAL", blocks=[(("R41", "R161"), ("NY",), {}), (("R36",), ("NJ",), {}), (("R128",), ("PA",), {})],
                words="R36 is re-added for New Jersey; R41 and R161 split New York"),
-    "R3": dict(channel="REGIONAL", blocks=[(("R41", "R161"), ("NY", "NJ"), {"NJ": "R41"}), (("R128",), ("PA",), {})],
+    "G3": dict(channel="REGIONAL", blocks=[(("R41", "R161"), ("NY", "NJ"), {"NJ": "R41"}), (("R128",), ("PA",), {})],
                words="R41 adds New Jersey; R161 keeps the rest of New York"),
 }
 LEDGER_COLS = ["ZIP", "CHANNEL", "PERSON", "USD"]
@@ -200,7 +202,7 @@ def reach_pass(owner, adj, mass, pinned, tau, max_moves=2000):
                         cands.append((-gain, len(chain), chain[0], h, l, chain))
         cands.sort(key=lambda c: c[:5])
         done = False
-        for cap in (2, 4, 8):                                          # short chains only: a longer one draws a tendril (R3, first run)
+        for cap in (2, 4, 8):                                          # short chains only: a longer one draws a tendril (G3, first run)
             for _, n, _, h, l, chain in [c for c in cands if c[1] <= cap][:200]:
                 was = {z: j for z, j in owner.items() if j in (h, l)}
                 before = {j: len(audit.district_pieces({z: o for z, o in was.items() if o == j}, adj, mass)[j]) for j in (h, l)}
@@ -425,7 +427,7 @@ def facts(built):
 
 
 def option_figure(built, name):
-    """The matplotlib Figure of option `name`: NY NJ PA and a New York City inset, each person in their own colour, labelled R-key, $, load; a plain headline; SUGGESTED on N2 and R1."""
+    """The matplotlib Figure of option `name`: NY NJ PA and a New York City inset, each person in their own colour, labelled R-key, $, load; a plain headline; SUGGESTED on N2 and G1."""
     import collections as C
     import shapely
     import wh_grow_figs as figs
@@ -509,7 +511,7 @@ def table_figure(built):
     import wh_review_pdf as wr
     fa = facts(built)
     fig = wr.blank("New York, New Jersey, Pennsylvania: the staffing options side by side",
-                   "CRBG estimate, no fixed annuity, CA1_R105R, run 2026-12-08.  Target $1.25B a person ± 15%.  National and regional are separate channels: pick one of N, one of R.")
+                   "CRBG estimate, no fixed annuity, CA1_R105R, run 2026-12-08.  Target $1.25B a person ± 15%.  National and regional are separate channels: pick one of N, one of G.")
     head = ["option", "what it does", "people and $ each (national / regional)", "all in band?", "NJ open $ left", "today's overlap resolved?", "kept of today"]
     body, shade = [], []
     for name, f in fa.items():
@@ -525,9 +527,9 @@ def table_figure(built):
     h = 0.082
     y = wr.grid(fig, 0.02, 0.87, [0.095, 0.22, 0.25, 0.09, 0.09, 0.115, 0.08], h, head, body, shade, fs=10.5, header_fs=10.5)
     wr.para(fig, 0.02, y - 0.02, ("N3 (a re-add for NJ national) is not made: " + n3 + ".  " if n3 else "") +
-            "Suggested rows are shaded violet: N2 (R11 and R113 take New Jersey with New York) with R1 (R161 takes New Jersey banks and part of New York).  "
+            "Suggested rows are shaded violet: N2 (R11 and R113 take New Jersey with New York) with G1 (R161 takes New Jersey banks and part of New York).  "
             "Every option gives each ZIP to one person, so each resolves today's overlap: $0.52B of national $ in NYC, $0.54B of regional $ in upstate NY, not NYC; 'kept of today' is the $ of the ZIPs a person held and still holds, over all they held.  "
-            "NJ open $ left: national-firm $ in the N rows, bank $ in the R rows.  Regional $ is bank $ only (the WH plan b12w holds the wirehouses); where an option leaves NJ without a national (N0) the rule would also give NJ's national-firm $ to a regional person there.",
+            "NJ open $ left: national-firm $ in the N rows, bank $ in the G rows.  Regional $ is bank $ only (the WH plan b12w holds the wirehouses); where an option leaves NJ without a national (N0) the rule would also give NJ's national-firm $ to a regional person there.",
             175, 11)
     return fig
 

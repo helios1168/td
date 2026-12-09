@@ -6,7 +6,7 @@ bottom-right corner: kept share well under 0.5.  A re-add (holds nothing) is see
 REAL (the owner's 2026-12-08 run, $TD_REPO/data/safe/run_2026-12-08; a missing folder prints SKIP): the committed ledgers in results/ny/2026-12-08 against
 (a) one owner per ZIP and channel over every ZIP of NY NJ PA, (b) gap_cell.csv and tools/channel_rule.csv read again here by `csv` alone, (c) audit.district_pieces on the ledger
 (M1: one piece each), (d) only R-keys (and OPEN), in the files and on the figures' text, (e) the build run again gives the same ledgers, (f) the seeding mutation on N2 lowers the
-kept share below the bar the real run clears, (g) the brief's "today" figures, (h) N3 is not made because seat_plan.csv offers no national for NJ, (i) `pages` writes the table first."""
+kept share below the bar the real run clears, (g) the brief's "today" figures, (h) N3 is not made because seat_plan.csv offers no national for NJ, (i) `pages` writes the table first, (j) no option label looks like a wholesaler R-key (R1, R2, R3 are keys)."""
 import collections
 import csv
 import os
@@ -20,7 +20,7 @@ SRC = ROOT / "tools" / "maps" / "ny_options.py"
 TD_REPO = os.environ.get("TD_REPO", str(ROOT))
 DATA = os.path.join(TD_REPO, "data", "safe", "run_2026-12-08")
 OUT = ROOT / "results" / "ny" / "2026-12-08"
-OPTS = ["N0", "N1", "N2", "R0", "R1", "R2", "R3"]
+OPTS = ["N0", "N1", "N2", "G0", "G1", "G2", "G3"]
 SCEN = "CA1_R105R"
 
 
@@ -214,10 +214,10 @@ def test_only_r_keys_appear():
         assert {r["PERSON"] for r in csv.DictReader(f)} <= holders
     built = no.build(DATA)
     from matplotlib.text import Text
-    for stem, fig in [("table", no.table_figure(built))] + [(n, no.option_figure(built, n)) for n in ("N2", "R1")]:
+    for stem, fig in [("table", no.table_figure(built))] + [(n, no.option_figure(built, n)) for n in ("N2", "G1")]:
         text = " ".join(t.get_text() for t in fig.findobj(Text))
         keys = set(re.findall(r"\bR\d+\b", text))
-        assert keys <= holders | set(OPTS), (stem, keys - holders)            # R0..R3 are also the options' names
+        assert keys <= holders | set(OPTS), (stem, keys - holders)            # the options are N0-N2, G0-G3: no option name is an R-key
 
 
 def test_build_reproduces_the_committed_ledgers():
@@ -285,4 +285,12 @@ def test_pages_writes_the_table_first_then_each_option():
     assert n == 8 == len(rec.figs)
     assert heads[0].startswith("New York, New Jersey, Pennsylvania") and [h.split("  ·  ")[0] for h in heads[1:]] == OPTS, heads
     text = " ".join(t.get_text() for f in rec.figs[1:] for t in f.findobj(Text))
-    assert text.count("SUGGESTED") >= 2 and no.SUGGESTED == ("N2", "R1")
+    assert text.count("SUGGESTED") >= 2 and no.SUGGESTED == ("N2", "G1")
+
+
+def test_no_option_label_is_an_r_key():
+    """The regional options are G0-G3: R1, R2 and R3 are also wholesaler keys."""
+    assert list(no.OPTIONS) == OPTS and not [o for o in no.OPTIONS if re.search(r"\bR\d+\b", o)]
+    assert not [f for f in [*OUT.glob("*_ledger.csv"), *(ROOT / "docs" / "figures").glob("2026-12-08_ny_options_*.png")] if re.search(r"(^|_)R\d+[_.]", f.name)]
+    with open(OUT / "summary.csv", newline="") as f:
+        assert {r["OPTION"] for r in csv.DictReader(f)} == set(OPTS)
