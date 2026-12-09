@@ -76,8 +76,8 @@ def core():
     return _CACHE["core"]
 
 
-def node_engine(body, names=None):
-    """The JSON a JS expression returns, run with `P` (the page's data, `names` {key: name} in it when given) and `E` (makeEngine(P)) in scope under node; None with a SKIP line when there is no node."""
+def node_engine(body, names=None, page=None):
+    """The JSON a JS expression returns, run with `P` (the page's data, `names` {key: name} in it when given) and `E` (makeEngine(P)) in scope under node (`page`: the data of a built page, whose ZIPs are ordered and placed by its shapes, instead of the run's core); None with a SKIP line when there is no node."""
     node = shutil.which("node")
     if not node:
         print("SKIP  the engine under node: no node")
@@ -85,7 +85,7 @@ def node_engine(body, names=None):
     with tempfile.TemporaryDirectory() as tmp:
         data, runner = os.path.join(tmp, "p.json"), os.path.join(tmp, "run.mjs")
         with open(data, "w") as f:
-            json.dump({**core(), "names": names or {}}, f)
+            json.dump({**(page or core()), "names": names or {}}, f)
         with open(runner, "w") as f:
             f.write("""import fs from 'node:fs'; import vm from 'node:vm';
 const [, , js, data, body] = process.argv;
@@ -630,8 +630,9 @@ const holders = (firm, ci, z) => { const h = new Set(); for (const f of firm ===
 const NAMES = ['stays_open', 'unchanged', 'overlap', 'new', 'moves', 'shared', 'becomes_open'];     // the spec's types, by the engine's numbers
 function raw(now, base, firm, cis, set) {                // one pass over the area's (ZIP, channel) cells
   const r = {chanPlan: 0, chanToday: 0, owned: 0, shared: 0, open: 0, todaySum: 0, one: 0, multi: 0, none: 0, per: new Map(), types: NAMES.map(() => ({n: 0, usd: 0, own: 0})),
-             movesGive: 0, overlapGive: 0, openGive: 0, sharedGive: 0, keptUp: 0, keptDown: 0, gains: 0, gives: 0, cellOwn: 0, pplMovesOwn: 0, pplNewOwn: 0};
+             movesGive: 0, overlapGive: 0, openGive: 0, sharedGive: 0, keptUp: 0, keptDown: 0, gains: 0, gives: 0, cellOwn: 0, pplMovesOwn: 0, pplNewOwn: 0, pp: new Map()};
   const row = (k, ci) => { const id = k + '|' + ci; if (!r.per.has(id)) r.per.set(id, [0, 0, 0]); return r.per.get(id); };
+  const pp = (k, ci) => { const id = k + '|' + ci; if (!r.pp.has(id)) r.pp.set(id, {gMove: 0, gNew: 0, gKept: 0, lMove: 0, lOverlap: 0, lOpen: 0, lShared: 0, lKept: 0, gains: 0, gives: 0}); return r.pp.get(id); };      // one person's gains and give-ups, by part
   for (const ci of cis) for (let z = 0; z < P.zips.length; z++) {
     if (P.zst[z] < 0 || set && !set.has(P.zst[z])) continue;
     const own = now.usd[ci][z], all = own + now.openNat[ci][z], o = now.own[ci][z], w = base.usd[ci][z] + base.openNat[ci][z], h = holders(firm, ci, z), hb = holders('both', ci, z);
@@ -643,15 +644,16 @@ function raw(now, base, firm, cis, set) {                // one pass over the ar
     const name = o === -3 ? 'shared' : o >= 0 ? (h.has(o) ? (h.size > 1 ? 'overlap' : 'unchanged') : (h.size ? 'moves' : 'new')) : (h.size ? 'becomes_open' : 'stays_open'), m = r.types[NAMES.indexOf(name)];
     m.n++; m.usd += all; if (o >= 0) m.own += own;
     const pn = o === -3 ? 'shared' : o >= 0 ? (hb.has(o) ? (hb.size > 1 ? 'overlap' : 'unchanged') : (hb.size ? 'moves' : 'new')) : (hb.size ? 'becomes_open' : 'stays_open');     // the type from everyone's own holdings
-    if (pn === 'moves') { r.movesGive += w * hb.size; r.pplMovesOwn += own; }
-    if (pn === 'new') r.pplNewOwn += own;
-    if (pn === 'overlap') r.overlapGive += w * (hb.size - 1);
-    if (pn === 'becomes_open') r.openGive += w * hb.size;
-    if (pn === 'shared') r.sharedGive += w * hb.size;
-    if (pn === 'overlap' || pn === 'unchanged') { const d = own - w; if (d > 0) r.keptUp += d; else r.keptDown -= d; }
-    for (const k of new Set([...hb, ...(o >= 0 ? [o] : [])])) { const d = (k === o ? own : 0) - (hb.has(k) ? w : 0); if (d > 0) r.gains += d; else r.gives -= d; }   // a person's b - a for the cell
+    if (pn === 'moves') { r.movesGive += w * hb.size; r.pplMovesOwn += own; pp(o, ci).gMove += own; for (const k of hb) pp(k, ci).lMove += w; }
+    if (pn === 'new') { r.pplNewOwn += own; pp(o, ci).gNew += own; }
+    if (pn === 'overlap') { r.overlapGive += w * (hb.size - 1); for (const k of hb) if (k !== o) pp(k, ci).lOverlap += w; }
+    if (pn === 'becomes_open') { r.openGive += w * hb.size; for (const k of hb) pp(k, ci).lOpen += w; }
+    if (pn === 'shared') { r.sharedGive += w * hb.size; for (const k of hb) pp(k, ci).lShared += w; }
+    if (pn === 'overlap' || pn === 'unchanged') { const d = own - w; if (d > 0) { r.keptUp += d; pp(o, ci).gKept += d; } else { r.keptDown -= d; pp(o, ci).lKept -= d; } }
+    for (const k of new Set([...hb, ...(o >= 0 ? [o] : [])])) { const d = (k === o ? own : 0) - (hb.has(k) ? w : 0); if (d > 0) { r.gains += d; pp(k, ci).gains += d; } else { r.gives -= d; pp(k, ci).gives -= d; } }   // a person's b - a for the cell
   }
   r.per = [...r.per].map(([id, a]) => [id, ...a]);
+  r.pp = Object.fromEntries(r.pp);
   return r;
 }
 """
@@ -665,12 +667,15 @@ TABLE_JS = "(() => {" + RAW_JS + """return (() => {
 })(); })()"""
 CHANGE_JS = "(() => {" + RAW_JS + """return (() => {
   const base = E.run(%(defaults)s, true), out = [];
-  for (const [choices, area, firm, cis] of %(cases)s) {
-    const now = E.run({...%(defaults)s, ...choices}), set = SET(area), inArea = set ? (z) => set.has(P.zst[z]) : null, ch = E.changes(now, base, firm), x = E.changeSums(ch, E.changes(now, base, 'both'), cis, inArea), t = E.table(now, base, cis, inArea, 'compare');
+  for (const [choices, area, firm, cis, view, who] of %(cases)s) {
+    const now = E.run({...%(defaults)s, ...choices}), set = SET(area), inArea = set ? (z) => set.has(P.zst[z]) : null, ch = E.changes(now, base, firm), t = E.table(now, base, cis, inArea, view), all = t.rows;
+    let keep = who;                                      // the filter: keys, or 'auto' = the biggest giver, the biggest gainer and the biggest owner of the view's rows (the page keeps the filter's rows only)
+    if (who === 'auto') { const top = (f) => all.slice().sort((a, b) => f(b) - f(a))[0]; keep = [...new Set([top((r) => r.give), top((r) => r.gain), top((r) => r.plan)].filter(Boolean).map((r) => P.keys[r.k]))]; }
+    const rows = keep ? all.filter((r) => keep.includes(P.keys[r.k])) : all, x = E.changeSums(ch, rows, cis, inArea);
     let coloured = 0;                                    // the $ of the cells the map would colour: the ones whose type is a change, read from the engine's per-cell arrays
     for (const ci of cis) for (let z = 0; z < P.zips.length; z++) if (ch.typ[ci][z] >= 2 && (!set || set.has(P.zst[z]))) coloured += ch.usd[ci][z];
     const states = set ? [...set] : P.states.map((_, i) => i), cls = (res) => cis.reduce((a, ci) => a + E.classUsd(res, states, ci).reduce((p, q) => p + q, 0), 0), open = (res) => cis.reduce((a, ci) => a + E.classUsd(res, states, ci)[3], 0);
-    out.push({ix: raw(now, base, firm, cis, set), by: x.by, changed: x.changed, total: x.total, coloured, rows: t.rows.map((r) => [r.k, r.ci, r.today, r.plan, r.gain, r.give]), rest: t.rest, gain: x.gain, give: x.give,
+    out.push({ix: raw(now, base, firm, cis, set), by: x.by, changed: x.changed, total: x.total, coloured, rows: rows.map((r) => [r.k, r.ci, r.today, r.plan, r.gain, r.give]), nAll: all.length, rest: t.rest, gain: x.gain, give: x.give,
               classes: {plan: cls(now), today: cls(base), openPlan: open(now)}});
   }
   return out;
@@ -811,39 +816,53 @@ def test_changes_only_gives_each_cell_one_type_and_its_dollars_tie_exactly():
     of the cells the map colours; the people's gains over the table are moves + new coverage + $ added to ZIPs they keep; their give-ups are moves (each holder) + overlap resolved (the others) + becomes
     open + shared, not yet split + $ taken from ZIPs they keep; today $ - gives up + gains = plan $ for every person; the side panel's class $ add up to the table's plan $ + shared + open (and today's
     to held by one + two or more + no one).  (The $ a ZIP moves between channels when the WH plan takes part of it is in gains or give-ups of whoever keeps the ZIP: `kept` below; the brief's
-    two identities lack that term: under the base choices, with both firms' holders, it is 927 cells and $3.0B net.)"""
+    two identities lack that term: under the base choices, with both firms' holders, it is 927 cells and $3.0B net.)
+    VIEW AND FILTER (reviewer, 2026-12-09): the side's second block is the table's rows as rendered, so the ties above also run for the Plan table (the owners and sharers only) and for a filtered pane
+    (three people: the biggest giver, gainer and owner): the side's gains and give-ups, part by part, equal the same people's parts worked out again from the raw arrays, and the table's total row."""
     if not have_run():
         return
-    cases = [[c, a, f, cis] for c in ({}, OTHER) for a in AREAS for f in ("CRBG", "both") for cis in ([0], [1], [2], [0, 1, 2])]
+    CELLS = [(c, a, cis) for c in ({}, OTHER) for a in AREAS for cis in ([0], [1], [2], [0, 1, 2])]
+    cases = ([[c, a, f, cis, "compare", None] for c, a, cis in CELLS for f in ("CRBG", "both")]       # the whole table (Compare lists everyone), both firms' switch settings
+             + [[c, a, "both", cis, "plan", None] for c, a, cis in CELLS]                          # the Plan table: the owners and sharers only (a person who only holds today is not a row)
+             + [[c, a, "both", cis, v, "auto"] for c, a, cis in CELLS for v in ("plan", "compare")])   # a filtered pane: the filter's people only
     got = run_js(CHANGE_JS, cases)
     if got is None:
         return
     names = ["stays_open", "unchanged", "overlap", "new", "moves", "shared", "becomes_open"]
-    kept_seen, shared_seen, open_seen, overlap_seen = 0, 0, 0, 0
+    kept_seen, shared_seen, open_seen, overlap_seen, plan_hides, filter_bites = 0, 0, 0, 0, 0, 0
     for case, g in zip(cases, got):
-        ix, by, tag = g["ix"], g["by"], case[:4]
+        ix, by, view, who, tag = g["ix"], g["by"], case[4], case[5], case[:6]
         for t, name in enumerate(names):
             mine = ix["types"][t]
             assert by[t]["n"] == mine["n"] and near(by[t]["usd"], mine["usd"]) and near(by[t]["own"], mine["own"]), (tag, name, by[t], mine)
         changed = sum(ix["types"][t]["usd"] for t in (2, 3, 4, 5, 6))
         assert near(g["changed"], changed) and near(g["changed"], g["coloured"]), (tag, g["changed"], changed, g["coloured"])            # the side's total changed $ = the coloured cells' $
         assert near(g["total"], sum(m["usd"] for m in ix["types"])) and near(g["total"], ix["chanPlan"]), (tag, g["total"], ix["chanPlan"])      # all the types are the area's $, once
-        gain = sum(r[4] for r in g["rows"]); give = sum(r[5] for r in g["rows"])
-        own = lambda name: ix["types"][names.index(name)]["own"]
-        assert near(gain, ix["pplMovesOwn"] + ix["pplNewOwn"] + ix["keptUp"]) and near(gain, ix["gains"]), (tag, gain, ix["pplMovesOwn"], ix["pplNewOwn"], ix["keptUp"])
-        assert near(give, ix["movesGive"] + ix["overlapGive"] + ix["openGive"] + ix["sharedGive"] + ix["keptDown"]) and near(give, ix["gives"]), (tag, give)
-        assert near(g["gain"]["move"], ix["pplMovesOwn"]) and near(g["gain"]["neu"], ix["pplNewOwn"]) and near(g["gain"]["kept"], ix["keptUp"]), (tag, g["gain"])      # the side panel says it too
-        assert near(g["give"]["move"], ix["movesGive"]) and near(g["give"]["overlap"], ix["overlapGive"]) and near(g["give"]["open"], ix["openGive"]) and near(g["give"]["shared"], ix["sharedGive"]) and near(g["give"]["kept"], ix["keptDown"]), (tag, g["give"])
+        gain = sum(r[4] for r in g["rows"]); give = sum(r[5] for r in g["rows"])                  # the table's total row: the rows that are rendered (the view's, the filter's)
+        parts = [ix["pp"].get(f"{r[0]}|{r[1]}", {}) for r in g["rows"]]
+        tot = lambda f: sum(p.get(f, 0) for p in parts)                                          # the same people's parts, worked out again from the raw arrays
+        assert near(gain, tot("gains")) and near(give, tot("gives")), (tag, gain, tot("gains"), give, tot("gives"))
+        gs, ls = g["gain"], g["give"]
+        assert near(gs["move"], tot("gMove")) and near(gs["neu"], tot("gNew")) and near(gs["kept"], tot("gKept")), (tag, gs)                    # the side panel's blocks are those people's
+        assert near(ls["move"], tot("lMove")) and near(ls["overlap"], tot("lOverlap")) and near(ls["open"], tot("lOpen")) and near(ls["shared"], tot("lShared")) and near(ls["kept"], tot("lKept")), (tag, ls)
+        assert near(gs["move"] + gs["neu"] + gs["kept"], gain) and near(ls["move"] + ls["overlap"] + ls["open"] + ls["shared"] + ls["kept"], give), (tag, gs, ls, gain, give)      # side = table, to the cent
+        if view == "compare" and who is None:                                                   # everyone is a row: the area's totals
+            assert near(gain, ix["pplMovesOwn"] + ix["pplNewOwn"] + ix["keptUp"]) and near(gain, ix["gains"]), (tag, gain, ix["pplMovesOwn"], ix["pplNewOwn"], ix["keptUp"])
+            assert near(give, ix["movesGive"] + ix["overlapGive"] + ix["openGive"] + ix["sharedGive"] + ix["keptDown"]) and near(give, ix["gives"]), (tag, give)
+        plan_hides += view == "plan" and who is None and ix["gives"] - give > 1e6                 # Plan's rows leave the people who only hold today out, and so do the side's give-ups now
+        filter_bites += who is not None and len(g["rows"]) < g["nAll"]
         for r in g["rows"]:
-            assert near(r[2] - r[5] + r[4], r[3]), (tag, r)                                                                                  # today - gives up + gains = plan, for everyone
+            assert near(r[2] - r[5] + r[4], r[3]), (tag, r)                                       # today - gives up + gains = plan, for everyone
         cl, rest = g["classes"], g["rest"]
-        assert near(cl["plan"], sum(r[3] for r in g["rows"]) + rest["plan"]["shared"] + rest["plan"]["open"]) and near(cl["today"], rest["today"]["one"] + rest["today"]["multi"] + rest["today"]["none"]), (tag, cl, rest)
-        assert cl["openPlan"] >= rest["plan"]["open"] - 0.005, (tag, cl, rest["plan"])                                                       # the Open class has the open $ (and owned ZIPs no one holds)
+        if who is None:
+            assert near(cl["plan"], sum(r[3] for r in g["rows"]) + rest["plan"]["shared"] + rest["plan"]["open"]) and near(cl["today"], rest["today"]["one"] + rest["today"]["multi"] + rest["today"]["none"]), (tag, cl, rest)
+        assert cl["openPlan"] >= rest["plan"]["open"] - 0.005, (tag, cl, rest["plan"])           # the Open class has the open $ (and owned ZIPs no one holds)
         kept_seen += ix["keptUp"] + ix["keptDown"] > 1e6
         shared_seen += ix["types"][5]["n"] > 0
         open_seen += ix["types"][6]["n"] > 0
         overlap_seen += ix["types"][2]["n"] > 0
     assert kept_seen and shared_seen and open_seen and overlap_seen, (kept_seen, shared_seen, open_seen, overlap_seen)       # every type was seen, so none of the ties was empty
+    assert plan_hides and filter_bites, (plan_hides, filter_bites)                                  # the Plan table does leave someone out and the filter does narrow it: the two cases of the bug
 
 
 def test_the_page_says_wifi_scenarios_and_what_it_shows_in_the_footer():
@@ -946,13 +965,17 @@ def test_changes_only_in_chromium_shows_the_types_and_the_page_ties_to_the_engin
     map dims the unchanged ZIPs; the legend names the types."""
     if not have_geo() or chromium() is None:
         return
-    want = node_engine(f"""(() => {{ const base = E.run({DEFAULTS}, true), now = E.run({DEFAULTS}), set = new Set([P.states.findIndex((x) => x.id === 'NJ')]); const x = E.changeSums(E.changes(now, base, 'CRBG'), E.changes(now, base, 'both'), [0], (z) => set.has(P.zst[z]));
-      return {{by: x.by.map((r) => r.usd), changed: x.changed, gain: x.gain.move + x.gain.neu + x.gain.kept, give: x.give.move + x.give.overlap + x.give.open + x.give.shared + x.give.kept}}; }})()""")
+    want = node_engine(f"""(() => {{ const base = E.run({DEFAULTS}, true), now = E.run({DEFAULTS}), nj = new Set([P.states.findIndex((x) => x.id === 'NJ')]);
+      const side = (area, view) => {{ const inArea = area && ((z) => area.has(P.zst[z])), rows = E.table(now, base, [0], inArea, view).rows, x = E.changeSums(E.changes(now, base, 'CRBG'), rows, [0], inArea);
+        return {{by: x.by.map((r) => r.usd), changed: x.changed, gain: x.gain.move + x.gain.neu + x.gain.kept, give: x.give.move + x.give.overlap + x.give.open + x.give.shared + x.give.kept}}; }};
+      return {{nj: side(nj, 'compare'), plan: side(null, 'plan')}}; }})()""")
     if want is None:
         return
     d = ("--dump=({types: [...document.querySelectorAll('#chg tbody tr[data-t]')].map((r) => [+r.dataset.t, +r.children[2].dataset.v]), changed: document.querySelector('#chg-total') ? +document.querySelector('#chg-total').children[2].dataset.v : null,"
          " ids: [...document.querySelectorAll('#chg tbody tr[data-t]')].map((r) => r.textContent.replace(/\\s+/g, ' ')), legend: document.querySelector('#legend').textContent, dim: +document.body.dataset.dim, zips: +document.body.dataset.zips,"
          " toggle: document.querySelector('#chgseg') && !document.querySelector('#chgseg').hidden ? document.querySelector('#chgseg button').getAttribute('aria-pressed') : 'hidden', hash: location.hash,"
+         " head: document.querySelector('#chg') ? document.querySelector('#chg').previousElementSibling.textContent : '', chgcols: [...document.querySelectorAll('#chg thead th')].map((h) => h.textContent.trim()),"
+         " chgtotal: document.querySelector('#chg-total td').textContent, ties: document.querySelector('#chg-ties') ? [+document.querySelector('#chg-ties').dataset.gain, +document.querySelector('#chg-ties').dataset.give] : null,"
          " cols: [...document.querySelectorAll('#cmp thead th')].map((h) => h.textContent.trim()),"
          " rows: [...document.querySelectorAll('#cmp tbody tr[data-k]')].map((r) => [+r.querySelector('[data-c=today]').dataset.v, +r.querySelector('[data-c=plan]').dataset.v, +r.querySelector('[data-c=gain]').dataset.v, +r.querySelector('[data-c=give]').dataset.v]),"
          " total: (() => { const t = document.querySelector('#cmp tr.total'); return [+t.querySelector('[data-c=gain]').dataset.v, +t.querySelector('[data-c=give]').dataset.v]; })()})")
@@ -963,12 +986,128 @@ def test_changes_only_in_chromium_shows_the_types_and_the_page_ties_to_the_engin
     assert off["toggle"] and not off["chg"] and not off["gain"], off
     assert on["toggle"] == "true" and "chg=1" in on["hash"] and on["dim"] > 0 and on["zips"] > 100, on
     assert [t for t, _ in on["types"]] == [4, 3, 2, 6, 5, 1, 0], on["types"]                                                    # moves, new coverage, overlap, becomes open, shared, then unchanged and stays open
-    assert all(near(v, want["by"][t], 0.01) for t, v in on["types"]) and near(on["changed"], want["changed"], 0.01), (on["types"], want)       # the side panel is the engine's, to the cent
+    assert all(near(v, want["nj"]["by"][t], 0.01) for t, v in on["types"]) and near(on["changed"], want["nj"]["changed"], 0.01), (on["types"], want["nj"])       # the side panel is the engine's, to the cent
     assert near(sum(v for t, v in on["types"] if t >= 2), on["changed"], 0.01), "the total changed is the five types'"
-    assert "Gains $" in on["cols"] and "Gives up $" in on["cols"] and near(on["total"][0], want["gain"], 0.01) and near(on["total"][1], want["give"], 0.01), (on["total"], want)
+    assert "Gains $" in on["cols"] and "Gives up $" in on["cols"] and near(on["total"][0], want["nj"]["gain"], 0.01) and near(on["total"][1], want["nj"]["give"], 0.01), (on["total"], want["nj"])
     assert all(near(t - gv + g, p, 0.01) for t, p, g, gv in on["rows"]), on["rows"]
     assert all(w in on["legend"] for w in ("Moves to the new owner", "New coverage", "Overlap resolved", "Becomes open", "Shared, not yet split")), on["legend"]
-    assert plan["toggle"] == "true" and "What changes" in plan["ids"][0] or plan["types"], plan
-    assert plan["types"] and plan["dim"] > 0, plan                                                                               # usable in Plan too
+    for page in (on, plan):                                                                      # the side panel's words: the $ is the plan's, and the total says so
+        assert page["head"].startswith("What changes on the map") and page["chgcols"][-1] == "Plan $" and page["chgtotal"] == "Plan $ in changed cells", (page["head"], page["chgcols"], page["chgtotal"])
+    assert plan["toggle"] == "true" and "chg=1" in plan["hash"] and plan["dim"] > 0 and plan["zips"] > 100, plan                          # usable in Plan too
+    assert [t for t, _ in plan["types"]] == [4, 3, 2, 6, 5, 1, 0], plan["types"]
+    assert all(near(v, want["plan"]["by"][t], 0.01) for t, v in plan["types"]) and near(plan["changed"], want["plan"]["changed"], 0.01), (plan["types"], want["plan"])
+    assert near(plan["total"][0], want["plan"]["gain"], 0.01) and near(plan["total"][1], want["plan"]["give"], 0.01), (plan["total"], want["plan"])      # Plan's table total is the engine's
+    assert plan["ties"] and near(plan["ties"][0], plan["total"][0], 0.01) and near(plan["ties"][1], plan["total"][1], 0.01), (plan["ties"], plan["total"])    # and the side's second block is the table's total
+    assert on["ties"] and near(on["ties"][0], on["total"][0], 0.01) and near(on["ties"][1], on["total"][1], 0.01), (on["ties"], on["total"])
     assert not toggled["chg"] and toggled["toggle"] and not toggled["gain"], toggled                                             # the toggle turns it off again
     assert not today["toggle"] and not today["chg"] and not today["gain"] and today["dim"] == 0, today                          # Today has no changes to show
+
+
+# ---------------------------------------------------------------- the reviewer's findings on the dashboard (2026-12-09): one reproduction each
+
+TIES = ("--dump=({ties: document.querySelector('#chg-ties') ? [+document.querySelector('#chg-ties').dataset.gain, +document.querySelector('#chg-ties').dataset.give] : null,"
+        " total: (() => { const t = document.querySelector('#cmp tr.total'); return [+t.querySelector('[data-c=gain]').dataset.v, +t.querySelector('[data-c=give]').dataset.v]; })(),"
+        " rows: [...document.querySelectorAll('#cmp tbody tr[data-k]')].map((r) => [r.dataset.k, +r.querySelector('[data-c=gain]').dataset.v, +r.querySelector('[data-c=give]').dataset.v]),"
+        " text: document.querySelector('#chg-ties') ? document.querySelector('#chg-ties').textContent : '', dim: +document.body.dataset.dim, hash: location.hash})")
+
+
+def test_the_side_panels_gains_and_give_ups_are_the_tables_in_nj_national_plan_and_a_filtered_pane():
+    """REVIEWER: NJ, national, Plan, Changes only showed gives up $357.7MM in the side panel and $0 in the table: the table lists the people who own or share under the plan (a person who only
+    holds today, R95, is not a row), the side counted everyone.  Now the side's second block is the table's rows as rendered: the view, the area and the filter.  Engine: the Compare table's give-ups
+    in NJ national exceed the Plan table's (the case exists).  Chromium: the side's gains and give-ups equal the table's total row to the cent in NJ national Plan, and in Florida regional Plan
+    filtered to one person (their row only), and the side says it is the table's rows."""
+    if not have_geo() or chromium() is None:
+        return
+    eng = node_engine(f"""(() => {{ const base = E.run({DEFAULTS}, true), now = E.run({DEFAULTS}), nj = new Set([P.states.findIndex((x) => x.id === 'NJ')]), inArea = (z) => nj.has(P.zst[z]);
+      const give = (view) => E.table(now, base, [0], inArea, view).rows.reduce((a, r) => a + r.give, 0); return {{plan: give('plan'), compare: give('compare')}}; }})()""")
+    if eng is None:
+        return
+    assert eng["compare"] > eng["plan"] + 1e6, eng                                              # someone who only holds today gives up $ in NJ national: the old side counted it, the table did not
+    with built(NAMES) as (_, path):
+        nj, fl = in_chromium(path, "--hash=mode=plan&tab=NATIONAL&area=NJ&chg=1", TIES, "--hash=mode=plan&tab=REGIONAL&area=FL&who=R171&chg=1", TIES)
+    for name, d in (("NJ national Plan", nj), ("Florida regional filtered to R171", fl)):
+        assert d["ties"] and near(d["ties"][0], d["total"][0], 0.01) and near(d["ties"][1], d["total"][1], 0.01), (name, d["ties"], d["total"])
+        assert near(sum(r[1] for r in d["rows"]), d["total"][0], 0.01) and near(sum(r[2] for r in d["rows"]), d["total"][1], 0.01), (name, d["rows"])
+        assert "of the table below (its view, area and filter)" in d["text"], d["text"][:200]
+    assert nj["total"][1] < eng["compare"] - 1e6 and len(fl["rows"]) == 1 and fl["rows"][0][0] == "R171", (nj["total"], fl["rows"])
+
+
+def page_data(path):
+    return json.loads(re.search(r'<script type="application/json" id="data">(.*?)</script>', open(path, encoding="utf-8").read(), re.S).group(1))
+
+
+def test_a_persons_kept_share_is_the_same_in_the_row_and_the_card():
+    """REVIEWER: R138's country row said 53% kept and the card 66% (the card worked it from every ZIP they hold in any channel, without open seats; the row from the channel's, with them).  One
+    definition (E.kept = the table's book): the channel's $, open seats included, in the area's ZIPs the person holds today.  Chromium: R138 (regional) in the country, and in the state where they
+    hold the most (and keep some): the card's kept and held $ equal the row's, and so do the shares shown (and neither is 0 or 100%)."""
+    if not have_geo() or chromium() is None:
+        return
+    with built(NAMES) as (_, path):
+        pd_ = page_data(path)
+    eng = node_engine(f"""(() => {{ const now = E.run({DEFAULTS}), k = P.keys.indexOf('R138'); let best = ['', 0];
+      P.states.forEach((s, i) => {{ const a = new Set([i]), b = E.kept(now, k, 2, (z) => a.has(P.zst[z])); if (b.kept > 0 && b.held > best[1]) best = [s.id, b.held]; }});
+      return {{state: best[0], all: E.kept(now, k, 2, null)}}; }})()""", page=pd_)
+    if eng is None:
+        return
+    assert eng["state"] and 0 < eng["all"]["kept"] < eng["all"]["held"], eng                       # (a state where they keep part, or all, of what they hold there)
+    d = ("--dump=({card: [...document.querySelectorAll('#side-body section[data-ch=REGIONAL] p.kept')].map((p) => [+p.dataset.kept, +p.dataset.held, p.querySelector('b') ? p.querySelector('b').textContent : '']),"
+         " row: [...document.querySelectorAll('#cmp tbody tr[data-k=R138][data-ch=REGIONAL] td[data-c=kept]')].map((c) => [+c.dataset.kept, +c.dataset.held, c.textContent])})")
+    with built(NAMES) as (_, path):
+        country, state = in_chromium(path, "--hash=tab=REGIONAL&sel=R138", d, f"--hash=tab=REGIONAL&sel=R138&area={eng['state']}", d)
+    for name, got in (("country", country), ("state", state)):
+        assert len(got["card"]) == 1 and len(got["row"]) == 1, (name, got)
+        (ck, ch_, cp), (rk, rh, rp) = got["card"][0], got["row"][0]
+        assert near(ck, rk, 0.01) and near(ch_, rh, 0.01) and cp == rp and 0 < ck <= ch_ and cp.endswith("%"), (name, got)
+    assert near(country["row"][0][0], eng["all"]["kept"], 0.01) and near(country["row"][0][1], eng["all"]["held"], 0.01), (country["row"], eng["all"])
+
+
+def test_a_filtered_persons_shared_not_yet_split_zips_are_bright_and_so_are_a_selected_persons():
+    """REVIEWER: Florida regional filtered to R171 kept its $973.4MM shared row but dimmed every ZIP (the filter looked for R171 as owner, and the ZIPs are shared, not yet split, among R58, R70
+    and R171).  Now the ZIPs R171 owns or shares are bright, under the filter and under a selection of R171.  The bright count is worked out again from the engine's owners (the test's loop)."""
+    if not have_geo() or chromium() is None:
+        return
+    with built(NAMES) as (_, path):
+        pd_ = page_data(path)
+        nshape = pd_["nShape"]                                                                    # the ZIPs with a shape: the ones the dim count is over
+        flt, sel_ = in_chromium(path, "--hash=mode=plan&tab=REGIONAL&area=FL&who=R171", SEL, "--hash=mode=plan&tab=REGIONAL&sel=R171", SEL)
+    want = node_engine(f"""(() => {{ const now = E.run({DEFAULTS}), k = P.keys.indexOf('R171'), fl = P.states.findIndex((x) => x.id === 'FL'); let inFl = 0, anywhere = 0, owns = 0;
+      for (let z = 0; z < {nshape}; z++) {{ const o = now.own[2][z], s = P.zst[z], mine = o === k || o === -3 && now.asg[2][s].includes(k); if (mine) {{ anywhere++; if (s === fl) inFl++; }} if (o === k) owns++; }}
+      return {{inFl, anywhere, owns, nShape: {nshape}}}; }})()""", page=pd_)
+    if want is None:
+        return
+    assert want["inFl"] > 100 and want["inFl"] > 10 * want["owns"] and want["anywhere"] >= want["inFl"], want            # most of R171's ZIPs are shared ones: owners alone would find almost none
+    assert want["nShape"] - flt["dim"] == want["inFl"], (want, flt["dim"])
+    assert want["nShape"] - sel_["dim"] == want["anywhere"] and sel_["close"], (want, sel_)
+
+
+def test_a_selection_the_filter_leaves_out_is_let_go_also_from_a_hash():
+    """REVIEWER: select R47, then filter to R11: the table showed R11, the card stayed on R47 and the whole map dimmed, and the hash kept both.  commit() lets the selection go when the filter
+    does not hold the person: by the filter box, and by a hash that says both; the map is then what the filter alone makes it (the same dim count).  A selection the filter holds stays."""
+    if not have_geo() or chromium() is None:
+        return
+    d = ("--dump=({rows: [...document.querySelectorAll('#cmp tbody tr[data-k]')].map((r) => r.dataset.k), close: document.querySelector('#side-body .close') !== null, dim: +document.body.dataset.dim,"
+         " hash: decodeURIComponent(location.hash), side: document.querySelector('#side-body').textContent.replace(/\\s+/g, ' ')})")
+    typ = "--eval=(() => { const i = document.querySelector('#c-filter'); i.value = 'R11'; i.dispatchEvent(new Event('change', {bubbles: true})); })()"
+    with built(NAMES) as (_, path):
+        before, after, only, hashed, same = in_chromium(path, "--hash=tab=NATIONAL&sel=R47", d, typ, d, "--hash=tab=NATIONAL&who=R11", d, "--hash=tab=NATIONAL&sel=R47&who=R11", d, "--hash=tab=NATIONAL&sel=R11&who=R11", d)
+    assert before["close"] and "Qalderz" in before["side"] and "sel=R47" in before["hash"], before
+    for name, got in (("the filter box", after), ("a hash", hashed)):
+        assert not got["close"] and "sel=" not in got["hash"] and got["rows"] == ["R11"] and "who=R11" in got["hash"] and got["dim"] == only["dim"] and 0 < got["dim"], (name, got, only["dim"])
+    assert same["close"] and "sel=R11" in same["hash"] and same["rows"] == ["R11"], same
+
+
+def test_escape_in_a_text_box_or_a_list_does_not_clear_the_area_and_the_selection():
+    """REVIEWER: Esc while typing in the wholesaler search cleared the query and the area and the selection.  Now the page-level Esc (whole map) ignores the key while an input or a select has
+    focus (the box's own Esc is the box's); with the focus elsewhere it still clears.  Chromium: NJ selected in the Northeast, type in the filter box, Esc: area and selection stay (the box's own Esc is the box's);
+    the same on the area list; blur, Esc: all cleared."""
+    if not have_geo() or chromium() is None:
+        return
+    d = ("--dump=({hash: decodeURIComponent(location.hash), text: document.querySelector('#c-filter').value, at: document.activeElement.tagName, close: document.querySelector('#side-body .close') !== null})")
+    focus = lambda sel_, v=None: "--eval=(() => { const i = document.querySelector(%s); i.focus(); %s })()" % (json.dumps(sel_), f"i.value = {json.dumps(v)};" if v is not None else "")
+    with built(NAMES) as (_, path):
+        box, area, off, none = in_chromium(path, "--hash=mode=plan&area=Northeast&sel=st:NJ", focus("#c-filter", "kit"), "--key=Escape", d, focus("[data-area]"), "--key=Escape", d,
+                                           "--eval=document.activeElement.blur()", "--key=Escape", d, "--hash=mode=plan&area=Northeast", d)
+    assert box["at"] == "INPUT" and "area=Northeast" in box["hash"] and "sel=st:NJ" in box["hash"] and box["close"], box
+    assert area["at"] == "SELECT" and "area=Northeast" in area["hash"] and "sel=st:NJ" in area["hash"], area
+    assert "area=" not in off["hash"] and "sel=" not in off["hash"] and not off["close"], off                              # with the focus on the page, Esc is "whole map" as before
+    assert "area=Northeast" in none["hash"], none
