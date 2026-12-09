@@ -1,0 +1,22 @@
+CLAIM,BRIEF_B,DATA_B,TOLERANCE_B,OK
+NY total $B,4.0,4.0269,0.05,Y
+PA total $B,2.7,2.7409,0.05,Y
+NJ total $B,2.4,2.3635,0.05,Y
+R11 assigned $B (gap_load),0.84,0.8444,0.006,Y
+R113 assigned $B (gap_load),0.89,0.8894,0.006,Y
+R41 assigned $B (gap_load),0.95,0.9539,0.006,Y
+R161 assigned $B (gap_load),0.65,0.6538,0.006,Y
+R95 assigned $B (gap_load),0.52,0.5176,0.006,Y
+R128 assigned $B (gap_load),2.22,2.2233,0.006,Y
+NY national overlap $B,0.52,0.5166,0.006,Y
+NY regional overlap $B,0.54,0.5444,0.006,Y
+NY national overlap: share of its $ in ZIPs in the NYC box,1.0,1.0,0.01,Y
+NY regional overlap: share of its $ in ZIPs in the NYC box,0.0,0.0,0.01,Y
+R161 covers alone $B (gap_person OPP_COVERED),0.0,0.0,0.0005,Y
+PA R128 after the WH plan $B (PA bank $),1.47,1.4687,0.006,Y
+PA wirehouse $B that moves to WH,0.75,0.7546,0.006,Y
+NJ national-firm $B open,1.0,1.0044,0.006,Y
+NJ bank $B open,0.62,0.6222,0.006,Y
+R131 WH assigned in NY (1 yes),1,1,0,Y
+WH people assigned in PA,0,0,0,Y
+WH people assigned in NJ (R68 only),1,1,0,Y
