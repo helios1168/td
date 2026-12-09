@@ -171,7 +171,7 @@ def test_california_options_tie():
     for (_, a, b, en, er) in opts:
         assert abs(en - nat / a) < 1 and abs(er - reg / b) < 1
     t9 = texts(lp.california(f, d))
-    assert "California's national business supports about four people; a fifth makes each light" in " ".join(" ".join(t9).split()) or any("a fifth makes each light" in x for x in t9)
+    assert "a fifth national makes each" in " ".join(" ".join(t9).split())
     for _, a, b, en, er in opts:
         assert f"{a}N + {b}R" in t9 and t9.count(bn(en, 2)) >= 2 and t9.count(bn(er, 2)) >= 2, (a, b, en, er)       # in the table and in the chart
     assert any(f"{bn(nat + reg)}: {bn(nat)} goes to national, {bn(reg)} to regional" in " ".join(x.split()) for x in t9)

@@ -434,7 +434,7 @@ def ca_options(f, d):
 def california(f, d):
     nat, reg, opts = ca_options(f, d)
     lo, hi = TARGET * (1 - BAND), TARGET * (1 + BAND)
-    fig = slide("California's national business supports about four people; a fifth makes each light")
+    fig = slide(f"California: four nationals get {bn(opts[0][3], 1)} each; a fifth national makes each {bn(opts[1][3], 1)}")
     x0, w, y0, hh = 0.03, (0.215, 0.105, 0.095, 0.095), 0.725, 0.115
     for j, t in enumerate(["Option", "People in CA", "Each national", "Each regional"]):
         box(fig, x0 + sum(w[:j]), y0, w[j] - 0.004, 0.09, DARK)
