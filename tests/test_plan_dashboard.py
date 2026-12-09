@@ -1410,7 +1410,7 @@ def test_the_choices_that_move_a_person_across_channels_are_texas_national_and_t
     national; CA-4N-SWAP moves R47 national -> regional and R108 regional -> national; CA-5N-CONV moves R108 regional -> national; CA-5N-ADD gives NEW-N a national role; the re-add NJR G2 gives R36 a
     regional role; WH10 takes the WH role from NEW-4 and NEW-5.  Under the WH default WH12-CA (c12w, 2026-12-09: R13 off the shortlist, NEW-CA the California seat) each of the four old WH plans (before R13 left)
     takes NEW-CA's WH role and gives R13 one.  Nothing else moves anyone: the list is exactly this (so a new option that moves a person shows up as a failure here, on purpose, and so does a new default
-    WH plan: WH12-COMPACT, when its folder comes, changes the WH rows here deliberately)."""
+    WH plan: WH11-COMPACT, when its folder comes, changes the WH rows here deliberately)."""
     if not have_run():
         return
     got = node_engine("E.movers().map((m) => [m.group, m.option, P.keys[m.k], m.before.join('+'), m.after.join('+')])")
@@ -1552,7 +1552,7 @@ def wh_group(res):
 
 
 def test_wh_variant_table_names_and_defaults_the_wh_plans_of_later_dates():
-    """Owner, 2026-12-09: a known later WH plan (pdash.WH_VARIANTS: c12w WH12-CA, compact WH12-COMPACT) is named and ranked by the table, the lowest rank present is the WH default, an unknown id is WH-<id> and never the
+    """Owner, 2026-12-09: a known later WH plan (pdash.WH_VARIANTS: c12w WH12-CA, compact WH11-COMPACT) is named and ranked by the table, the lowest rank present is the WH default, an unknown id is WH-<id> and never the
     default, the old plans keep their names with " (before R13 left)" and are the default only when no known later plan is there.  Made-up folders (a made-up compact), so no real later folder matters; no code
     change is needed for a new known id, only a table row."""
     if not have_run():
@@ -1569,7 +1569,7 @@ def test_wh_variant_table_names_and_defaults_the_wh_plans_of_later_dates():
             assert by_id[v]["name"] == name and (desc is None or by_id[v]["desc"] == desc), by_id[v]
         assert [by_id[v]["name"] for v in ("b12w", "b12", "a12", "b10")] == ["WH12", "WH12-PA", "WH12-NYC", "WH10"]
         assert all(by_id[v]["desc"].endswith(" (before R13 left)") for v in ("b12w", "b12", "a12", "b10"))
-    assert pdash.WH_VARIANTS["compact"][:2] == ("WH12-COMPACT", "12 compact WH, within ~300 miles, partial coverage; the rest of the wirehouse $ goes to regional")
+    assert pdash.WH_VARIANTS["compact"][:2] == ("WH11-COMPACT", "11 compact WH within ~300 miles, $0.85B-$1.15B each (12 is infeasible at that floor); partial coverage, the rest of the wirehouse $ goes to regional")
 
 
 def test_the_real_c12w_plan_is_the_wh12_ca_choice_and_the_default_unless_a_ranked_plan_is_there():

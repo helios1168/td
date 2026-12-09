@@ -77,7 +77,7 @@ GROUPS = [
 # (owner, 2026-12-09: R13 off the shortlist, one California WH among the 12, then compact WH within ~300 miles with partial coverage).  A variant not here is a choice named WH-<id>, never the default.
 # A new known plan is a row here, no other change.
 WH_VARIANTS = {"c12w": ("WH12-CA", "12 WH with California (NEW-CA, new seat); R13 off; western PA to {R37}", 2),
-               "compact": ("WH12-COMPACT", "12 compact WH, within ~300 miles, partial coverage; the rest of the wirehouse $ goes to regional", 1)}
+               "compact": ("WH11-COMPACT", "11 compact WH within ~300 miles, $0.85B-$1.15B each (12 is infeasible at that floor); partial coverage, the rest of the wirehouse $ goes to regional", 1)}
 assert [g[2] for g in GROUPS] == ["B", "regional", "b12w", "N2", "G1"]
 assert {o[0] for g in GROUPS if g[0] == "wh" for o in g[3]} <= {p for p, _ in dash.WH_PLANS}
 SCENARIO_CODES = [("CA1_R105R", "B", "regional"), ("CA1_R105N", "B", "national"), ("CA2_R105N", "Bprime", "national")]     # the run's scenario codes: the California and Texas options they are
