@@ -1679,3 +1679,54 @@ The 12 sum to $11.4994B CRBG ($11.5031B EQH); all $ is in a territory (the ledge
 - **`--free-share 0.8`, a choice made this run and declared:** a state is splittable when its $ exceeds 0.8 of the core's τ (the default is 0.5). With the default TX ($0.715B, 0.75 of the core's τ) is splittable and the core splits it between NEW-1 (TX AZ WA NV ID NM OR MT, $0.910B) and NEW-3 (TX GA LA AL KS OK MS AR, $1.044B), which gives the same 10 of 12 in band and M1 12 of 12 (`results/wh/2026-12-09/tried/free050/`). At 0.8 only FL is splittable and TX stays whole, as it was R13's in 2026-12-08 (few split states). Both runs are on file; the committed c12w is the 0.8 one.
 
 **What the plan does not do.** NEW-CA is not made to balance (a whole state); R18 is not helped by taking VA back from R16 (the rule's order, not tried here); NEW-3 and NEW-2 reach far (AZ to IL; WA to MI) as the core's supports of size 8 allow. NEW-CA has no holder. Sales are not in this plan (the #149 basis comes later). The review PDF (`wh_review_pdf.py`) and the dashboard's WH plans are the 2026-12-08 set and were not extended with c12w.
+
+
+## 2026-12-09: compact WH territories, partial coverage (#154, #155)
+
+Owner, 2026-12-09 (`tools/snowflake/DATASET_LOG.md`): 12 WH territories = the six shortlisted (R16 R18 R37 R68 R72 R131; R13 is off) + NEW-CA + 5 new; "we actually very much care about having compact territories for wire houses. noting that we do not need to necessarily cover the entire country"; each territory "Within ~300 miles of a centre" (every ZIP within 483 km great-circle of its centre ZIP); target "$1.0B ±15%" ($0.85B-$1.15B, CRBG, no FIXED); Texas "yes keep it whole"; M1 as always. A ZIP's wirehouse $ is WH $ only inside a WH territory, else regional (the ZIP grain of #155: `tools/channel_rule.csv` header, `wh_zip_taker`, `tests/test_channel_rule.py::test_zip_grain_wh_only_inside_a_wh_territory`).
+
+**12 territories are infeasible under these constraints (proved over the candidate pool, not for the country); the best plan is 11, and it is the one committed here. 12 is NOT met.** K_new = 5 (6 people + NEW-CA + 5 new) is infeasible: the LP relaxation of the packing has no solution, on the 41,282-candidate pool the plan is chosen from (13 shapes) and on a 107,959-candidate pool (35 shapes, 53,550 growths); 12 free compact territories with no person anchored (NEW-CA + 11 new) are infeasible too, so the people's anchors are not what binds. K_new = 4 (11 territories) is optimal at gap 0.
+
+**Covered $10.142B CRBG (EQH $10.150B) of $11.499B (EQH $11.503B), 88.2%; $1.357B CRBG (EQH $1.353B) goes to regional** (in 10,903 ZCTAs outside every territory; the largest uncovered: CO $0.218B, AZ $0.153B, TX $0.127B, WA $0.111B, KS $0.090B, NV $0.067B, UT $0.055B). Covered ZIPs 22,423 (22,397 ZCTAs and 26 of the 31 stray ZIPs that are no ZCTA, riding with their anchor). **All 11 are in band ($0.85B-$1.15B), M1 PASS 11 of 11 (`audit.district_pieces`, one piece each, no detached τ share), disjoint, every ZIP within 483 km of the centre ZIP (largest radius 482.7 km, 299.9 mi).**
+
+| Territory | CRBG $B (load vs $1.0B) | EQH $B | radius km (mi) | centre ZIP | states (ZCTAs; $ mostly in the first) | kept of today's book |
+|---|---|---|---|---|---|---|
+| R16 | 0.869 (0.869) | 0.864 | 476 (296) | 29150 SC | NC GA SC FL VA | 70% |
+| R18 | 0.966 (0.966) | 0.971 | 398 (247) | 22947 VA | MD VA DC WV DE KY NC PA | 92% |
+| R37 | 0.852 (0.852) | 0.847 | 482 (300) | 42301 KY | KY TN OH IN IL MO AL GA AR MS NC VA | 55% |
+| R68 | 1.111 (1.111) | 1.144 | 210 (130) | 19468 PA | PA NJ DE MD NY | 70% |
+| R72 | 0.869 (0.869) | 0.860 | 482 (299) | 05478 VT | MA CT NY NH RI ME VT NJ PA | 100% |
+| R131 | 0.851 (0.851) | 0.855 | 68 (42) | 11530 NY | NY NJ | 95.5% |
+| NEW-CA | 1.150 (1.150) | 1.168 | 476 (296) | 93311 CA | CA NV (CA $1.146B of CA's $1.175B) | n/a |
+| NEW-1 | 0.857 (0.857) | 0.835 | 478 (297) | 71101 LA | TX LA TN AR MS OK MO | n/a |
+| NEW-2 | 0.868 (0.868) | 0.878 | 483 (300) | 54701 WI | IL MN WI IA SD MI | n/a |
+| NEW-3 | 0.862 (0.862) | 0.862 | 476 (296) | 48322 MI | MI OH PA IN NY WV | n/a |
+| NEW-4 | 0.887 (0.887) | 0.866 | 340 (211) | 34228 FL | FL | n/a |
+
+NEW-CA is a new seat (owner: "leave it as a new seat"), PERSON empty. The new ones are numbered west to east by centre. R37 keeps 55% of its book (it loses Ohio to NEW-3), the least of the six; "most" is declared as at least 50% of a person's WH $ today (`KEPT_MIN`).
+
+**Texas: not whole, and cannot be.** Texas's WH $ is $0.715B (below the $0.85B band floor on its own) and the smallest radius any ZCTA of Texas has to all of Texas is 641 km (centre ZIP 76837) against 483 km, so "Texas whole" and "within ~300 miles of a centre" conflict, and Texas whole would also need neighbours to reach $0.85B. The owner's two decisions cannot both hold; the compact one is used. NEW-1 (centre Shreveport, LA) takes 1,078 of Texas's 1,989 ZCTAs, $0.589B; the other $0.127B of Texas (west and north) goes to regional. Owner to say which decision gives way.
+
+**Which constraint binds (`results/wh/2026-12-09/compact/wh_sensitivity.csv`, the 35-shape pool, 12 territories asked, one row per question).**
+
+| change | 12 territories? |
+|---|---|
+| none (483 km, $0.85B floor) | infeasible (13-shape pool 31 s, 35-shape pool 219 s) |
+| no person anchored (NEW-CA + 11 new) | infeasible |
+| radius 550 km | infeasible |
+| radius 600 km (373 mi) | infeasible (LP feasible; integer infeasibility proved in 1,170 s) |
+| band floor $0.80B | not decided: no integer plan in 2,710 s (LP feasible) |
+| band floor $0.75B | feasible: covered $10.21B at gap 2.0% when stopped at 2,707 s |
+| band floor $0.70B | feasible: covered $8.75B at gap 20% when stopped at 909 s |
+
+The floor is what binds: 12 territories of at least $0.85B need $10.2B of $11.5B covered, 89%, while the cells that no candidate of the 13-shape pool contains hold $0.77B (CO $0.22B, TX $0.13B, WA $0.11B, UT, OK, ID, KS, NM, OR, MT, ND), so the 12 must tile almost everything else. The floor binds: a longer radius does not free it (600 km is still infeasible), a floor of $0.75B does, and 11 territories at $0.85B do. The owner's choice is between 11 compact in-band territories (this plan), 12 with a floor near $0.75B-$0.80B (not planned here: the floor is the settled #130 band), or a wider reach of a different kind than the radius. These sensitivity rows are pool results: an "infeasible" is for that pool, a "feasible" is a real plan, a "not decided" is not an answer.
+
+**Method (`tools/maps/wh_compact.py`; prize-collecting set packing).**
+- **Cells.** Only 1,530 of the 33,300 ZCTAs carry WH $ (the total, $11.4994B CRBG, is `wh_grow.read` with no state barred: NEW_DIST WH, and Wells WH where no national is assigned, the 07/#155 rule, so $11.50B and not the $12B of 12 × $1.0B). Every ZCTA goes to the cell of its nearest ZCTA with $ (multi-source Dijkstra on the M1 adjacency); a territory is a union of cells. Disjointness of territories is then exactly disjointness of cells (1,218 rows in the packing, not 33,300), and the territory is connected when its cells are; M1 is audited on the ZCTAs, never assumed. The cost: a territory's boundary is a boundary between cells (between the nearest ZIPs with $), not tuned ZIP by ZIP, and it carries the empty land nearest its ZIPs. This replaced a ZCTA-level packing that HiGHS could not presolve (20M non-zeros).
+- **Candidates.** Every cell is a centre; each shape grows a region from it along the cell adjacency, nearest key first, only cells whose every ZCTA is within 483 km of the centre ZIP, stopping when the next cell would take the $ over $1.15B; snapshots at the first $0.85B, $0.95B, $1.05B and at the most $ reached. Shapes: distance, four ellipses, eight points 150 km off the centre (13; the plan's pool), and for the checks also two aspects, 300 km offsets and six noisy distances (35). Anchored: a person's centre is a ZIP of their WH territory today, the candidate holds at least half their book. NEW-CA: centre in CA; a new territory: centre outside CA (one California WH, owner's "a").
+- **Selection.** `scipy.optimize.milp`, `mip_rel_gap` 0 (trap 12), HiGHS presolve off (it took longer than the LP on these columns): 57,856 columns (candidate × role), at most one per cell, one per person and NEW-CA, K_new new. Stage 1 max covered $: **optimal, gap 0**, $10.1423B (477 s); stage 2, $ held at stage 1's optimum less $1,000, min sum of radii: **optimal, gap 0**, 4,366 km in total (355 s). K_new 5: infeasible in 31 s. **The optimum is over this pool only** (trap 24): no claim for other shapes. On the 35-shape pool (107,959 candidates) the K_new 4 solve stopped at 2,400 s at $9.795B with the bound at $10.293B (gap 5.1%): HiGHS does not solve that pool, so the plan is the 13-shape pool's; the larger pool's bound ($10.293B) leaves up to $0.15B above the plan's $10.142B open. No local polish is made.
+- **Rule at ZIP grain.** `test_zip_grain_channel_rule_on_the_ledger_and_texas` recomputes the WH $ from `gap_cell.csv` with `wh_zip_taker`: the ledger's $ is exactly the WH $ the rule gives the covered ZIPs and no ZIP outside is WH. 07's attribution (`07_overlap_gap.sql`) is still state grain: a plan with partial coverage needs it moved to ZIP grain before a map of who takes which dollar.
+
+Results `results/wh/2026-12-09/compact/` (`wh_ledger.csv.gz` covered ZIPs only, `wh_summary.csv`, `wh_m1.csv`, `wh_run.json`, `wh_sensitivity.csv`); figure [`2026-12-09_wh_compact.png`](figures/2026-12-09_wh_compact.png) (the 11 territories, the uncovered ZCTAs light as "wirehouse $ to regional", covered and regional $ in the title, a Northeast inset and New York City box). Regenerate (about 15 min, one thread): `"$TD_PY" -u tools/maps/wh_compact.py --out results/wh/2026-12-09/compact --figs docs/figures --time-limit 2400`; one sensitivity row (about 5-45 min): `"$TD_PY" -u tools/maps/wh_compact.py --sens --shapes big --radius-km 600 --out results/wh/2026-12-09/compact`. Tests: `tests/test_wh_compact.py`.
+
+**What the plan does not do.** Twelve territories (above); Texas whole (above); name NEW-CA's holder; make R37 keep more than 55% of its book (a stricter `KEPT_MIN` is one constant and may cost $); put the $1.357B that goes to regional into the regional plan (07 is state grain, so the dashboard and the gap tables still treat WH as whole states).

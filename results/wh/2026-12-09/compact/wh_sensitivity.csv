@@ -1,0 +1,9 @@
+RADIUS_KM,BAND_LO_B,ANCHORS,TERRITORIES,SHAPES,CANDIDATES,STATUS,COVERED_B,GAP,SECONDS
+483.0,0.85,6 people + NEW-CA,12,13,41282,infeasible,nan,,31.2
+483.0,0.85,6 people + NEW-CA,12,35,107959,infeasible,nan,,219.0
+483.0,0.8,6 people + NEW-CA,12,35,109617,no solution (status 1: Time limit reached. (HiGHS Status 13: model_status is Time limit reached; primal_status is None)),nan,,2710.3
+483.0,0.75,6 people + NEW-CA,12,35,112531,stopped: Time limit reached. (HiGHS Status 13: Time limit reached),10.2145,0.020295099506064763,2707.0
+483.0,0.7,6 people + NEW-CA,12,35,113756,stopped: Time limit reached. (HiGHS Status 13: Time limit reached),8.7503,0.2007567775499128,909.9
+483.0,0.85,none,12,35,107959,infeasible,nan,,315.4
+550.0,0.85,6 people + NEW-CA,12,35,127006,infeasible,nan,,605.8
+600.0,0.85,6 people + NEW-CA,12,35,139279,infeasible,nan,,1169.5

@@ -1,0 +1,105 @@
+{
+ "candidates": 41282,
+ "candidates_by_role": {
+  "NEW": 40761,
+  "NEW-CA": 521,
+  "R16": 3585,
+  "R18": 2994,
+  "R37": 4342,
+  "R68": 2068,
+  "R72": 2950,
+  "R131": 635
+ },
+ "pool": {
+  "shapes": [
+   "iso",
+   "ell1.4_0",
+   "ell1.4_45",
+   "ell1.4_90",
+   "ell1.4_135",
+   "off150_0",
+   "off150_45",
+   "off150_90",
+   "off150_135",
+   "off150_180",
+   "off150_225",
+   "off150_270",
+   "off150_315"
+  ],
+  "kept_min": 0.5
+ },
+ "milp": {
+  "columns": 57856,
+  "rows": 1218,
+  "nnz": 6879880,
+  "stage1": {
+   "status": 0,
+   "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+   "objective_B": 10.142299614041143,
+   "dual_bound_B": 10.142299614041143,
+   "gap": 0.0,
+   "seconds": 476.8
+  },
+  "stage2": {
+   "status": 0,
+   "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+   "radius_sum_km": 4366.475194168337,
+   "gap": 0.0,
+   "dual_bound_km": 4366.475194168337,
+   "seconds": 355.2
+  },
+  "status": "optimal",
+  "asked_k_new": 5,
+  "tried": [
+   {
+    "k_new": 5,
+    "territories": 12,
+    "status": "infeasible",
+    "seconds": 31.4
+   },
+   {
+    "k_new": 4,
+    "territories": 11,
+    "status": "optimal",
+    "seconds": 832.9
+   }
+  ]
+ },
+ "radius_km": 483.0,
+ "band_usd": [
+  850000000.0,
+  1150000000.0
+ ],
+ "wh_usd_crbg": 11499371560.06,
+ "wh_usd_eqh": 11503089860.11,
+ "covered_usd_crbg": 10142299614.04,
+ "covered_usd_eqh": 10149754216.07,
+ "to_regional_usd_crbg": 1357071946.0199986,
+ "to_regional_usd_eqh": 1353335644.040001,
+ "covered_zips": 22423,
+ "texas": {
+  "wh_usd_crbg": 715332353.83,
+  "smallest_radius_to_all_of_texas_km": 640.8562054339935,
+  "centre_zip": "76837",
+  "whole_in_483km": false,
+  "below_band": true,
+  "zctas_per_territory": {
+   "NEW-1": 1078
+  },
+  "texas_zctas": 1989
+ },
+ "territories": [
+  "R16",
+  "R18",
+  "R37",
+  "R68",
+  "R72",
+  "R131",
+  "NEW-CA",
+  "NEW-1",
+  "NEW-2",
+  "NEW-3",
+  "NEW-4"
+ ],
+ "local_polish": "none"
+}

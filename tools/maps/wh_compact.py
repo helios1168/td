@@ -59,8 +59,9 @@ KEPT_MIN = 0.5                                      # a person's anchored candid
 SPACING, SP_MIN, SP_MAX, FAIL_BLOCK = 0.4, 8.0, 150.0, 50.0   # centre spacing: SPACING x iso radius, bounded; km
 ANCHOR_SPACING = 0.2                                # the same, for the anchored and California centres
 PRESOLVE = False                                    # HiGHS's presolve on these dense set-packing columns takes longer than the LP it saves
-SHAPES = ("iso", *(f"ell{x}_{a}" for x in (1.4, 2.0) for a in range(0, 180, 30)), *(f"off{x}_{a}" for x in (150, 300) for a in range(0, 360, 45)),
-          *(f"rnd{n}" for n in range(1, 7)))
+SHAPES = ("iso", *(f"ell1.4_{a}" for a in (0, 45, 90, 135)), *(f"off150_{a}" for a in range(0, 360, 45)))       # the pool the plan is selected from: 13 shapes, solved to gap 0
+SHAPES_BIG = ("iso", *(f"ell{x}_{a}" for x in (1.4, 2.0) for a in range(0, 180, 30)), *(f"off{x}_{a}" for x in (150, 300) for a in range(0, 360, 45)),
+              *(f"rnd{n}" for n in range(1, 7)))                                                                 # `--shapes big`: 35 shapes; K_new = 5 and the sensitivity are asked of this one too
 LEDGER_COLS = ["ZIP", "TERRITORY", "STATE", "CRBG_USD", "EQH_USD"]
 SUMMARY_COLS = ["TERRITORY", "PERSON", "CENTRE_ZIP", "CENTRE_STATE", "MAX_RADIUS_KM", "MAX_RADIUS_MI", "STATES", "SPLIT_STATES", "N_ZIPS", "CRBG_USD", "EQH_USD",
                 "LOAD", "IN_BAND", "AREA_KM2", "PIECES", "LARGEST_DETACHED_TAU", "HELD_TODAY_USD", "KEPT_USD", "KEPT_SHARE"]
@@ -251,7 +252,7 @@ def candidates(w, log=print, shapes=SHAPES, procs=16):
 
 # ---------------------------------------------------------------- 2 selection
 
-def select(cands, need, time_limit=1800.0, log=print, radius_stage=True):
+def select(cands, need, time_limit=1800.0, log=print, radius_stage=True, disp=True):
     """(chosen [(candidate index, role)], report): one column per (candidate, role), at most one column per cell, `need` {role: count} exactly.  Stage 1 maximises the $, stage 2 the sum of radii at that $.  The report holds the status,
     objective, dual bound and gap of each stage; the objective is over `cands` only."""
     import scipy.sparse as sp
@@ -287,7 +288,7 @@ def select(cands, need, time_limit=1800.0, log=print, radius_stage=True):
     rad = np.array([cands[i]["radius"] for i, _ in cols]) / 1000.0
     n = len(cols)
     base = dict(constraints=LinearConstraint(A, lo, hi), integrality=np.ones(n), bounds=Bounds(0, 1))
-    opts = lambda t: {"mip_rel_gap": 0.0, "time_limit": t, "disp": True, "presolve": PRESOLVE}            # noqa: E731  (trap 12)
+    opts = lambda t: {"mip_rel_gap": 0.0, "time_limit": t, "disp": disp, "presolve": PRESOLVE}            # noqa: E731  (trap 12)
     t0 = time.time()
     res = milp(-usd, options=opts(time_limit), **base)
     if res.x is None:
@@ -326,9 +327,9 @@ def assemble(w, cands, chosen):
         ctr = int(w.seed[c["centre"]])
         terr.append({"role": role, "cells": c["cells"], "verts": v, "centre": ctr, "radius": float(hav_km(w.lat[ctr], w.lon[ctr], w.lat[v], w.lon[v]).max()),
                      "usd": float(w.mass[v].sum()), "eqh": float(w.eqh[v].sum())})
-    news = sorted((t for t in terr if t["role"] == "NEW"), key=lambda t: (w.lon[t["centre"]], t["centre"]))
+    news = sorted((id(t) for t in terr if t["role"] == "NEW"), key=lambda i: next((w.lon[t["centre"]], t["centre"]) for t in terr if id(t) == i))
     for t in terr:
-        t["name"] = f"NEW-{news.index(t) + 1}" if t["role"] == "NEW" else t["role"]
+        t["name"] = f"NEW-{news.index(id(t)) + 1}" if t["role"] == "NEW" else t["role"]
     order = lambda t: (0, int(t["name"][1:])) if t["name"][0] == "R" else ((1, 0) if t["name"] == NEW_CA else (2, int(t["name"][4:])))     # noqa: E731
     return sorted(terr, key=order)
 
@@ -421,9 +422,8 @@ def draw(w, terr, own, full, run, rows, pieces, out, date):
     cov, tot = run["covered_usd_crbg"], run["wh_usd_crbg"]
     fig = Figure(figsize=(16, 11.4), dpi=wm.DPI, facecolor="white")
     FigureCanvasAgg(fig)
-    fig.text(0.012, 0.968, f"Compact WH territories: {len(terr)} of 12, ${B(cov)}B covered, ${B(tot - cov)}B wirehouse $ to regional", fontsize=21, fontweight="bold", color=wm.DARK, va="center")
-    fig.text(0.012, 0.938, f"CRBG, no fixed annuity, CA1_R105R · every ZIP within {RADIUS_KM:g} km (300 mi) of its territory's centre ZIP · WH $ ${LO / 1e9:.2f}B-${HI / 1e9:.2f}B "
-             f"(the $1.0B target ± 15%) · total WH $ ${B(tot)}B", fontsize=12.5, color=wm.VIOLET, va="center")
+    fig.text(0.012, 0.968, f"Compact WH territories: {len(terr)} of 12 asked, ${B(cov)}B covered, ${B(tot - cov)}B wirehouse $ to regional", fontsize=21, fontweight="bold", color=wm.DARK, va="center")
+    fig.text(0.012, 0.938, f"CRBG, no fixed annuity · ZIPs within {RADIUS_KM:g} km ({RADIUS_KM / 1.609344:.0f} mi) of the centre · ${LO / 1e9:.2f}B-${HI / 1e9:.2f}B each", fontsize=12.5, color=wm.VIOLET, va="center")
     by_colour = co.defaultdict(list)
     for z, t in own.items():
         if z in geo.zips:
@@ -456,7 +456,7 @@ def draw(w, terr, own, full, run, rows, pieces, out, date):
         at = figs.label_point(g)
         if wm.NE_BOX[0] < at[0] < wm.NE_BOX[2] and wm.NE_BOX[1] < at[1] < wm.NE_BOX[3]:
             to = None
-            if n in figs.CRAMPED:
+            if n in figs.CRAMPED and wm.NE_BOX[0] < figs.CRAMPED[n][0] < wm.NE_BOX[2] and wm.NE_BOX[1] < figs.CRAMPED[n][1] < wm.NE_BOX[3]:
                 at, to = figs.CRAMPED[n], at
             ne.append(wm.callout(ins, f"{n} · ${B(row[n]['CRBG_USD'])}B", at, to, colour=col[n], fs=10))
     wm.codes(ins, geo, ne)
@@ -480,7 +480,7 @@ def draw(w, terr, own, full, run, rows, pieces, out, date):
         m1 = "M1 PASS" if r["PIECES"] == 1 else f"M1 FAIL {r['PIECES']} pieces"
         y = wm.key(fig, y, [col[t["name"]]], f"{t['name']} · ${B(r['CRBG_USD'])}B · load {r['LOAD']:.2f}", f"centre {r['CENTRE_ZIP']} {r['CENTRE_STATE']} · r {r['MAX_RADIUS_KM']:.0f} km · {m1}\n"
                    f"{textwrap.fill(st, 40)}", xs[i // 4], 10)
-    wm.key(fig, 0.30, ["#E4E4EC"], "Wirehouse $ to regional", f"${B(tot - cov)}B CRBG (EQH ${B(run['to_regional_usd_eqh'])}B)\nin {len(w.vs) - len(own)} ZCTAs outside every territory", 0.858, 10)
+    wm.key(fig, 0.30, ["#E4E4EC"], "Wirehouse $ to regional", f"${B(tot - cov)}B CRBG (EQH ${B(run['to_regional_usd_eqh'])}B)\n{len(w.vs) - len(own):,} ZCTAs outside\nevery territory", 0.858, 10)
     tx = run["texas"]
     notes = [f"Covered ${B(cov)}B CRBG (EQH ${B(run['covered_usd_eqh'])}B) of ${B(tot)}B in {len(run['territories'])} territories (12 asked).  Texas: ${B(tx['wh_usd_crbg'])}B, "
              f"{tx['smallest_radius_to_all_of_texas_km']:.0f} km from the best centre to its farthest ZIP, so it is not whole within {RADIUS_KM:g} km; ZCTAs in "
@@ -502,7 +502,7 @@ def main(argv=None):
     ap.add_argument("--out", required=True)
     ap.add_argument("--figs", default=os.path.join(ROOT, "docs", "figures"), help="'none' draws no figure")
     ap.add_argument("--time-limit", type=float, default=1800.0, help="seconds per MILP stage")
-    ap.add_argument("--shapes", default=" ".join(SHAPES))
+    ap.add_argument("--shapes", default=" ".join(SHAPES), help="space separated shape names, or `big` for SHAPES_BIG")
     ap.add_argument("--cache", help="a pickle of the candidates (read when it exists)")
     ap.add_argument("--radius-km", type=float, default=RADIUS_KM, help="sensitivity only: the owner's is 483")
     ap.add_argument("--lo", type=float, default=LO / 1e9, help="sensitivity only: the band floor in $B, the owner's is 0.85")
@@ -511,6 +511,8 @@ def main(argv=None):
     ap.add_argument("--no-anchors", action="store_true", help="sensitivity only: no shortlisted person, NEW-CA and 11 new (the geometry alone)")
     a = ap.parse_args(argv)
     RADIUS_KM, LO = a.radius_km, a.lo * 1e9
+    if a.shapes == "big":
+        a.shapes = " ".join(SHAPES_BIG)
     import pickle
     w = load(a.data, a.ref)
     print(f"WH $ CRBG ${sum(w.d.usd.values()) / 1e9:.4f}B EQH ${sum(w.d.eqh.values()) / 1e9:.4f}B; {len(w.seed)} ZCTAs with $ = {len(w.seed)} cells; books "

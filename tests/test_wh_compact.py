@@ -79,7 +79,7 @@ def pool():
 
 def test_selection_is_disjoint_exact_in_counts_and_breaks_ties_by_radius():
     quiet = lambda *a: None    # noqa: E731
-    chosen, rep = wc.select(pool(), {"R1": 1, "NEW": 2}, 60, log=quiet)
+    chosen, rep = wc.select(pool(), {"R1": 1, "NEW": 2}, 60, log=quiet, disp=False)
     cells = [c for i, _ in chosen for c in pool()[i]["cells"]]
     assert len(cells) == len(set(cells)), chosen                                      # disjoint
     assert sorted(r for _, r in chosen) == ["NEW", "NEW", "R1"], chosen                # one R1, two NEW
@@ -87,10 +87,10 @@ def test_selection_is_disjoint_exact_in_counts_and_breaks_ties_by_radius():
     assert abs(rep["stage1"]["objective_B"] - 2.7) < 1e-6 and rep["stage1"]["gap"] == 0, rep
     assert sorted(pool()[i]["radius"] for i, _ in chosen) == [10, 10, 50], chosen
     # three NEW and an R1 do not fit in four cells with this pool: said as infeasible, nothing chosen
-    chosen, rep = wc.select(pool(), {"R1": 1, "NEW": 4}, 60, log=quiet)
+    chosen, rep = wc.select(pool(), {"R1": 1, "NEW": 4}, 60, log=quiet, disp=False)
     assert chosen == [] and rep["status"] == "infeasible", rep
     # a role no candidate has: no columns, said
-    chosen, rep = wc.select(pool(), {"R9": 1}, 60, log=quiet)
+    chosen, rep = wc.select(pool(), {"R9": 1}, 60, log=quiet, disp=False)
     assert chosen == [] and rep["status"] == "no columns", rep
 
 
@@ -173,7 +173,7 @@ def test_every_zip_is_within_483_km_of_its_centre_zip_and_new_ca_is_centred_in_c
         zs = [y["ZIP"] for y in led if y["TERRITORY"] == x["TERRITORY"] and y["ZIP"] in ref.index]       # a stray ZIP that is no ZCTA rides with its anchor, which is in the list
         c = ref.loc[x["CENTRE_ZIP"]]
         assert x["CENTRE_ZIP"] in zs, x["TERRITORY"]                                                      # the centre ZIP is a ZIP of the territory
-        d = wc.hav_km(c["lat"], c["lon"], ref.loc[zs]["lat"].to_numpy(float), ref.loc[zs]["lon"].to_numpy(float))
+        d = wc.hav_km(float(c["lat"]), float(c["lon"]), ref.loc[zs]["lat"].to_numpy(float), ref.loc[zs]["lon"].to_numpy(float))
         assert d.max() <= 483.0 and abs(d.max() - float(x["MAX_RADIUS_KM"])) < 0.1, (x["TERRITORY"], d.max(), x["MAX_RADIUS_KM"])
         assert abs(float(x["MAX_RADIUS_MI"]) - float(x["MAX_RADIUS_KM"]) / 1.609344) < 0.1
     ca = next(x for x in rows if x["TERRITORY"] == wc.NEW_CA)
