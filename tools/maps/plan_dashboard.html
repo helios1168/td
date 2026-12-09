@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Territory plan</title>
+<style>
+<!--CSS-->
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><h1>Territory plan</h1><p id="runline"></p></div>
+  <div class="seg" id="tabs" role="group" aria-label="Channel"></div>
+  <div class="seg" id="mode" role="group" aria-label="Today or plan"></div>
+  <label class="ctl find"><span class="lab">Find</span><input id="c-find" type="search" list="find-list" autocomplete="off" spellcheck="false"><datalist id="find-list"></datalist></label>
+  <p class="found" id="found" role="status"></p>
+</header>
+<main>
+  <section class="left">
+    <div class="choices" id="choices" aria-label="Plan choices"></div>
+    <section class="map-wrap" aria-label="Map">
+      <div id="map"></div>
+      <div id="tip" hidden></div>
+    </section>
+  </section>
+  <aside class="side">
+    <div id="side-body"></div>
+    <details class="rule" id="rule"><summary>How dollars are assigned</summary><div id="rule-body"></div></details>
+  </aside>
+</main>
+<div class="legend" id="legend"></div>
+<footer class="foot" id="foot"></footer>
+<dialog id="licence-box">
+  <form method="dialog"><button class="plain">Close</button></form>
+  <pre id="licence-text"></pre>
+</dialog>
+<script type="text/plain" id="licence"><!--LICENCE--></script>
+<script type="application/json" id="data"><!--DATA--></script>
+<script type="text/plain" id="geom"><!--GEOM--></script>
+<!--VENDOR-->
+<script type="module">
+<!--LIBRARY-->
+</script>
+<script type="module">
+<!--JS-->
+</script>
+</body>
+</html>

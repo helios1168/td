@@ -24,6 +24,7 @@ import os
 import sys
 
 import numpy as np
+import shapely
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -38,11 +39,14 @@ RESULTS = os.path.join(sm.ROOT, "results")
 RULE_CSV = os.path.join(sm.ROOT, "tools", "channel_rule.csv")
 CHANNELS = ("NATIONAL", "WH", "REGIONAL")                 # the tabs, and the roles a person has
 TAKERS = CHANNELS + ("OPEN",)
+FIRMS = sm.FIRMS                                          # the two sources of today's territories; Today shows one firm's or both
 DISTS = ("NATIONAL (CHASE)", "WELLS FI", "WELLS WH", "WH", "FI")
 NATURAL = {"NATIONAL (CHASE)": "NATIONAL", "WELLS FI": "NATIONAL", "WELLS WH": "NATIONAL", "WH": "WH", "FI": "REGIONAL"}   # whose $ it is in the statements of #155
 ROLE_CH = {"NATIONAL": "NATIONAL", "WH": "WH", "WIFI": "REGIONAL"}
 TARGET, BAND, WH_SETTLED, NATIONAL_TARGET = 1.25e9, 0.15, 1.0e9, 11   # per person (national, regional), ± share, the settled WH $, the number of nationals
 MAX_BYTES = dash.MAX_BYTES
+# One colour per person: the brand's data colours without the two oranges (open is orange: dashboard.py's Open class, #EC602F), alike hues apart in the list.
+PLAN_COLOURS = ["#4F00CA", "#42ACF6", "#008368", "#C053EF", "#4CD6BB", "#3562FF", "#D6336C", "#6B8E23", "#0B6E99", "#7A4B2A"]
 OPEN_CHAR, NONE_CHAR = "~", "-"                           # a ledger's OPEN, a ZIP the ledger does not hold
 
 # The choices: id, label, default, then (option id, label, ledger file under RESULTS).  Defaults are the suggested options.
@@ -60,6 +64,7 @@ GROUPS = [
 ]
 assert [g[2] for g in GROUPS] == ["B", "regional", "b12w", "N2", "G1"]
 TX_STATE, TX_PERSON = "TX", "R105"
+LEDGER_STATES = {"ca": ("CA",), "n": ("NY", "NJ", "PA"), "g": ("NY", "NJ", "PA")}   # the states an option ledger splits (a WH plan's: the states of its rows)
 
 
 def rule_table(path=RULE_CSV):
@@ -155,9 +160,9 @@ def b36(i):
 
 # ---------------------------------------------------------------- the page's data
 
-def core(folder, state_ids, shaped=(), results=None):
+def core(folder, state_ids, shaped=None, results=None):
     """The page's data without shapes and colours, as one JSON-ready dict (see plan_dashboard.js, makeEngine, for how each part is read): people are
-    indices into `keys`, ZIPs into `zips` (the ones with a shape first: `shaped`), states into `states` (`state_ids`).  `results` is the folder
+    indices into `keys`, ZIPs into `zips` (the ones with a shape first: `shaped` {ZIP: the state its shape is in}), states into `states` (`state_ids`).  `results` is the folder
     that holds ca/, ny/ and wh/ of DATE (default: the repo's results); a ledger that is not there makes its option `off` (shown, disabled, says why)."""
     ca_dir, ny_dir, wh_dir = ((os.path.join(results, d, DATE) for d in ("ca", "ny", "wh")) if results else (CA_DIR, NY_DIR, WH_DIR))
     path_of = lambda oid, kind: {"ca": os.path.join(ca_dir, f"ledger_{oid}.csv"), "ny": os.path.join(ny_dir, f"{oid}_ledger.csv"), "wh": os.path.join(wh_dir, oid, "wh_ledger.csv.gz")}[kind]
@@ -171,16 +176,19 @@ def core(folder, state_ids, shaped=(), results=None):
         for oid, _, kind in opts:
             if kind:
                 ledgers[gid, oid] = read_ledger(path_of(oid, kind), kind) if os.path.exists(path_of(oid, kind)) else None
-    mapped = set(usd) | {r[4] for r in today} | {z for rows in ledgers.values() for z, *_ in rows or ()}
+    shaped = shaped or {}
+    mapped = set(usd) | {r[4] for r in today} | {z for rows in ledgers.values() for z, *_ in rows or ()} | set(shaped)      # every shape is drawn, with data or not
     drawn = sorted(mapped & set(shaped))
     zips = drawn + sorted(mapped - set(drawn))
     zix = {z: i for i, z in enumerate(zips)}
-    zst = [-1] * len(zips)                                # a ZIP's state: its cells' (none: off the map), else a territory's, else a WH plan's ledger
+    zst = [-1] * len(zips)                                # a ZIP's state: its cells' (none: off the map), else a territory's, a WH plan's ledger, its shape's
+    ust = [-1] * len(zips)                                # the state of its $: the cells' only (a cell with no state is in the estimate and on no map; 07 and the tie do the same)
     for z, s in cstate.items():
-        zst[zix[z]] = six.get(s, -1)
-    fallback = [(r[4], r[5]) for r in today] + [(z, st) for rows in ledgers.values() for z, _, _, st in rows or ()]
+        zst[zix[z]] = ust[zix[z]] = six.get(s, -1)
+    fallback = ([(r[4], r[5]) for r in today] + [(z, st) for rows in ledgers.values() for z, _, _, st in rows or ()] + list(shaped.items())
+                + [(z, LEDGER_STATES[gid][0]) for (gid, _), rows in ledgers.items() if gid == "ca" for z, *_ in rows or ()])
     for z, s in fallback:
-        if z not in cstate and zst[zix[z]] < 0 and s in six:
+        if zst[zix[z]] < 0 and s in six:
             zst[zix[z]] = six[s]
     keys = sorted({k for k, *_ in base} | {r[0] for r in today} | {p for rows in ledgers.values() for _, _, p, _ in rows or () if p != "OPEN"} | {TX_PERSON}, key=keynum)
     kix = {k: i for i, k in enumerate(keys)}
@@ -188,9 +196,11 @@ def core(folder, state_ids, shaped=(), results=None):
         firm.setdefault(r[0], r[1])
     sets = {}
     intern = lambda t: sets.setdefault(t, len(sets))
-    held, hold_ch = collections.defaultdict(set), {c: collections.defaultdict(set) for c in CHANNELS}
-    for k, _, kept, role, z, _, _ in today:
-        hold_ch[role][zix[z]].add(kix[k])
+    held, hold_ch = collections.defaultdict(set), {f: {c: collections.defaultdict(set) for c in CHANNELS} for f in FIRMS}
+    for k, src, kept, role, z, _, _ in today:
+        if src not in FIRMS:
+            raise SystemExit(f"territory_today.csv: SOURCE {src!r}; the plan page knows {FIRMS}")
+        hold_ch[src][role][zix[z]].add(kix[k])
         if kept:
             held[zix[z]].add(kix[k])
     u = {d: [0] * len(zips) for d in DISTS}
@@ -211,17 +221,17 @@ def core(folder, state_ids, shaped=(), results=None):
                 else:
                     people = sorted({p for _, _, p, _ in rows if p != "OPEN"}, key=keynum)
                     o["people"] = [kix[p] for p in people]
+                    dom = sorted(six[s] for s in (LEDGER_STATES.get(gid) or {st for _, _, _, st in rows}) if s in six)
                     t, states = {}, collections.defaultdict(lambda: collections.defaultdict(set))
                     for c in sorted({c for _, c, *_ in rows}, key=CHANNELS.index):
                         chars = [NONE_CHAR] * len(zips)
                         for z, ch, p, _ in rows:
                             if ch == c:
                                 chars[zix[z]] = OPEN_CHAR if p == "OPEN" else b36(people.index(p))
-                                if p != "OPEN" and zst[zix[z]] >= 0:
+                                if p != "OPEN" and zst[zix[z]] in dom:      # a border ZIP the cells put in the next state is the owner's, but does not assign them there
                                     states[c][p].add(zst[zix[z]])
                         t[c] = "".join(chars)
-                    o["t"] = t
-                    o["dom"] = sorted({zst[zix[z]] for z, *_ in rows if zst[zix[z]] >= 0})
+                    o["t"], o["dom"] = t, dom
                     o["replace"] = {c: ("all" if c == "WH" else o["dom"]) for c in t}
                     o["add"] = {c: [[kix[p], sorted(ss)] for p, ss in sorted(states[c].items(), key=lambda kv: keynum(kv[0]))] for c in t}
             out.append(o)
@@ -230,17 +240,16 @@ def core(folder, state_ids, shaped=(), results=None):
         "scenario": BASE_SCENARIO, "est": EST, "channels": list(CHANNELS), "takers": list(TAKERS), "dists": list(DISTS), "natural": [CHANNELS.index(NATURAL[d]) for d in DISTS],
         "rule": [rules[d] for d in DISTS], "target": TARGET, "band": BAND, "whSettled": WH_SETTLED, "nationalTarget": NATIONAL_TARGET,
         "states": [{"id": s, "name": dash.STATE_NAME.get(s, s)} for s in state_ids], "keys": keys, "firm": {k: firm[k] for k in keys if k in firm},
-        "zips": zips, "nShape": len(drawn), "zst": zst, "u": [u[d] for d in DISTS],
+        "zips": zips, "nShape": len(drawn), "zst": zst, "ust": ust, "u": [u[d] for d in DISTS],
         "base": [[kix[k], role, [six[s] for s in sts if s in six]] for k, role, sts in base],
         "held": [intern(tuple(sorted(held[i]))) if i in held else -1 for i in range(len(zips))],
-        "today": {c: [intern(tuple(sorted(hold_ch[c][i]))) if i in hold_ch[c] else -1 for i in range(len(zips))] for c in CHANNELS},
-        "tcount": {c: len({k for ks in hold_ch[c].values() for k in ks}) for c in CHANNELS},
+        "firms": list(FIRMS), "today": {f: {c: [intern(tuple(sorted(hold_ch[f][c][i]))) if i in hold_ch[f][c] else -1 for i in range(len(zips))] for c in CHANNELS} for f in FIRMS},
         "groups": groups, "sets": [list(t) for t in sets], "rulePanel": {"source": dash.RULE_SOURCE, "statements": dash.RULE}}
 
 
 def colours(geo, data):
     """{channel: [colour per key]}: people who coincide or touch (by the states they are assigned in any option, or hold today) wear different colours
-    as far as dash.PEOPLE_COLOURS goes (look.colouring); a key with no place in the channel gets grey (it may still be picked on another tab)."""
+    as far as PLAN_COLOURS goes (look.colouring); a key with no place in the channel gets grey (it may still be picked on another tab)."""
     index = {s["id"]: i for i, s in enumerate(data["states"])}
     adj = collections.defaultdict(set)
     for a, b in sm.state_adjacency(geo.states):
@@ -255,20 +264,24 @@ def colours(geo, data):
             for o in g["options"]:
                 for k, sts in o["add"].get(c, ()):
                     where[k].update(sts)
-        for z, h in enumerate(data["today"][c]):
-            if h >= 0 and data["zst"][z] >= 0:
-                for k in data["sets"][h]:
-                    where[k].add(data["zst"][z])
+        for f in FIRMS:
+            for z, h in enumerate(data["today"][f][c]):
+                if h >= 0 and data["zst"][z] >= 0:
+                    for k in data["sets"][h]:
+                        where[k].add(data["zst"][z])
         reach = {k: set(ss).union(*(adj[s] for s in ss)) for k, ss in where.items()}
         near = {k: {j for j, t in where.items() if j != k and reach[k] & t} for k in where}
-        col = look.colouring(dict.fromkeys(sorted(near)), near, dash.PEOPLE_COLOURS)
+        col = look.colouring(dict.fromkeys(sorted(near)), near, PLAN_COLOURS)
         out[c] = [col.get(k, "#9A9A9A") for k in range(len(data["keys"]))]
     return out
 
 
 def payload(geo, folder, names=None, run_label="", results=None):
     """core() plus what needs the shapes: the states' boxes and label points, the colours, the geometry (the page's `geom`, embedded packed)."""
-    data = core(folder, sorted(geo.states), geo.zips, results)
+    codes, every = sorted(geo.states), sorted(geo.zips)
+    pts = shapely.point_on_surface(np.array([geo.zips[z] for z in every], dtype=object))
+    inside = {z: codes[i] for z, i in zip(every, shapely.STRtree([geo.states[c] for c in codes]).nearest(pts))}      # the state of each shape, as dashboard.made_up_today
+    data = core(folder, codes, inside, results)
     states = data["states"]
     ll = dict(zip((s["id"] for s in states), dash.lonlat(geo.states[s["id"]] for s in states)))
     pts = dash.lonlat(geo.state_pt[s["id"]] for s in states)
