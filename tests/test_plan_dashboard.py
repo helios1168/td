@@ -5,6 +5,9 @@ and the option ledgers tracked in results/.  The page's engine (plan_dashboard.j
   - every option ledger's ZIPs are in the page once per channel, with the CSV's owner; a person's kept $ ties to the CA summary;
   - the footer's counts per choice (California A = 11 national with Texas regional; Texas national = 11 with California B), the defaults are the suggested options,
     B' is disabled (and not an option the engine will run) while its ledger is missing and on once it is there;
+  - the All tab's classes (07's, the plan's owner for the assignee) tie to gap_cell.csv's CLASS for CA1_R105R with the choices off, per channel and state by state;
+    a choice's name is area + what changes with {R<n>} key placeholders that the page fills with last names (the key where there is no name, the first initial where two share one);
+    no name is in a committed file; Compare's today $ is the Today view's $; the footnote maps the old codes;
   - nothing but plan.html is written, names are in it only when given and no sales anywhere; the page opens in headless Chromium, asks for nothing online,
     shows names, and plan.html of a finished run's folder is built from the names of its dashboard.html (and `--rebuild` on the CLI writes it).
 A missing run folder, shapes cache or node/browser is a printed SKIP line, as tests/test_dashboard.py does."""
@@ -70,8 +73,8 @@ def core():
     return _CACHE["core"]
 
 
-def node_engine(body):
-    """The JSON a JS expression returns, run with `P` (the page's data) and `E` (makeEngine(P)) in scope under node; None with a SKIP line when there is no node."""
+def node_engine(body, names=None):
+    """The JSON a JS expression returns, run with `P` (the page's data, `names` {key: name} in it when given) and `E` (makeEngine(P)) in scope under node; None with a SKIP line when there is no node."""
     node = shutil.which("node")
     if not node:
         print("SKIP  the engine under node: no node")
@@ -79,7 +82,7 @@ def node_engine(body):
     with tempfile.TemporaryDirectory() as tmp:
         data, runner = os.path.join(tmp, "p.json"), os.path.join(tmp, "run.mjs")
         with open(data, "w") as f:
-            json.dump(core(), f)
+            json.dump({**core(), "names": names or {}}, f)
         with open(runner, "w") as f:
             f.write("""import fs from 'node:fs'; import vm from 'node:vm';
 const [, , js, data, body] = process.argv;
@@ -188,16 +191,20 @@ def test_a_re_added_person_holds_a_book_today_though_the_scenario_does_not_keep_
 
 # ---------------------------------------------------------------- the choices
 
-def test_the_choices_default_to_the_suggested_options():
-    """California B, Texas regional, WH b12w, NY/NJ/PA national N2 and regional G1: the defaults of the data, labelled "suggested" and the only ones that are."""
+def test_the_choices_default_to_the_suggested_options_and_are_named_area_plus_what_changes():
+    """California CA-4N, Texas TX-{R105}-REG, WH WH12, NJ national NJN-NY and NJ regional NJR-{R161}: the defaults of the data (owner, 2026-12-09, the names of #153/#154), in the owner's order;
+    each option has a short name, plain words and its old code, and the old code is still the option's id (the ledger's, the URL hash's)."""
     p = core()
     assert {g["id"]: g["default"] for g in p["groups"]} == SUGGESTED
-    assert [g["label"] for g in p["groups"]] == ["California", "Texas, R105", "WH", "NY/NJ/PA national", "NY/NJ/PA regional"]
-    for g in p["groups"]:
-        assert [o["id"] for o in g["options"] if "suggested" in o["label"]] == [g["default"]], g["id"]
-    assert [o["id"] for o in p["groups"][0]["options"]] == ["B", "Bprime", "A", "C"] and [o["id"] for o in p["groups"][2]["options"]] == ["b12w", "b12", "a12", "b10"]
-    assert [o["id"] for o in p["groups"][3]["options"]] == ["N2", "N0", "N1"] and [o["id"] for o in p["groups"][4]["options"]] == ["G1", "G0", "G2", "G3"]
-    assert [o["id"] for o in p["groups"][1]["options"]] == ["regional", "national"]
+    assert [g["label"] for g in p["groups"]] == ["California", "Texas", "WH", "NJ national", "NJ regional"]
+    names = {g["id"]: [(o["id"], o["name"], o["old"]) for o in g["options"]] for g in p["groups"]}
+    assert names == {"ca": [("B", "CA-4N", "B"), ("Bprime", "CA-4N-SWAP", "Bprime"), ("A", "CA-5N-ADD", "A"), ("C", "CA-5N-CONV", "C")],
+                     "tx": [("regional", "TX-{R105}-REG", "R105R"), ("national", "TX-{R105}-NAT", "R105N")],
+                     "wh": [("b12w", "WH12", "b12w"), ("b12", "WH12-PA", "b12"), ("a12", "WH12-NYC", "a12"), ("b10", "WH10", "b10")],
+                     "n": [("N2", "NJN-NY", "N2"), ("N1", "NJN-PA", "N1"), ("N0", "NJN-OPEN", "N0")],
+                     "g": [("G1", "NJR-{R161}", "G1"), ("G3", "NJR-{R41}", "G3"), ("G2", "NJR-{R36}", "G2"), ("G0", "NJR-OPEN", "G0")]}, names
+    assert all(o["desc"] for g in p["groups"] for o in g["options"])
+    assert p["oldCodes"] == [["CA1_R105R", "CA-4N + TX-{R105}-REG"], ["CA1_R105N", "CA-4N + TX-{R105}-NAT"], ["CA2_R105N", "CA-4N-SWAP + TX-{R105}-NAT"]], p["oldCodes"]
 
 
 @contextlib.contextmanager
@@ -361,7 +368,7 @@ def test_a_choice_lets_go_of_a_selection_it_leaves_without_a_place_and_a_hash_wi
 
 
 def test_the_page_opens_in_chromium_shows_the_plan_and_asks_for_nothing_online():
-    """Defaults: National, Plan, California B (B' disabled, a hash that asks for it falls back), the footer's counts; California A in the hash gives 11 nationals; Texas
+    """Defaults: National, Plan, California CA-4N (B' disabled, a hash that asks for it falls back), the footer's counts; California A in the hash gives 11 nationals; Texas
     national 11; a name is on the people list and the card; Today ignores the choices (dropdowns disabled) and the map draws ZIPs."""
     if not have_geo() or chromium() is None:
         return
@@ -370,12 +377,12 @@ def test_the_page_opens_in_chromium_shows_the_plan_and_asks_for_nothing_online()
                                                          "--hash=sel=R47", LOOK, "--hash=mode=today&tab=REGIONAL", LOOK)
     assert (first["tab"], first["mode"], first["ca"], first["bprime"], first["map"], first["title"]) == ("National", "Plan", "B", True, True, "Territory plan: National, plan"), first
     assert re.search(r"Plan National 10 of 11 not 11 WH 12\s*Regional 28 Open \$[\d.]+B\s*Shared, not yet split \$[\d.]+B\s*In band: national \d+ of \d+", first["foot"]), first["foot"]
-    assert "Ann Qalderz" in first["side"] and "Bo Qbirchz" in first["side"] and first["zips"] > 1000, first
+    assert "Qalderz" in first["side"] and "Qbirchz" in first["side"] and "Ann" not in first["side"] and "Bo " not in first["side"] and first["zips"] > 1000, first    # last names on screen
     assert "National 11 of 11" in ca_a["foot"] and "not 11" not in ca_a["foot"] and "NEW-N" in ca_a["side"], ca_a
     assert "National 11 of 11" in tx_n["foot"] and "R105" in tx_n["side"], tx_n
     assert bp["ca"] == "B" and bp["hash"] == "", bp                                       # B' is not built: the hash falls back to the default
     assert "WH 10" in wh["foot"] and wh["tab"] == "WH" and wh["hash"] == "#tab=WH&wh=b10", wh
-    assert "Ann Qalderz" in card["side"] and "$" in card["side"] and "of today's book" in card["side"] and "Close" in card["side"], card["side"]
+    assert "Qalderz" in card["side"] and "Ann" not in card["side"] and "$" in card["side"] and "of today's book" in card["side"] and "Close" in card["side"], card["side"]
     assert today["mode"] == "Today" and today["zips"] > 1000 and today["title"] == "Territory plan: Regional, today", today
 
 
@@ -430,3 +437,138 @@ def test_a_run_folder_without_the_base_scenario_stops_loudly():
             assert pdash.BASE_SCENARIO in str(e), e
         else:
             raise AssertionError("an empty page was built")
+
+
+# ---------------------------------------------------------------- the names, the classes of All, Compare (owner, 2026-12-09, #153 #154)
+
+def test_the_all_tabs_classes_tie_to_07s_class_for_the_base_choices():
+    """With the choices off (the base assignment: CA-4N and TX-{R105}-REG as CA1_R105R has them, no ledger) the page's $ per class is 07's CLASS $ of gap_cell.csv, to the dollar:
+    per taker (NATIONAL, WH, REGIONAL, OPEN: the CHANNEL of 07) and per state and channel (an open seat's $ in the channel it is by the statements of #155).  The four classes are the
+    existing dashboard's mapping of 07's seven (Uncontested COVERED; Contested OVERLAP; Transition HELD BY ANOTHER + GAP (HELD TODAY); Open GAP (UNHELD) + both OPEN SEATs)."""
+    if not have_run():
+        return
+    names = [c[0] for c in dash.CLASSES]
+    of = {d: n for n, _, _, ds in dash.CLASSES for d in ds}
+    chan = {c: i for i, c in enumerate(pdash.CHANNELS)}
+    want_t, want_s = collections.Counter(), collections.Counter()
+    with open(os.path.join(RUN, "gap_cell.csv"), newline="", encoding="utf-8-sig") as f:
+        for r in csv.DictReader(f):
+            if pdash.BASE_SCENARIO in r["SCENARIO"].split() and r["EST_SOURCE"] == pdash.EST and r["STATE"]:
+                k, v = of[r["CLASS"]], float(r["MM_OPP"])
+                want_t[f"{r['CHANNEL']}|{k}"] += v
+                want_s[f"{r['STATE']}|{r['CHANNEL'] if r['CHANNEL'] != 'OPEN' else pdash.NATURAL[r['NEW_DIST']]}|{k}"] += v
+    got = node_engine(f"(() => {{ const r = E.run({DEFAULTS}, true), t = {{}}, s = {{}}; const T = P.takers, C = P.channels; const cls = {json.dumps(names)};"
+                      " r.clsT.forEach((a, i) => a.forEach((v, k) => { if (v) t[T[i] + '|' + cls[k]] = v; }));"
+                      " r.clsS.forEach((a, st) => a.forEach((v, j) => { if (v) s[P.states[st].id + '|' + C[j >> 2] + '|' + cls[j & 3]] = v; })); return {t, s}; })()")
+    if got is None:
+        return
+    assert {k.split("|")[0] for k in want_t} == {"NATIONAL", "WH", "REGIONAL", "OPEN"} and {k.split("|")[1] for k in want_t} == set(names), sorted(want_t)
+    assert len(want_s) > 100, len(want_s)
+    for name, want, have in (("taker", want_t, got["t"]), ("state", want_s, got["s"])):
+        # the class names are the keys' last part in `want` (07's side), and the engine's too
+        want = {k.rsplit("|", 1)[0] + "|" + names[int(k.rsplit("|", 1)[1])] if k.rsplit("|", 1)[1].isdigit() else k: v for k, v in want.items()}
+        bad = {k: (have.get(k, 0), want.get(k, 0)) for k in set(have) | set(want) if abs(have.get(k, 0) - want.get(k, 0)) > 1.0}
+        assert not bad, (name, list(bad.items())[:5])
+    assert chan                                                                                  # (the channel order is the page's: NATIONAL, WH, REGIONAL)
+
+
+NAME_CASES = {"R47": "Ann Qalderz", "R11": "QBIRCHZ, BO", "R108": "Jon Qsmithz", "R38": "Ann Qsmithz", "R41": "Jon Qjonesz", "R36": "Jan Qjonesz", "R161": "Rhea Qstoneharz",
+              "R37": "Mac Qdonaldz Jr.", "R131": "Di McQuillz", "R68": ""}
+
+
+def test_placeholders_resolve_to_last_names_and_fall_back_to_keys():
+    """{R<n>} in a choice's name or words: "First Last" and "LAST, FIRST" give the last name (title case when the source is all capitals, a suffix dropped), two people with one last name
+    get the first initial (and the key when the initial is the same too), a person with no name, or a key that is not on the page, stays the key; with no names at all every placeholder is its key."""
+    if not have_run():
+        return
+    texts = ["TX-{R105}-REG", "NJR-{R161}", "{R47} and {R108} national, {R38} the only regional", "re-add {R36} for NJ", "{R41} adds NJ", "{R11} and {R113} add NJ", "{R37} {R131} {R68} {R999}"]
+    body = f"{json.dumps(texts)}.map((t) => E.fill(t)).concat([R47, R11, R108, R38, R41, R36].map((k) => E.shortKey(k)))".replace("[R47, R11, R108, R38, R41, R36]", '["R47", "R11", "R108", "R38", "R41", "R36"]')
+    got = node_engine(body, NAME_CASES)
+    if got is None:
+        return
+    assert got == ["TX-R105-REG", "NJR-Qstoneharz", "Qalderz and J. Qsmithz national, A. Qsmithz the only regional", "re-add J. Qjonesz (R36) for NJ", "J. Qjonesz (R41) adds NJ", "Qbirchz and R113 add NJ",
+                   "Qdonaldz McQuillz R68 R999", "Qalderz", "Qbirchz", "J. Qsmithz", "A. Qsmithz", "J. Qjonesz (R41)", "J. Qjonesz (R36)"], got
+    assert node_engine(f"{json.dumps(texts)}.map((t) => E.fill(t))") == [t.replace("{", "").replace("}", "") for t in texts]       # no names: the keys
+
+
+ALLOWED = set("""a add adds an and as banks california ca conv de e g keeps left manhattan national nat nj ny nyc of open or part pa reg regional re stays swap texas the to today tx west western wh
+with becomes has no only fifth new four five six two three one n r""".split())
+
+
+def test_no_name_is_in_a_committed_file_only_key_placeholders():
+    """The choices' names and words, the areas and the footnote's text are made of vocabulary and {R<n>} placeholders: a word that is not in the list is a name (or a new word to put in the
+    list on purpose).  The page's last names come from the owner's run at build time, never from the repo."""
+    p = core()
+    texts = [g["label"] for g in p["groups"]] + [t for g in p["groups"] for o in g["options"] for t in (o["name"], o["desc"], o["old"])] + [c for c, n in p["oldCodes"]] + [n for c, n in p["oldCodes"]] \
+        + [a["id"] for a in p["areas"]]
+    words = {w.lower() for t in texts for w in re.findall(r"[A-Za-z]+", re.sub(r"\{R\d+\}", " ", t))}
+    area_words = {w.lower() for a in p["areas"] for w in re.findall(r"[A-Za-z]+", a["id"])}
+    unknown = sorted(words - ALLOWED - area_words - {"b", "bprime", "c", "a", "r", "ca", "cr"} - {w for w in words if re.fullmatch(r"(ca|tx|wh|nj|ny|pa)?\d*[a-z]*\d*", w) and len(w) <= 6})
+    assert not unknown, unknown
+    assert all(re.fullmatch(r"R\d+", k) for k in re.findall(r"\{(\w+)\}", " ".join(texts))), "a placeholder is a key"
+    for f in ("plan_dashboard.py", "plan_dashboard.js", "plan_dashboard.css", "plan_dashboard.html"):
+        text = (ROOT / "tools" / "maps" / f).read_text(encoding="utf-8")
+        assert not [w for n in NAME_CASES.values() for w in re.findall(r"Q\w*z", n, re.I) if w in text], f           # the made-up names of the tests are not in the page's source either
+
+
+def test_the_areas_are_a_partition_of_the_states():
+    """Compare's seven region presets hold each of the 49 CONUS states and DC once (Northeast, Mid-Atlantic, California, Texas, Southeast, Midwest, West), each a state of the page."""
+    p = core()
+    assert [a["id"] for a in p["areas"]] == ["Northeast", "Mid-Atlantic", "California", "Texas", "Southeast", "Midwest", "West"]
+    every = [s for a in p["areas"] for s in a["states"]]
+    assert sorted(every) == sorted(s["id"] for s in p["states"]) and len(every) == len(set(every)) == 49, sorted(set(s["id"] for s in p["states"]) ^ set(every))
+    ne = next(a for a in p["areas"] if a["id"] == "Northeast")["states"]
+    assert {"NY", "NJ", "PA", "CT", "MA", "RI", "VT", "NH", "ME"} == set(ne)
+
+
+def test_compares_today_dollars_are_the_today_views_and_add_up_over_the_areas():
+    """The $ a person holds today (the channel's $ in the ZIPs they hold, open seats' included, the scenario's own assignment) is one function for the Today list, the Today card and
+    Compare's table: over the seven areas it adds up to the whole book of every person, in every channel and for either firm or both."""
+    if not have_run():
+        return
+    body = f"""(() => {{ const base = E.run({DEFAULTS}, true), out = []; const ids = P.areas.map((a) => new Set(a.states.map((s) => P.states.findIndex((x) => x.id === s))));
+      for (const firm of ['both', ...P.firms]) for (let ci = 0; ci < 3; ci++) {{
+        const all = E.book(base, firm, ci), parts = ids.map((set) => E.book(base, firm, ci, (z) => set.has(P.zst[z])));
+        for (const [k, b] of all) {{ const sum = parts.reduce((a, m) => a + m.get(k).held, 0), n = parts.reduce((a, m) => a + m.get(k).n, 0); out.push([firm, ci, k, b.held, sum, b.n, n]); }}
+      }}
+      return out; }})()"""
+    got = node_engine(body)
+    if got is None:
+        return
+    assert len(got) > 100 and any(r[3] > 1e8 for r in got), len(got)
+    bad = [r for r in got if abs(r[3] - r[4]) > 1.0 or r[5] != r[6]]
+    assert not bad, bad[:3]
+
+
+def test_all_tab_compare_and_names_in_chromium():
+    """In the page: the choices show last names (the key without one) with their plain words; the All tab shows the four classes' words, a $ table per class and channel and a state's card on
+    click; Compare shows two maps and the table below with a person's today $ equal to the Today card's; the footnote maps the old codes (scenarios, then every option)."""
+    if not have_geo() or chromium() is None:
+        return
+    book = node_engine(f"""(() => {{ const base = E.run({DEFAULTS}, true), ca = new Set([P.states.findIndex((x) => x.id === 'CA')]), all = E.book(base, 'both', 0), in_ca = E.book(base, 'both', 0, (z) => ca.has(P.zst[z]));
+      return [...all].filter(([k, b]) => b.held > 1e8 && Math.abs(in_ca.get(k).held - b.held) < 1).map(([k]) => P.keys[k]); }})()""")
+    if book is None:
+        return
+    assert book, "a national who holds only California today"
+    who = book[0]
+    pick = "--dump=({side: document.querySelector('#side-body').textContent.replace(/\\s+/g, ' '), cmp: document.querySelector('#cmp') && !document.querySelector('#cmp').hidden ? document.querySelector('#cmp').textContent.replace(/\\s+/g, ' ') : '', " \
+           "w2: !document.querySelector('#w2').hidden, zips: +document.body.dataset.zips, zips2: +document.body.dataset.zips2 || 0, tab: document.querySelector('#tabs [aria-pressed=true]').textContent, " \
+           "opts: [...document.querySelectorAll('[data-choice=ca] option')].map((o) => o.textContent), descs: [...document.querySelectorAll('#choices .desc')].map((d) => d.textContent), " \
+           "names: document.querySelector('#names-body').textContent.replace(/\\s+/g, ' '), hash: location.hash, row: (() => { const tr = [...document.querySelectorAll('#cmp tbody tr')].find((t) => t.textContent.includes('Qwhoz')); return tr ? [...tr.children].map((c) => c.textContent) : null; })()})"
+    with built({**NAMES, who: "Wy Qwhoz"}) as (_, path):
+        first, all_plan, state, all_ch, cmp_ca, today = in_chromium(path, pick, "--hash=tab=ALL", pick, "--hash=tab=ALL&sel=st:NJ", pick, "--hash=tab=ALL&ca=A&wh=b10", pick,
+                                                                 "--hash=mode=compare&area=CA&firm=both", pick, f"--hash=mode=today&sel={who}&firm=both", pick)
+    assert any("Qalderz national" in o for o in first["opts"]) and not any("Ann" in o for o in first["opts"]) and any("(suggested)" in o and o.startswith("CA-4N · ") for o in first["opts"]), first["opts"]
+    assert "Qalderz national" in first["descs"][0] and first["descs"][1] == "R105 stays a TX regional", first["descs"]       # R105 has no name: its key
+    assert "CA1_R105R = CA-4N + TX-R105-REG" in first["names"] and "CA2_R105N = CA-4N-SWAP + TX-R105-NAT" in first["names"] and "B = CA-4N" in first["names"] and "b12w = WH12" in first["names"], first["names"]
+    assert "N2 = NJN-NY" in first["names"] and "G1 = NJR-R161" in first["names"] and "G0 = NJR-OPEN" in first["names"] and "Bprime = CA-4N-SWAP" in first["names"], first["names"]
+    assert not first["w2"] and first["cmp"] == ""
+    assert all_plan["tab"] == "All" and all_plan["zips"] > 1000 and "the assigned person already covers it" in all_plan["side"] and "two or more cover it today" in all_plan["side"], all_plan
+    assert "moves to the assigned person" in all_plan["side"] and "no one can cover it" in all_plan["side"] and "The country" in all_plan["side"] and "Shared, not yet split" in all_plan["side"], all_plan["side"]
+    assert re.search(r"TotalUncontested\$[\d.]+B.*Contested\$.*Transition\$.*Open\$", all_plan["side"]) is not None, all_plan["side"]
+    assert "New Jersey" in state["side"] and "Close" in state["side"] and "Transition" in state["side"] and "sel=st:NJ" in state["hash"].replace("%3A", ":"), state["side"]
+    assert all_ch["side"] != all_plan["side"] and "ca=A" in all_ch["hash"] and "wh=b10" in all_ch["hash"], "the choices move the All tab"
+    assert cmp_ca["w2"] and cmp_ca["zips"] > 100 and cmp_ca["zips2"] > 100 and "California" in cmp_ca["side"] and "Today" in cmp_ca["side"] and "Open" in cmp_ca["side"], cmp_ca
+    assert cmp_ca["row"] and today["side"].count("<b>") == 0
+    held = re.search(r"a book of (\$[\d.,]+(?:B|MM|K)?)\.", today["side"])
+    assert held and cmp_ca["row"][1] == held.group(1), (cmp_ca["row"], today["side"])            # Compare's today $ is the Today card's

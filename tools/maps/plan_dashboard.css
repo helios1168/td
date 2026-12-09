@@ -91,7 +91,7 @@ th:last-child, td:last-child { padding-right: 0; }
 thead th { font-size: 12px; font-weight: 400; color: var(--ink-2); box-shadow: 0 1px 0 var(--ink); }
 tbody tr + tr td { border-top: 1px solid var(--line); }
 tr.shared td { background: var(--wash); }
-.cmp { border-top: 1px solid var(--ink); max-height: 34vh; overflow: auto; padding: 4px 16px 8px; }
+.cmp { border-top: 1px solid var(--ink); max-height: 28vh; overflow: auto; padding: 4px 16px 8px; }
 .cmp table { margin-top: 2px; }
 .cmp thead th { position: sticky; top: 0; background: #fff; }
 .cmp th.g { text-align: center; box-shadow: 0 1px 0 var(--line); }
