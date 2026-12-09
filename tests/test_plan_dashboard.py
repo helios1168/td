@@ -10,6 +10,9 @@ and the option ledgers tracked in results/.  The page's engine (plan_dashboard.j
     no name is in a committed file; Compare's today $ is the Today view's $; the footnote maps the old codes;
   - nothing but plan.html is written, names are in it only when given and no sales anywhere; the page opens in headless Chromium, asks for nothing online,
     shows names, and plan.html of a finished run's folder is built from the names of its dashboard.html (and `--rebuild` on the CLI writes it).
+  - the bottom table of every view (#153, owner 2026-12-09): the wholesalers with $ in the area, today and under the plan, tie to the area's channel $; a person with no $ there is absent; All lists the
+    three channels; the filter, the zoom-out controls and the title are tried in Chromium; "Changes only" gives each (ZIP, channel) one type from today's holders and the plan's owner, and its
+    $ (changed, gains, gives up, per person) tie exactly, for the base choices and for one other set.
 A missing run folder, shapes cache or node/browser is a printed SKIP line, as tests/test_dashboard.py does."""
 import collections
 import contextlib
@@ -375,7 +378,7 @@ def test_the_page_opens_in_chromium_shows_the_plan_and_asks_for_nothing_online()
     with built(NAMES) as (_, path):
         first, ca_a, tx_n, bp, wh, card, today = in_chromium(path, LOOK, "--hash=ca=A", LOOK, "--hash=tx=national", LOOK, "--hash=ca=Bprime", LOOK, "--hash=tab=WH&wh=b10", LOOK,
                                                          "--hash=sel=R47", LOOK, "--hash=mode=today&tab=REGIONAL", LOOK)
-    assert (first["tab"], first["mode"], first["ca"], first["bprime"], first["map"], first["title"]) == ("National", "Plan", "B", True, True, "Territory plan: National, plan"), first
+    assert (first["tab"], first["mode"], first["ca"], first["bprime"], first["map"], first["title"]) == ("National", "Plan", "B", True, True, "WIFI Scenarios: National, plan"), first
     assert re.search(r"Plan National 10 of 11 not 11 WH 12\s*Regional 28 Open \$[\d.]+B\s*Shared, not yet split \$[\d.]+B\s*In band: national \d+ of \d+", first["foot"]), first["foot"]
     assert "Qalderz" in first["side"] and "Qbirchz" in first["side"] and "Ann" not in first["side"] and "Bo " not in first["side"] and first["zips"] > 1000, first    # last names on screen
     assert "National 11 of 11" in ca_a["foot"] and "not 11" not in ca_a["foot"] and "NEW-N" in ca_a["side"], ca_a
@@ -383,7 +386,7 @@ def test_the_page_opens_in_chromium_shows_the_plan_and_asks_for_nothing_online()
     assert bp["ca"] == "B" and bp["hash"] == "", bp                                       # B' is not built: the hash falls back to the default
     assert "WH 10" in wh["foot"] and wh["tab"] == "WH" and wh["hash"] == "#tab=WH&wh=b10", wh
     assert "Qalderz" in card["side"] and "Ann" not in card["side"] and "$" in card["side"] and "of today's book" in card["side"] and "Close" in card["side"], card["side"]
-    assert today["mode"] == "Today" and today["zips"] > 1000 and today["title"] == "Territory plan: Regional, today", today
+    assert today["mode"] == "Today" and today["zips"] > 1000 and today["title"] == "WIFI Scenarios: Regional, today", today
 
 
 def fake_dashboard(path):
@@ -556,7 +559,7 @@ def test_all_tab_compare_and_names_in_chromium():
         return
     assert book, "a national who holds only California today"
     who = book[0]
-    pick = "--dump=({side: document.querySelector('#side-body').textContent.replace(/\\s+/g, ' '), cmp: document.querySelector('#cmp') && !document.querySelector('#cmp').hidden ? document.querySelector('#cmp').textContent.replace(/\\s+/g, ' ') : '', " \
+    pick = "--dump=({side: document.querySelector('#side-body').textContent.replace(/\\s+/g, ' '), cmp: !document.querySelector('#cmp').hidden ? document.querySelector('#cmp').textContent.replace(/\\s+/g, ' ') : '', " \
            "w2: !document.querySelector('#w2').hidden, zips: +document.body.dataset.zips, zips2: +document.body.dataset.zips2 || 0, tab: document.querySelector('#tabs [aria-pressed=true]').textContent, " \
            "opts: [...document.querySelectorAll('[data-choice=ca] option')].map((o) => o.textContent), descs: [...document.querySelectorAll('#choices .desc')].map((d) => d.textContent), " \
            "names: document.querySelector('#names-body').textContent.replace(/\\s+/g, ' '), hash: location.hash, row: (() => { const tr = [...document.querySelectorAll('#cmp tbody tr')].find((t) => t.textContent.includes('Qwhoz')); return tr ? [...tr.children].map((c) => c.textContent) : null; })()})"
@@ -564,10 +567,10 @@ def test_all_tab_compare_and_names_in_chromium():
         first, all_plan, state, all_ch, cmp_ca, today = in_chromium(path, pick, "--hash=tab=ALL", pick, "--hash=tab=ALL&sel=st:NJ", pick, "--hash=tab=ALL&ca=A&wh=b10", pick,
                                                                  "--hash=mode=compare&area=CA&firm=both", pick, f"--hash=mode=today&sel={who}&firm=both", pick)
     assert any("Qalderz national" in o for o in first["opts"]) and not any("Ann" in o for o in first["opts"]) and any("(suggested)" in o and o.startswith("CA-4N · ") for o in first["opts"]), first["opts"]
-    assert "Qalderz national" in first["descs"][0] and first["descs"][1] == "R105 stays a TX regional", first["descs"]       # R105 has no name: its key
+    assert first["descs"][0] == "the whole country" and "Qalderz national" in first["descs"][1] and first["descs"][2] == "R105 stays a TX regional", first["descs"]       # (the area's words first) R105 has no name: its key
     assert "CA1_R105R = CA-4N + TX-R105-REG" in first["names"] and "CA2_R105N = CA-4N-SWAP + TX-R105-NAT" in first["names"] and "B = CA-4N" in first["names"] and "b12w = WH12" in first["names"], first["names"]
     assert "N2 = NJN-NY" in first["names"] and "G1 = NJR-R161" in first["names"] and "G0 = NJR-OPEN" in first["names"] and "Bprime = CA-4N-SWAP" in first["names"], first["names"]
-    assert not first["w2"] and first["cmp"] == ""
+    assert not first["w2"] and first["cmp"].startswith("Wholesalers in All of CONUS"), first["cmp"][:80]      # the bottom table is in every view
     assert all_plan["tab"] == "All" and all_plan["zips"] > 1000 and "the assigned person already covers it" in all_plan["side"] and "two or more cover it today" in all_plan["side"], all_plan
     assert "moves to the assigned person" in all_plan["side"] and "no one covers it today, or no one is assigned" in all_plan["side"] and "The country" in all_plan["side"] and "Shared, not yet split" in all_plan["side"], all_plan["side"]
     assert re.search(r"TotalUncontested\$[\d.]+B.*Contested\$.*Transition\$.*Open\$", all_plan["side"]) is not None, all_plan["side"]
@@ -576,7 +579,7 @@ def test_all_tab_compare_and_names_in_chromium():
     assert cmp_ca["w2"] and cmp_ca["zips"] > 100 and cmp_ca["zips2"] > 100 and "California" in cmp_ca["side"] and "Today" in cmp_ca["side"] and "Open" in cmp_ca["side"], cmp_ca
     assert cmp_ca["row"] and today["side"].count("<b>") == 0
     held = re.search(r"a book of (\$[\d.,]+(?:B|MM|K)?)\.", today["side"])
-    assert held and cmp_ca["row"][1] == held.group(1), (cmp_ca["row"], today["side"])            # Compare's today $ is the Today card's
+    assert held and cmp_ca["row"][3] == held.group(1), (cmp_ca["row"], today["side"])            # Compare's today $ (the 4th column: name, channel, firm, today) is the Today card's
 
 
 def test_last_names_keep_particles_drop_suffixes_and_a_name_that_does_not_parse_is_its_key():
@@ -612,3 +615,314 @@ def test_compare_fits_both_maps_alike_lets_go_of_a_selection_and_shows_the_chann
     assert ca_sel["dim"] > 0 and f"sel={who[0]}" in ca_sel["hash"], ca_sel                             # (the hash can still say it: the picker is what lets go)
     assert "sel=" not in ne["hash"] and ne["dim"] == 0 and "area=California" not in ne["hash"], ne
     assert not fl_nat["warn"] and fl_reg["warn"] and "Shared, not yet split" in fl_reg["side"], (fl_nat, fl_reg)
+
+
+# ---------------------------------------------------------------- the bottom table in every view, the filter, the zoom-out, the title (owner, 2026-12-09, #153)
+
+OTHER = {"ca": "A", "wh": "b10", "n": "N1", "g": "G3"}                    # CA-5N-ADD, WH10, NJN-PA, NJR-{R41}: not the base choices
+NORTHEAST = ["NY", "NJ", "PA", "CT", "MA", "RI", "VT", "NH", "ME"]
+AREAS = [None, ["NJ"], ["FL"], NORTHEAST]
+# JS shared by the table and change tests: for (choices, area states or null, firm, channel indexes) the engine's result and the same figures worked out again from its raw arrays (the test's own loops)
+RAW_JS = """
+const SET = (ids) => ids && new Set(ids.map((s) => P.states.findIndex((x) => x.id === s)));
+const holders = (firm, ci, z) => { const h = new Set(); for (const f of firm === 'both' ? P.firms : [firm]) { const i = P.today[f][P.channels[ci]][z]; if (i >= 0) for (const k of P.sets[i]) h.add(k); } return h; };
+const NAMES = ['stays_open', 'unchanged', 'overlap', 'new', 'moves', 'shared', 'becomes_open'];     // the spec's types, by the engine's numbers
+function raw(now, base, firm, cis, set) {                // one pass over the area's (ZIP, channel) cells
+  const r = {chanPlan: 0, chanToday: 0, owned: 0, shared: 0, open: 0, todaySum: 0, one: 0, multi: 0, none: 0, per: new Map(), types: NAMES.map(() => ({n: 0, usd: 0, own: 0})),
+             movesGive: 0, overlapGive: 0, openGive: 0, sharedGive: 0, keptUp: 0, keptDown: 0, gains: 0, gives: 0, cellOwn: 0};
+  const row = (k, ci) => { const id = k + '|' + ci; if (!r.per.has(id)) r.per.set(id, [0, 0, 0]); return r.per.get(id); };
+  for (const ci of cis) for (let z = 0; z < P.zips.length; z++) {
+    if (P.zst[z] < 0 || set && !set.has(P.zst[z])) continue;
+    const own = now.usd[ci][z], all = own + now.openNat[ci][z], o = now.own[ci][z], w = base.usd[ci][z] + base.openNat[ci][z], h = holders(firm, ci, z);
+    r.chanPlan += all; r.chanToday += w; r.todaySum += w * h.size; r.open += now.openNat[ci][z];
+    if (o >= 0) { r.owned += own; row(o, ci)[0] += own; } else if (o === -3) { r.shared += own; for (const k of now.asg[ci][P.zst[z]]) row(k, ci)[1] += own; } else r.open += own;
+    r[h.size === 0 ? 'none' : h.size === 1 ? 'one' : 'multi'] += w;
+    for (const k of h) row(k, ci)[2] += w;
+    if (!w && !all) continue;
+    const name = o === -3 ? 'shared' : o >= 0 ? (h.has(o) ? (h.size > 1 ? 'overlap' : 'unchanged') : (h.size ? 'moves' : 'new')) : (h.size ? 'becomes_open' : 'stays_open'), m = r.types[NAMES.indexOf(name)];
+    m.n++; m.usd += all; if (o >= 0) m.own += own;
+    if (name === 'moves') r.movesGive += w * h.size;
+    if (name === 'overlap') r.overlapGive += w * (h.size - 1);
+    if (name === 'becomes_open') r.openGive += w * h.size;
+    if (name === 'shared') r.sharedGive += w * h.size;
+    if (name === 'overlap' || name === 'unchanged') { const d = own - w; if (d > 0) r.keptUp += d; else r.keptDown -= d; }
+    for (const k of new Set([...h, ...(o >= 0 ? [o] : [])])) { const d = (k === o ? own : 0) - (h.has(k) ? w : 0); if (d > 0) r.gains += d; else r.gives -= d; }   // a person's b - a for the cell
+  }
+  r.per = [...r.per].map(([id, a]) => [id, ...a]);
+  return r;
+}
+"""
+TABLE_JS = "(() => {" + RAW_JS + """return (() => {
+  const base = E.run(%(defaults)s, true), out = [];
+  for (const [choices, area, firm, cis, view] of %(cases)s) {
+    const now = E.run({...%(defaults)s, ...choices}), set = SET(area), inArea = set ? (z) => set.has(P.zst[z]) : null, t = E.table(now, base, firm, cis, inArea, view);
+    out.push({ix: raw(now, base, firm, cis, set), rows: t.rows.map((r) => [r.k, r.ci, r.today, r.plan, r.shared, r.gain, r.give]), rest: t.rest});
+  }
+  return out;
+})(); })()"""
+CHANGE_JS = "(() => {" + RAW_JS + """return (() => {
+  const base = E.run(%(defaults)s, true), out = [];
+  for (const [choices, area, firm, cis] of %(cases)s) {
+    const now = E.run({...%(defaults)s, ...choices}), set = SET(area), inArea = set ? (z) => set.has(P.zst[z]) : null, ch = E.changes(now, base, firm), x = E.changeSums(ch, cis, inArea), t = E.table(now, base, firm, cis, inArea, 'compare');
+    let coloured = 0;                                    // the $ of the cells the map would colour: the ones whose type is a change, read from the engine's per-cell arrays
+    for (const ci of cis) for (let z = 0; z < P.zips.length; z++) if (ch.typ[ci][z] >= 2 && (!set || set.has(P.zst[z]))) coloured += ch.usd[ci][z];
+    const states = set ? [...set] : P.states.map((_, i) => i), cls = (res) => cis.reduce((a, ci) => a + E.classUsd(res, states, ci).reduce((p, q) => p + q, 0), 0), open = (res) => cis.reduce((a, ci) => a + E.classUsd(res, states, ci)[3], 0);
+    out.push({ix: raw(now, base, firm, cis, set), by: x.by, changed: x.changed, total: x.total, coloured, rows: t.rows.map((r) => [r.k, r.ci, r.today, r.plan, r.gain, r.give]), rest: t.rest, gain: x.gain, give: x.give,
+              classes: {plan: cls(now), today: cls(base), openPlan: open(now)}});
+  }
+  return out;
+})(); })()"""
+
+
+def table_cases(areas, firms, cis_list, views, choice_sets):
+    return [[c, a, f, cis, v] for c in choice_sets for a in areas for f in firms for cis in cis_list for v in views]
+
+
+def run_js(template, cases):
+    return node_engine(template % {"defaults": DEFAULTS, "cases": json.dumps(cases)})
+
+
+def near(a, b, tol=0.005):
+    return abs(a - b) < tol
+
+
+def test_the_bottom_tables_area_dollars_sum_to_the_areas_channel_dollars_in_every_view():
+    """For the whole country, a state (NJ, FL) and a region (Northeast), for each channel and for All, for CRBG and for both firms, under the base choices and CA-5N-ADD + WH10 + NJN-PA + NJR-{R41},
+    in the Today, Plan and Compare views.  PLAN: the rows' plan $ + the area's shared, not yet split $ (each ZIP once) + the open or no-owner $ is the area's channel $; TODAY: the rows' today $ is
+    what one person holds + what two or more hold counted for each of them, and held by one + by two or more + by no one is the area's channel $.  The area's figures are summed again from the engine's
+    raw arrays (the test's loops), to the cent; the table's own `rest` says the same."""
+    if not have_run():
+        return
+    cases = table_cases(AREAS, ["CRBG", "both"], [[0], [1], [2], [0, 1, 2]], ["today", "plan", "compare"], [{}, OTHER])
+    got = run_js(TABLE_JS, cases)
+    if got is None:
+        return
+    assert len(got) == 2 * 4 * 2 * 4 * 3
+    for case, g in zip(cases, got):
+        view, ix, rest, rows = case[4], g["ix"], g["rest"], g["rows"]
+        assert near(ix["owned"] + ix["shared"] + ix["open"], ix["chanPlan"]) and near(ix["one"] + ix["multi"] + ix["none"], ix["chanToday"]), (case[:4], ix)       # the area's $ is all there, once
+        assert near(rest["chan"]["plan"], ix["chanPlan"]) and near(rest["chan"]["today"], ix["chanToday"]) and near(rest["today"]["sum"], ix["todaySum"]), (case[:4], rest, ix)
+        assert all(near(rest["plan"][k], ix[k]) for k in ("owned", "shared", "open")) and all(near(rest["today"][k], ix[k]) for k in ("one", "multi", "none")), (case[:4], rest, ix)
+        if view in ("plan", "compare"):
+            assert near(sum(r[3] for r in rows), ix["owned"]), (case, sum(r[3] for r in rows), ix["owned"])           # the plan: every owner is a row, their $ is the owned $
+        if view in ("today", "compare"):
+            assert near(sum(r[2] for r in rows), ix["todaySum"]), (case, sum(r[2] for r in rows), ix["todaySum"])      # today: every holder with $ is a row, a ZIP of two or more counted for each
+    assert any(g["ix"]["multi"] > 1e6 and g["ix"]["shared"] > 1e6 and g["ix"]["none"] > 1e6 for g in got), "no area has all of held by two or more, shared and held by no one: the test would not see them"
+
+
+def test_a_person_with_no_dollars_in_the_area_is_absent_and_a_sharer_without_zips_shows_with_the_shared_dollars():
+    """A row is a person (and channel) with $ in the area in the view's sense: plan owns or shares, today holds, compare either.  The rows are exactly those people (nobody missing, nobody with $ only
+    elsewhere), the columns are theirs; the people of the California table are not all in the NJ one; and a person assigned to Florida's regional role under the base choices owns none of its ZIPs
+    (shared, not yet split) and shows in the plan with plan $ 0 and their shared $ in its own column."""
+    if not have_run():
+        return
+    cases = table_cases([["NJ"], ["FL"], ["CA"]], ["both"], [[0], [1], [2], [0, 1, 2]], ["today", "plan", "compare"], [{}, OTHER])
+    got = run_js(TABLE_JS, cases)
+    if got is None:
+        return
+    shared_only, by = 0, {}
+    for case, g in zip(cases, got):
+        view = case[4]
+        rows = {(r[0], r[1]): r for r in g["rows"]}
+        assert len(rows) == len(g["rows"]), "a person twice in a channel"
+        want = {tuple(int(x) for x in id_.split("|")) for id_, owned, shared, today in g["ix"]["per"]
+                if (view == "today" and today > 0) or (view == "plan" and (owned > 0 or shared > 0)) or (view == "compare" and (owned > 0 or shared > 0 or today > 0))}
+        assert set(rows) == want, (case[:4], view, sorted(set(rows) ^ want)[:5])
+        for id_, owned, shared, today in g["ix"]["per"]:
+            k, ci = (int(x) for x in id_.split("|"))
+            if (k, ci) in rows:
+                r = rows[k, ci]
+                assert near(r[3], owned) and near(r[4], shared) and near(r[2], today), (case[:4], r, owned, shared, today)
+                shared_only += view != "today" and r[3] == 0 and r[4] > 0
+        if view == "plan" and case[0] == {} and case[3] == [0, 1, 2]:
+            by[case[1][0]] = set(rows)
+    assert shared_only > 0, "no one with shared $ and no ZIPs of their own was seen (Florida's regionals are shared, not yet split)"
+    assert by["CA"] - by["NJ"] and by["NJ"] - by["CA"], "California's and New Jersey's people differ"
+
+
+def test_the_all_tab_lists_every_wholesaler_of_all_three_channels_with_a_channel_each():
+    """The All tab's rows are the three channels' rows together: each row has its channel (0 national, 1 WH, 2 regional), all three are there, and the
+    rows are the single-channel tables' rows, each once, in the country and in a state, for Today, Plan and Compare."""
+    if not have_run():
+        return
+    cases = table_cases([None, ["NJ"]], ["both"], [[0, 1, 2], [0], [1], [2]], ["today", "plan", "compare"], [{}])
+    got = run_js(TABLE_JS, cases)
+    if got is None:
+        return
+    rows = {(c[1] and c[1][0], c[4], tuple(c[3])): [tuple(r[:2]) for r in g["rows"]] for c, g in zip(cases, got)}
+    for (area, view, cis), r in rows.items():
+        assert len(r) == len(set(r)), (area, view, cis)
+        if cis == (0, 1, 2):
+            assert {ci for _, ci in r} == {0, 1, 2}, (area, view, {ci for _, ci in r})
+            singles = [x for c in ((0,), (1,), (2,)) for x in rows[area, view, c]]
+            assert sorted(r) == sorted(singles), (area, view)
+
+
+def test_changes_only_gives_each_cell_one_type_and_its_dollars_tie_exactly():
+    """CHANGES ONLY, for the base choices and for CA-5N-ADD + WH10 + NJN-PA + NJR-{R41}, in the country, NJ, FL and the Northeast, for CRBG and both firms, each channel and All, to the cent.
+    Each (ZIP, channel) cell has one type from today's holders H and the plan's owner P (the test classifies them again: unchanged H = {P}; moves P not in H, H not empty; new coverage H empty;
+    overlap resolved P in H, two or more; stays open / becomes open no P; shared, not yet split): counts, $ and the owner's $ per type are the engine's.  TIES: the side panel's total changed $ is the $
+    of the cells the map colours; the people's gains over the table are moves + new coverage + $ added to ZIPs they keep; their give-ups are moves (each holder) + overlap resolved (the others) + becomes
+    open + shared, not yet split + $ taken from ZIPs they keep; today $ - gives up + gains = plan $ for every person; the side panel's class $ add up to the table's plan $ + shared + open (and today's
+    to held by one + two or more + no one).  (The $ a ZIP moves between channels when the WH plan takes part of it is in gains or give-ups of whoever keeps the ZIP: `kept` below; the brief's
+    two identities lack that term: under the base choices, with both firms' holders, it is 927 cells and $3.0B net.)"""
+    if not have_run():
+        return
+    cases = [[c, a, f, cis] for c in ({}, OTHER) for a in AREAS for f in ("CRBG", "both") for cis in ([0], [1], [2], [0, 1, 2])]
+    got = run_js(CHANGE_JS, cases)
+    if got is None:
+        return
+    names = ["stays_open", "unchanged", "overlap", "new", "moves", "shared", "becomes_open"]
+    kept_seen, shared_seen, open_seen, overlap_seen = 0, 0, 0, 0
+    for case, g in zip(cases, got):
+        ix, by, tag = g["ix"], g["by"], case[:4]
+        for t, name in enumerate(names):
+            mine = ix["types"][t]
+            assert by[t]["n"] == mine["n"] and near(by[t]["usd"], mine["usd"]) and near(by[t]["own"], mine["own"]), (tag, name, by[t], mine)
+        changed = sum(ix["types"][t]["usd"] for t in (2, 3, 4, 5, 6))
+        assert near(g["changed"], changed) and near(g["changed"], g["coloured"]), (tag, g["changed"], changed, g["coloured"])            # the side's total changed $ = the coloured cells' $
+        assert near(g["total"], sum(m["usd"] for m in ix["types"])) and near(g["total"], ix["chanPlan"]), (tag, g["total"], ix["chanPlan"])      # all the types are the area's $, once
+        gain = sum(r[4] for r in g["rows"]); give = sum(r[5] for r in g["rows"])
+        own = lambda name: ix["types"][names.index(name)]["own"]
+        assert near(gain, own("moves") + own("new") + ix["keptUp"]) and near(gain, ix["gains"]), (tag, gain, own("moves"), own("new"), ix["keptUp"])
+        assert near(give, ix["movesGive"] + ix["overlapGive"] + ix["openGive"] + ix["sharedGive"] + ix["keptDown"]) and near(give, ix["gives"]), (tag, give)
+        assert near(g["gain"]["move"], own("moves")) and near(g["gain"]["neu"], own("new")) and near(g["gain"]["kept"], ix["keptUp"]), (tag, g["gain"])      # the side panel says it too
+        assert near(g["give"]["move"], ix["movesGive"]) and near(g["give"]["overlap"], ix["overlapGive"]) and near(g["give"]["open"], ix["openGive"]) and near(g["give"]["shared"], ix["sharedGive"]) and near(g["give"]["kept"], ix["keptDown"]), (tag, g["give"])
+        for r in g["rows"]:
+            assert near(r[2] - r[5] + r[4], r[3]), (tag, r)                                                                                  # today - gives up + gains = plan, for everyone
+        cl, rest = g["classes"], g["rest"]
+        assert near(cl["plan"], sum(r[3] for r in g["rows"]) + rest["plan"]["shared"] + rest["plan"]["open"]) and near(cl["today"], rest["today"]["one"] + rest["today"]["multi"] + rest["today"]["none"]), (tag, cl, rest)
+        assert cl["openPlan"] >= rest["plan"]["open"] - 0.005, (tag, cl, rest["plan"])                                                       # the Open class has the open $ (and owned ZIPs no one holds)
+        kept_seen += ix["keptUp"] + ix["keptDown"] > 1e6
+        shared_seen += ix["types"][5]["n"] > 0
+        open_seen += ix["types"][6]["n"] > 0
+        overlap_seen += ix["types"][2]["n"] > 0
+    assert kept_seen and shared_seen and open_seen and overlap_seen, (kept_seen, shared_seen, open_seen, overlap_seen)       # every type was seen, so none of the ties was empty
+
+
+def test_the_page_says_wifi_scenarios_and_what_it_shows_in_the_footer():
+    """TITLE (owner, 2026-12-09): the page is WIFI Scenarios (title and h1, the tab title follows the view); no run or scenario line is under it; the CRBG estimate and the data date are in the footer."""
+    if not have_geo() or chromium() is None:
+        return
+    d = ("--dump=({h1: document.querySelector('h1').textContent, bar: document.querySelector('header.bar').textContent.replace(/\\s+/g, ' '), runline: document.querySelector('#runline') !== null,"
+         " foot: document.querySelector('#foot').textContent.replace(/\\s+/g, ' '), title: document.title})")
+    with built(NAMES) as (_, path):
+        fresh, wh = in_chromium(path, d, "--hash=tab=WH&mode=today", d)
+        assert "<title>WIFI Scenarios</title>" in open(path, encoding="utf-8").read()                       # the file's own title, before the page sets it
+    assert fresh["h1"] == "WIFI Scenarios" and fresh["title"] == "WIFI Scenarios: National, plan" and wh["title"] == "WIFI Scenarios: WH, today", (fresh, wh["title"])
+    assert not fresh["runline"] and "scenario " not in fresh["bar"].lower().replace("wifi scenarios", "") and "CA1_R105R" not in fresh["bar"] and "estimate" not in fresh["bar"] and "Territory plan" not in fresh["bar"], fresh["bar"][:120]
+    assert "CRBG estimate" in fresh["foot"] and "2026-12-08" in fresh["foot"] and "scenario" not in fresh["foot"].lower(), fresh["foot"]
+
+
+TABLE_DUMP = ("--dump=({cmp: !document.querySelector('#cmp').hidden, tab: document.querySelector('#tabs [aria-pressed=true]').textContent, head: document.querySelector('#cmp h2').textContent,"
+              " rows: [...document.querySelectorAll('#cmp tbody tr[data-k]')].map((r) => [r.dataset.k, r.dataset.ch, +r.querySelector('[data-c=today]').dataset.v, +r.querySelector('[data-c=plan]').dataset.v]),"
+              " total: (() => { const t = document.querySelector('#cmp tr.total'); return [+t.querySelector('[data-c=today]').dataset.v, +t.querySelector('[data-c=plan]').dataset.v, t.children[0].textContent]; })(),"
+              " hash: decodeURIComponent(location.hash), sel: document.querySelector('#side-body .close') !== null, text: document.querySelector('#cmp').textContent.replace(/\\s+/g, ' ')})")
+
+
+def test_the_bottom_table_is_in_every_view_and_a_row_selects_a_person_and_a_header_sorts():
+    """In Chromium: the table is there in Today, Plan and Compare, on WH, Regional and All; its total row is the rows' sum (today and plan); the All tab has the three channels; the Compare table for the
+    Northeast has regional rows only; a header sorts both ways (plan $ falling, then rising); a click on a row selects that person."""
+    if not have_geo() or chromium() is None:
+        return
+    click = lambda sel_: f"--eval=document.querySelector({json.dumps(sel_)}).click()"
+    with built(NAMES) as (_, path):
+        fresh, today, cmp_, all_, sort1, sort2, before, after = in_chromium(
+            path, TABLE_DUMP, "--hash=mode=today&tab=WH", TABLE_DUMP, "--hash=mode=compare&tab=REGIONAL&area=Northeast", TABLE_DUMP, "--hash=mode=plan&tab=ALL", TABLE_DUMP,
+            "--hash=mode=plan&tab=WH", click("[data-sort=plan]"), TABLE_DUMP, click("[data-sort=plan]"), TABLE_DUMP, "--hash=mode=plan&tab=WH", TABLE_DUMP, click("#cmp tbody tr[data-k] td:nth-child(2)"), TABLE_DUMP)
+    for d in (fresh, today, cmp_, all_):
+        assert d["cmp"] and d["rows"], d["text"][:200]
+        assert near(sum(r[2] for r in d["rows"]), d["total"][0], 0.01) and near(sum(r[3] for r in d["rows"]), d["total"][1], 0.01), (d["tab"], d["total"])
+    assert {r[1] for r in all_["rows"]} == {"NATIONAL", "WH", "REGIONAL"} and today["tab"] == "WH" and {r[1] for r in today["rows"]} == {"WH"} and all(r[2] > 0 for r in today["rows"])
+    assert {r[1] for r in cmp_["rows"]} == {"REGIONAL"} and "Northeast" in cmp_["head"] and all(r[2] > 0 or r[3] > 0 for r in cmp_["rows"]), cmp_["head"]
+    p1, p2 = [r[3] for r in sort1["rows"]], [r[3] for r in sort2["rows"]]
+    assert len(p1) > 3 and p1 == sorted(p1, reverse=True) and p2 == sorted(p2) and sorted(p1) == sorted(p2), (p1, p2)
+    assert not before["sel"] and after["sel"] and f"sel={before['rows'][0][0]}" in after["hash"], (before["rows"][0], after["hash"])
+
+
+def test_the_zoom_out_controls_clear_the_area_and_the_selection_and_fit_the_country():
+    """ZOOM-OUT in Chromium: with a state selected (and the map zoomed to it) the area picker's cross, its "All of CONUS" option, Esc and the Whole map button each clear the area and the selection and
+    bring the camera back to a fresh page's (the whole country); Esc also clears a picked area; the cross is disabled when there is nothing to clear."""
+    if not have_geo() or chromium() is None:
+        return
+    d = ("--dump=({cam: document.body.dataset.cam, hash: decodeURIComponent(location.hash), dim: +document.body.dataset.dim, area: document.querySelector('[data-area]').value,"
+         " sel: document.querySelector('#side-body .close') !== null, x: document.querySelector('[data-whole]').disabled, first: document.querySelector('[data-area] option').textContent})")
+    click = lambda sel_: f"--eval=document.querySelector({json.dumps(sel_)}).click()"
+    to_conus = "--eval=(() => { const s = document.querySelector('[data-area]'); s.value = ''; s.dispatchEvent(new Event('change', {bubbles: true})); })()"
+    with built(NAMES) as (_, path):
+        fresh, state, cross, esc_, button, conus, area, area_esc = in_chromium(
+            path, "--hash=mode=today", d, "--hash=mode=today&sel=st:NJ", d, click("[data-whole]"), d, "--hash=mode=today&sel=st:NJ", "--key=Escape", d, "--hash=mode=today&sel=st:NJ", click(".wholemap"), d,
+            "--hash=mode=today&area=Northeast", to_conus, d, "--hash=mode=plan&tab=WH&area=NJ", d, "--key=Escape", d)
+    base = fresh["cam"].split()
+    assert fresh["x"] and fresh["first"] == "All of CONUS" and fresh["area"] == "" and fresh["dim"] == 0, fresh
+    assert not state["x"] and "sel=st:NJ" in state["hash"] and float(state["cam"].split()[2]) > float(base[2]) + 1 and state["dim"] > 0, state
+    assert "area=NJ" in area["hash"] and not area["x"] and area["dim"] > 0
+    for name, got in (("the cross", cross), ("Esc", esc_), ("the Whole map button", button), ("All of CONUS", conus), ("Esc on an area", area_esc)):
+        assert "sel=" not in got["hash"] and "area=" not in got["hash"] and got["area"] == "" and not got["sel"] and got["dim"] == 0 and got["x"], (name, got)
+        assert all(abs(float(a) - float(b)) < 0.01 for a, b in zip(got["cam"].split(), base)), (name, got["cam"], base)          # the camera of a fresh page: the country
+
+
+def test_the_wholesaler_filter_works_on_any_tab_and_drops_the_people_a_choice_removes():
+    """FILTER in Chromium: pick two WH people, one by last name and one by key; the table lists only them with a total that covers them, the map dims the rest, the hash has them; change the WH choice so that
+    one has no place under it (and holds nothing today): only the other remains, with a note; the filter survives a tab change, Clear all empties it, a hash with both people brings both."""
+    if not have_geo() or chromium() is None:
+        return
+    pair = node_engine(f"""(() => {{ const a = E.run({DEFAULTS}), b = E.run({{...{DEFAULTS}, wh: 'b10'}}); const both = [...a.per[1].keys()].filter((k) => b.per[1].has(k) && !a.per[1].get(k).shared);
+      const only = [...a.per[1].keys()].filter((k) => !b.per[1].has(k) && !E.heldZ.has(k)); return {{stay: P.keys[both[0]], go: P.keys[only[0]]}}; }})()""")
+    if pair is None:
+        return
+    stay, go_ = pair["stay"], pair["go"]
+    assert stay and go_ and stay != go_, pair
+    names = {**NAMES, stay: "Kit Qstayz", go_: "Pia Qgonez"}
+    d = ("--dump=({rows: [...document.querySelectorAll('#cmp tbody tr[data-k]')].map((r) => [r.dataset.k, r.dataset.ch, +r.querySelector('[data-c=plan]').dataset.v]),"
+         " total: (() => { const t = document.querySelector('#cmp tr.total'); return [+t.querySelector('[data-c=plan]').dataset.v, t.children[0].textContent]; })(), dim: +document.body.dataset.dim,"
+         " hash: decodeURIComponent(location.hash), tab: document.querySelector('#tabs [aria-pressed=true]').textContent, chips: [...document.querySelectorAll('#chips .chip')].map((c) => c.dataset.k),"
+         " note: document.querySelector('#chips .note') ? document.querySelector('#chips .note').textContent : ''})")
+    typ = lambda q: "--eval=(() => { const i = document.querySelector('#c-filter'); i.value = %s; i.dispatchEvent(new Event('change', {bubbles: true})); })()" % json.dumps(q)
+    click = lambda sel_: f"--eval=document.querySelector({json.dumps(sel_)}).click()"
+    with built(names) as (_, path):
+        none, one, two, gone, tab, cleared, hashed = in_chromium(
+            path, "--hash=tab=WH", d, typ("Qstayz"), d, typ(go_), d, choose("wh", "b10"), d, click("#tabs [data-go='tab=NATIONAL']"), d, click("#chips .link"), d, f"--hash=tab=WH&who={go_},{stay}", d)
+    assert none["chips"] == [] and none["dim"] == 0 and "who=" not in none["hash"] and len(none["rows"]) > 3
+    assert one["chips"] == [stay] and two["chips"] == sorted([stay, go_], key=lambda k: [stay, go_].index(k)) or set(two["chips"]) == {stay, go_}, (one["chips"], two["chips"])     # one by last name, one by key
+    assert set(two["chips"]) == {stay, go_} and {r[0] for r in two["rows"]} == {stay, go_} and two["dim"] > 0 and "who=" in two["hash"], two        # the table lists them only, the map dims the rest
+    assert near(sum(r[2] for r in two["rows"]), two["total"][0], 0.01) and "(filter)" in two["total"][1] and two["total"][1].startswith("2 people"), two["total"]       # the total covers them
+    assert gone["chips"] == [stay] and {r[0] for r in gone["rows"]} == {stay} and go_ not in gone["hash"] and stay in gone["hash"] and "wh=b10" in gone["hash"], (gone["chips"], gone["rows"], gone["hash"])
+    assert "Qgonez" in gone["note"] and "left the filter" in gone["note"], gone["note"]                                                           # only the other remains, with a note
+    assert tab["chips"] == [stay] and tab["tab"] == "National" and tab["dim"] > 0 and not tab["note"], tab                                          # on another tab the filter is still there
+    assert cleared["chips"] == [] and "who=" not in cleared["hash"] and cleared["dim"] == 0, cleared
+    assert set(hashed["chips"]) == {stay, go_} and {r[0] for r in hashed["rows"]} == {stay, go_}, hashed
+
+
+def test_changes_only_in_chromium_shows_the_types_and_the_page_ties_to_the_engine():
+    """CHANGES ONLY in Chromium (Compare, NJ, national, base choices; CRBG): the toggle is in the bar for Compare and Plan and hidden in Today; the side panel lists the five change types and the
+    total changed, its $ are the engine's to the cent, the bottom table has Gains $ and Gives up $ whose total row is the engine's and equal today $ - gives up + gains = plan $ in every row; the
+    map dims the unchanged ZIPs; the legend names the types."""
+    if not have_geo() or chromium() is None:
+        return
+    want = node_engine(f"""(() => {{ const base = E.run({DEFAULTS}, true), now = E.run({DEFAULTS}), set = new Set([P.states.findIndex((x) => x.id === 'NJ')]); const x = E.changeSums(E.changes(now, base, 'CRBG'), [0], (z) => set.has(P.zst[z]));
+      return {{by: x.by.map((r) => r.usd), changed: x.changed, gain: x.gain.move + x.gain.neu + x.gain.kept, give: x.give.move + x.give.overlap + x.give.open + x.give.shared + x.give.kept}}; }})()""")
+    if want is None:
+        return
+    d = ("--dump=({types: [...document.querySelectorAll('#chg tbody tr[data-t]')].map((r) => [+r.dataset.t, +r.children[2].dataset.v]), changed: document.querySelector('#chg-total') ? +document.querySelector('#chg-total').children[2].dataset.v : null,"
+         " ids: [...document.querySelectorAll('#chg tbody tr[data-t]')].map((r) => r.textContent.replace(/\\s+/g, ' ')), legend: document.querySelector('#legend').textContent, dim: +document.body.dataset.dim, zips: +document.body.dataset.zips,"
+         " toggle: document.querySelector('#chgseg') && !document.querySelector('#chgseg').hidden ? document.querySelector('#chgseg button').getAttribute('aria-pressed') : 'hidden', hash: location.hash,"
+         " cols: [...document.querySelectorAll('#cmp thead th')].map((h) => h.textContent.trim()),"
+         " rows: [...document.querySelectorAll('#cmp tbody tr[data-k]')].map((r) => [+r.querySelector('[data-c=today]').dataset.v, +r.querySelector('[data-c=plan]').dataset.v, +r.querySelector('[data-c=gain]').dataset.v, +r.querySelector('[data-c=give]').dataset.v]),"
+         " total: (() => { const t = document.querySelector('#cmp tr.total'); return [+t.querySelector('[data-c=gain]').dataset.v, +t.querySelector('[data-c=give]').dataset.v]; })()})")
+    d_off = "--dump=({toggle: document.querySelector('#chgseg') && !document.querySelector('#chgseg').hidden, chg: document.querySelector('#chg') !== null, gain: document.querySelector('#cmp [data-c=gain]') !== null, dim: +document.body.dataset.dim})"
+    click = lambda sel_: f"--eval=document.querySelector({json.dumps(sel_)}).click()"
+    with built(NAMES) as (_, path):
+        off, on, plan, toggled, today = in_chromium(path, "--hash=mode=compare&area=NJ", d_off, "--hash=mode=compare&area=NJ&chg=1", d, "--hash=mode=plan&chg=1", d, click("#chgseg button"), d_off, "--hash=mode=today&chg=1", d_off)
+    assert off["toggle"] and not off["chg"] and not off["gain"], off
+    assert on["toggle"] == "true" and "chg=1" in on["hash"] and on["dim"] > 0 and on["zips"] > 100, on
+    assert [t for t, _ in on["types"]] == [4, 3, 2, 6, 5, 1, 0], on["types"]                                                    # moves, new coverage, overlap, becomes open, shared, then unchanged and stays open
+    assert all(near(v, want["by"][t], 0.01) for t, v in on["types"]) and near(on["changed"], want["changed"], 0.01), (on["types"], want)       # the side panel is the engine's, to the cent
+    assert near(sum(v for t, v in on["types"] if t >= 2), on["changed"], 0.01), "the total changed is the five types'"
+    assert "Gains $" in on["cols"] and "Gives up $" in on["cols"] and near(on["total"][0], want["gain"], 0.01) and near(on["total"][1], want["give"], 0.01), (on["total"], want)
+    assert all(near(t - gv + g, p, 0.01) for t, p, g, gv in on["rows"]), on["rows"]
+    assert all(w in on["legend"] for w in ("Moves to the new owner", "New coverage", "Overlap resolved", "Becomes open", "Shared, not yet split")), on["legend"]
+    assert plan["toggle"] == "true" and "What changes" in plan["ids"][0] or plan["types"], plan
+    assert plan["types"] and plan["dim"] > 0, plan                                                                               # usable in Plan too
+    assert not toggled["chg"] and toggled["toggle"] and not toggled["gain"], toggled                                             # the toggle turns it off again
+    assert not today["toggle"] and not today["chg"] and not today["gain"] and today["dim"] == 0, today                          # Today has no changes to show

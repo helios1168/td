@@ -270,7 +270,7 @@ def core(folder, state_ids, shaped=None, results=None):
             out.append(o)
         groups.append({"id": gid, "label": label, "default": default, "options": out})
     return {
-        "scenario": BASE_SCENARIO, "est": EST, "channels": list(CHANNELS), "takers": list(TAKERS), "dists": list(DISTS), "natural": [CHANNELS.index(NATURAL[d]) for d in DISTS],
+        "scenario": BASE_SCENARIO, "est": EST, "date": DATE, "channels": list(CHANNELS), "takers": list(TAKERS), "dists": list(DISTS), "natural": [CHANNELS.index(NATURAL[d]) for d in DISTS],
         "rule": [rules[d] for d in DISTS], "target": TARGET, "band": BAND, "whSettled": WH_SETTLED, "nationalTarget": NATIONAL_TARGET,
         "states": [{"id": s, "name": dash.STATE_NAME.get(s, s)} for s in state_ids], "keys": keys, "firm": {k: firm[k] for k in keys if k in firm},
         "zips": zips, "nShape": len(drawn), "zst": zst, "ust": ust, "u": [u[d] for d in DISTS],

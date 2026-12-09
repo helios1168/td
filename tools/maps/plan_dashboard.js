@@ -8,6 +8,9 @@ const $ = (id) => document.getElementById(id);
 // <engine> pure: no document, no window; tests/test_plan_dashboard.py runs this text under node on the page's data
 const NONE = -1, OPEN = -2, SHARED = -3;       // a ZIP's owner in a channel: nobody's (no one assigned), open (a ledger says so), assigned to several and not yet split
 const UNC = 0, CON = 1, TRA = 2, OPN = 3, SHR = 4;   // 07's classes in four (COVERED; OVERLAP; HELD BY ANOTHER + GAP (HELD TODAY); GAP (UNHELD) + both OPEN SEATs), and a ZIP of All that is shared
+// What happens to a (ZIP, channel) between today and the plan, from today's holders H (the firm switch's: the table's Today $) and the plan's owner P; a bigger number is a bigger change (All shows a ZIP's biggest)
+const C_STAY = 0, C_UNCH = 1, C_OVLP = 2, C_NEW = 3, C_MOVE = 4, C_SHAR = 5, C_OPEN = 6;   // open in both; H = {P}; P is one of two or more holders (07's contested); P exists, no one holds it (07's gap held today, a transition);
+//                                                                           P is not a holder, someone else is (07's held by another, a transition); several assigned and not split; held today, no P
 function makeEngine(P) {
   const NZ = P.zips.length, NS = P.states.length, CHS = P.channels, ND = P.dists.length;
   // people on screen: the last name, with the first initial where two share one, the key where there is no name.  Names: "LAST, FIRST" (firm 1) or "First Last" (firm 2).
@@ -159,6 +162,16 @@ function makeEngine(P) {
     });
     return {choices, base, roles: R, asg, code, usd, openNat, byState, noState, own, per, shared, unowned, tot, open, counts, target, band, classAt, allCls, clsT, clsV, clsS, sharedS, sharedC};
   }
+  const holdCache = new Map();
+  function holdersOf(firm, ci) {                 // [per ZIP: the people who hold it today in the channel's role for the firm (or both), or null]
+    const id = firm + '|' + ci;
+    if (!holdCache.has(id)) {
+      const H = new Array(NZ).fill(null);
+      for (const [k, zs] of todayBy(firm, ci)) for (const z of zs) (H[z] || (H[z] = [])).push(k);
+      holdCache.set(id, H);
+    }
+    return holdCache.get(id);
+  }
   const todayLists = new Map();
   function todayBy(firm, ci) {                   // {person -> the ZIPs they hold today in the channel's role}, one firm's territories or both
     const id = firm + '|' + ci;
@@ -187,6 +200,79 @@ function makeEngine(P) {
     for (let z = 0; z < NZ; z++) { const o = res.own[ci][z]; if (o >= 0 && P.zst[z] >= 0 && (!inArea || inArea(z))) out.set(o, (out.get(o) || 0) + res.usd[ci][z]); }
     return out;
   }
+  function sharedOf(res, ci, inArea) {           // {person -> the channel's $ in the area's ZIPs shared, not yet split, among those assigned}: a ZIP counts for each of them
+    const out = new Map();
+    for (let z = 0; z < NZ; z++) {
+      if (res.own[ci][z] !== SHARED || !res.usd[ci][z] || inArea && !inArea(z)) continue;
+      for (const k of res.asg[ci][P.zst[z]]) out.set(k, (out.get(k) || 0) + res.usd[ci][z]);
+    }
+    return out;
+  }
+  // The bottom table of every view: the people who have $ in the area (inArea(z), or null for the country) in the channels `cis`, and what the area's $ is made of.
+  // view 'today': who holds ZIPs with $ today (firm's territories, or both); 'plan': who owns, or shares, $ under `now`; 'compare': either.  A person with $ only outside the area is not a row.
+  // `rest` ties the rows to the area's channel $ (each ZIP once): plan = owned + shared, not yet split + open or no owner; today = held by one + by two or more + by no one,
+  // and the rows' today $ adds up to held by one + what two or more hold counted for each holder (`sum`).
+  // Gains and gives up, per person and ZIP: a = today's $ of the ZIP if they hold it, b = the plan's $ of it if they own it; b - a above 0 is a gain, below 0 is a give-up.  So a ZIP they get and did not hold is a gain
+  // of its plan $, a ZIP they hold and do not own is a give-up of its today $, and a ZIP they keep has its $ moved between channels (the WH plan takes part of a ZIP's $) in one of the two:
+  // today $ - gives up + gains = plan $, for everyone.
+  function table(now, base, firm, cis, inArea, view) {
+    const rows = [], rest = {plan: {owned: 0, shared: 0, open: 0}, today: {one: 0, multi: 0, none: 0, sum: 0}, chan: {plan: 0, today: 0}};
+    const want = {today: (r) => r.today > 0, plan: (r) => r.plan > 0 || r.shared > 0, compare: (r) => r.today > 0 || r.plan > 0 || r.shared > 0}[view];
+    if (!want) throw new Error(`table: view ${view}`);
+    for (const ci of cis) {
+      const tb = book(base, firm, ci, inArea), pb = book(now, firm, ci, inArea), ow = owned(now, ci, inArea), sh = sharedOf(now, ci, inArea), H = holdersOf(firm, ci);
+      const gain = new Map(), give = new Map(), add = (m, k, v) => { if (v) m.set(k, (m.get(k) || 0) + v); };
+      for (let z = 0; z < NZ; z++) {
+        if (P.zst[z] < 0 || inArea && !inArea(z)) continue;
+        const v = now.usd[ci][z], o = now.own[ci][z], w = base.usd[ci][z] + base.openNat[ci][z], h = H[z] || [];
+        rest.plan[o >= 0 ? 'owned' : o === SHARED ? 'shared' : 'open'] += v;
+        rest.plan.open += now.openNat[ci][z]; rest.chan.plan += v + now.openNat[ci][z];
+        rest.today[h.length === 0 ? 'none' : h.length === 1 ? 'one' : 'multi'] += w; rest.today.sum += w * h.length; rest.chan.today += w;
+        for (const k of h) { const d = (o === k ? v : 0) - w; if (d < 0) add(give, k, -d); else add(gain, k, d); }
+        if (o >= 0 && !h.includes(o)) add(gain, o, v);
+      }
+      for (const k of new Set([...tb.keys(), ...ow.keys(), ...sh.keys()])) {
+        const t = tb.get(k), p = pb.get(k), r = {k, ci, today: t ? t.held : 0, plan: ow.get(k) || 0, shared: sh.get(k) || 0, held: p ? p.held : 0, kept: p ? p.kept : 0, gain: gain.get(k) || 0, give: give.get(k) || 0};
+        if (want(r)) rows.push(r);
+      }
+    }
+    return {rows, rest};
+  }
+  // What changes, for the maps and the side: one type per (ZIP, channel) that has $ today or under the plan (see C_*), from the firm's holders and the plan's owner.
+  function changes(now, base, firm) {
+    const typ = CHS.map(() => new Int8Array(NZ).fill(-1)), usd = CHS.map(() => new Float64Array(NZ));    // usd: the cell's $ under the plan (the owner's and the open), the cell's size on the side
+    CHS.forEach((c, ci) => {
+      const H = holdersOf(firm, ci);
+      for (let z = 0; z < NZ; z++) {
+        if (P.zst[z] < 0) continue;
+        const w = base.usd[ci][z] + base.openNat[ci][z], v = now.usd[ci][z] + now.openNat[ci][z];
+        if (!w && !v) continue;
+        const o = now.own[ci][z], h = H[z] || [];
+        typ[ci][z] = o === SHARED ? C_SHAR : o >= 0 ? (h.includes(o) ? (h.length > 1 ? C_OVLP : C_UNCH) : h.length ? C_MOVE : C_NEW) : h.length ? C_OPEN : C_STAY;
+        usd[ci][z] = v;
+      }
+    });
+    return {typ, usd, now, base, firm};
+  }
+  function changeSums(ch, cis, inArea) {         // by type: the cells (n), their $ (usd) and the owner's part of it (own); and the gains and give-ups of the people behind them, as table() has them
+    const by = Array.from({length: 7}, () => ({n: 0, usd: 0, own: 0})), gain = {move: 0, neu: 0, kept: 0}, give = {move: 0, overlap: 0, open: 0, shared: 0, kept: 0};
+    for (const ci of cis) {
+      const H = holdersOf(ch.firm, ci);
+      for (let z = 0; z < NZ; z++) {
+        const t = ch.typ[ci][z];
+        if (t < 0 || inArea && !inArea(z)) continue;
+        const v = ch.now.usd[ci][z], w = ch.base.usd[ci][z] + ch.base.openNat[ci][z], h = H[z] || [], r = by[t], d = v - w;
+        r.n++; r.usd += ch.usd[ci][z]; if (ch.now.own[ci][z] >= 0) r.own += v;
+        if (t === C_MOVE) { gain.move += v; give.move += w * h.length; }
+        else if (t === C_NEW) gain.neu += v;
+        else if (t === C_OVLP || t === C_UNCH) { if (t === C_OVLP) give.overlap += w * (h.length - 1); if (d > 0) gain.kept += d; else give.kept -= d; }
+        else if (t === C_OPEN) give.open += w * h.length;
+        else if (t === C_SHAR) give.shared += w * h.length;
+      }
+    }
+    const sum = (f) => by.reduce((a, r, t) => a + f(r, t), 0);
+    return {by, gain, give, changed: sum((r, t) => t >= C_OVLP ? r.usd : 0), changedN: sum((r, t) => t >= C_OVLP ? r.n : 0), total: sum((r) => r.usd)};
+  }
   function classUsd(res, states, ci) {           // the four classes' $ in the states: one channel, or all three (ci -1)
     const out = new Float64Array(4);
     for (const s of states) for (let c = 0; c < CHS.length; c++) if (ci < 0 || ci === c) for (let k = 0; k < 4; k++) out[k] += res.clsS[s][c * 4 + k];
@@ -197,7 +283,7 @@ function makeEngine(P) {
     for (const z of heldZ.get(k) || []) { if (P.zst[z] < 0) continue; held += res.usd[ci][z]; if (res.own[ci][z] === k) mine += res.usd[ci][z]; }
     return {held, kept: mine};
   }
-  return {run, roles, kept, heldZ, zipsOf, short, shortKey, fill, todayBy, book, owned, classUsd};
+  return {run, roles, kept, heldZ, zipsOf, short, shortKey, fill, todayBy, book, owned, sharedOf, table, changes, changeSums, holdersOf, classUsd};
 }
 // </engine>
 
@@ -215,12 +301,15 @@ const TABS = [...CHS, 'ALL'];
 const ALL_STATES = [...ST.keys()];
 
 // ---- state: the URL hash, only what differs from the default
-const DEF = {tab: 'NATIONAL', mode: 'plan', firm: P.firms[0], sel: '', area: P.areas[0].id, ...Object.fromEntries(P.groups.map((g) => [g.id, g.default]))};
+const DEF = {tab: 'NATIONAL', mode: 'plan', firm: P.firms[0], sel: '', area: '', who: '', chg: '', ...Object.fromEntries(P.groups.map((g) => [g.id, g.default]))};
 const S = {...DEF};
 const VALID = {tab: (v) => TABS.includes(v), firm: (v) => v === 'both' || P.firms.includes(v), mode: (v) => ['plan', 'today', 'compare'].includes(v),
-  sel: (v) => v === '' || P.keys.includes(v) || /^st:[A-Z]{2}$/.test(v) && SIX.has(v.slice(3)), area: (v) => P.areas.some((a) => a.id === v) || SIX.has(v),
+  sel: (v) => v === '' || P.keys.includes(v) || /^st:[A-Z]{2}$/.test(v) && SIX.has(v.slice(3)), area: (v) => v === '' || P.areas.some((a) => a.id === v) || SIX.has(v), who: (v) => typeof v === 'string', chg: (v) => v === '' || v === '1',
   ...Object.fromEntries(P.groups.map((g) => [g.id, (v) => g.options.some((o) => o.id === v && !o.off)]))};
-function setState(patch) { for (const [k, v] of Object.entries(patch)) if (k in DEF) S[k] = VALID[k](v) ? v : DEF[k]; }
+const cleanWho = (v) => [...new Set(String(v).split(',').map((k) => P.keys.indexOf(k)).filter((i) => i >= 0))].sort((a, b) => a - b).map((i) => P.keys[i]).join(',');       // the picked people's keys, in key order, the unknown ones gone
+const whoSet = () => new Set(S.who ? S.who.split(',').map((k) => P.keys.indexOf(k)) : []);
+let NOTE = '';                                  // what the last choice took out of the wholesaler filter
+function setState(patch) { for (const [k, v] of Object.entries(patch)) if (k in DEF) S[k] = k === 'who' ? cleanWho(v) : VALID[k](v) ? v : DEF[k]; }
 function readHash() { Object.assign(S, DEF); setState(Object.fromEntries(new URLSearchParams(location.hash.slice(1)))); }
 function writeHash() {
   const h = new URLSearchParams(Object.entries(S).filter(([k, v]) => v !== DEF[k])).toString();
@@ -230,13 +319,17 @@ function present(k) {                           // does the person have a place 
   if (S.tab === 'ALL') return false;
   return S.mode !== 'today' && CHS.some((_, ci) => NOW.per[ci].has(k)) || S.mode !== 'plan' && CHS.some((_, ci) => E.todayBy(S.firm, ci).has(k));
 }
-function commit() {                             // the engine for the choices, a selection they leave without a place is let go, then the hash says what is left
+const placed = (k) => CHS.some((_, ci) => NOW.per[ci].has(k)) || E.heldZ.has(k);       // does the person have a place anywhere: a role under the choices, or ZIPs held today?
+function commit() {                             // the engine for the choices, a selection they leave without a place is let go, so is a person of the filter, then the hash says what is left
   NOW = E.run(choicesOf());
   const {key} = sel();
   if (key !== undefined && !present(key)) S.sel = '';
+  const picked = [...whoSet()], gone = picked.filter((k) => !placed(k));
+  if (gone.length) { S.who = picked.filter(placed).map((k) => P.keys[k]).join(','); NOTE = `${gone.map(label).join(', ')} left the filter: no place under these choices`; }
   writeHash();
 }
 function go(patch) {
+  NOTE = '';
   if ('sel' in patch && patch.sel === S.sel && Object.keys(patch).length === 1) patch = {sel: ''};       // a second press lets go
   if (('tab' in patch || 'area' in patch || patch.mode === 'compare') && !('sel' in patch)) patch = {...patch, sel: ''};       // a new tab, area or Compare starts without a selection (as dashboard.js's focus does)
   setState(patch); commit(); render();
@@ -256,11 +349,21 @@ const sw = (c) => `<i class="sw" style="background:${c}"></i>`;
 const CI = () => CHS.indexOf(S.tab);             // -1 on All
 const sel = () => S.sel.startsWith('st:') ? {state: SIX.get(S.sel.slice(3))} : S.sel ? {key: P.keys.indexOf(S.sel)} : {};
 const choicesOf = () => Object.fromEntries(P.groups.map((g) => [g.id, S[g.id]]));
-const areaStates = () => { const a = P.areas.find((a) => a.id === S.area); return (a ? a.states : [S.area]).map((s) => SIX.get(s)); };
-const areaName = () => P.areas.some((a) => a.id === S.area) ? S.area : ST[SIX.get(S.area)].name;
+const pickedStates = () => { if (!S.area) return ALL_STATES; const a = P.areas.find((a) => a.id === S.area); return (a ? a.states : [S.area]).map((s) => SIX.get(s)); };      // what the area picker says
+const areaStates = () => { const {state} = sel(); return state !== undefined ? [state] : pickedStates(); };       // the area on screen: a state selected, else the picker's (no area: the country)
+const areaName = () => { const {state} = sel(); return state !== undefined ? ST[state].name : !S.area ? 'All of CONUS' : P.areas.some((a) => a.id === S.area) ? S.area : ST[SIX.get(S.area)].name; };
+const inArea = () => { const {state} = sel(); if (!S.area && state === undefined) return null; const set = new Set(areaStates()); return (z) => set.has(P.zst[z]); };      // null: the whole country
 const isPlan = () => S.mode === 'plan';
 let NOW = null;                                 // the engine's result for the choices on screen
 const BASE = E.run(choicesOf(), true);          // the scenario's own assignment, no choices: the shortlist as 07 sees it ("today")
+// ---- Changes only: what happens to each ZIP between today and the plan (the types are the engine's C_*), in plain words, with a colour each
+const CHG = [['Stays open', ORANGE, 'open today and under the plan'], ['Unchanged', '#C9C9F5', 'the one who holds it today owns it'], ['Overlap resolved', '#C053EF', 'two or more hold it today; the plan keeps one'],
+  ['New coverage', '#42ACF6', 'no one holds it today; the plan gives it an owner'], ['Moves to the new owner', '#4F00CA', 'someone else holds it today; the plan gives it to another'],
+  ['Shared, not yet split', DARK, 'several are assigned and none is given it yet'], ['Becomes open', '#B2330A', 'held today; no one owns it under the plan']];
+const chgOn = () => S.chg === '1' && S.mode !== 'today';
+let CHC = null;                                 // E.changes for the choices and the firm on screen, worked out once per change of either
+const changed = () => { const id = S.firm; if (!CHC || CHC.now !== NOW || CHC.firm !== id) CHC = E.changes(NOW, BASE, id); return CHC; };
+const chgAt = (z) => { const ch = changed(); let t = -1; for (const ci of S.tab === 'ALL' ? [0, 1, 2] : [CI()]) t = Math.max(t, ch.typ[ci][z]); return t; };
 
 // ---- the maps (MapLibre GL JS, vendored and embedded; as dashboard.js: no tiles, our own state and ZIP shapes).  View 0 is the map; Compare adds view 1, the plan on the right.
 const VIEWS = [0, 1].map((i) => ({i, el: i ? 'map2' : 'map', tip: i ? 'tip2' : 'tip', map: null, busy: false, painted: {col: [], dim: [], hover: -1, fit: ''}}));
@@ -309,6 +412,11 @@ async function startMap(v) {
   m.touchZoomRotate.disableRotation();
   m.keyboard.disableRotation();
   m.addControl(new gl.NavigationControl({showCompass: false}), 'bottom-right');
+  m.addControl({onAdd() {                        // "Whole map": the country, no area, no selection (the same as Esc and the area picker's ✕)
+    const box = Object.assign(document.createElement('div'), {className: 'maplibregl-ctrl maplibregl-ctrl-group', innerHTML: '<button type="button" class="wholemap" title="Show the whole country: clear the area and the selection (Esc)">Whole map</button>'});
+    box.firstChild.addEventListener('click', whole);
+    return this.box = box;
+  }, onRemove() { this.box.remove(); }}, 'bottom-right');
   m.on('mousemove', (e) => hover(v, e));
   m.on('mouseout', () => hover(v, null));
   m.on('idle', () => { if (v.ready) { v.busy = false; const c = m.getCenter(); document.body.dataset[v.i ? 'cam2' : 'cam'] = [c.lng, c.lat, m.getZoom()].map((x) => x.toFixed(3)).join(' '); mapState(); } });       // (the camera is on the body for the tests)
@@ -347,6 +455,7 @@ function pick(z, v) {                           // what a click on a ZIP selects
 }
 function zipColour(z, kind) {                   // the colour of a ZIP on the tab, or null (white: another channel covers it, or nothing to say)
   const ci = CI();
+  if (chgOn()) { const t = chgAt(z); return t < 0 ? null : CHG[t][1]; }       // Changes only: its change type's
   if (S.tab === 'ALL') { const c = (kind === 'today' ? BASE : NOW).allCls[z]; return c < 0 ? null : c === 4 ? DARK : CLASSES[c][1]; }
   if (kind === 'today') { const h = todayHolders(z); return h.length === 0 ? null : h.length > 1 ? DARK : P.colour[S.tab][h[0]]; }
   if (P.zst[z] < 0) return null;
@@ -358,6 +467,12 @@ function zipColour(z, kind) {                   // the colour of a ZIP on the ta
 function zipTip(z, kind) {
   const ci = CI(), s = P.zst[z], where = s >= 0 ? ', ' + ST[s].name : '';
   const r = kind === 'today' ? BASE : NOW;
+  if (chgOn()) {                                 // Changes only: what happens to the ZIP in each channel
+    const ch = changed(), cis = S.tab === 'ALL' ? [0, 1, 2] : [ci];
+    const lines = cis.filter((c) => ch.typ[c][z] >= 0).map((c) => { const t = ch.typ[c][z], h = E.holdersOf(S.firm, c)[z] || [], o = NOW.own[c][z];
+      return `<p>${S.tab === 'ALL' ? CH_TAB[CHS[c]] + ': ' : ''}<b>${CHG[t][0]}</b> ${money(ch.usd[c][z])}<br><span class="sub">today ${h.length ? h.map((k) => esc(label(k))).join(' and ') : 'no one'} → plan ${o >= 0 ? esc(label(o)) : o === SHARED ? 'shared, not yet split' : 'no one'}</span></p>`; }).join('');
+    return `<h3>ZIP ${P.zips[z]}${esc(where)}</h3>${lines || '<p class="sub">No opportunity here</p>'}`;
+  }
   if (S.tab === 'ALL') {
     const lines = CHS.map((c, i) => {
       const v = r.usd[i][z], k = r.classAt[i][z], o = r.own[i][z];
@@ -388,13 +503,19 @@ function keeps(z, k, st, kind) {                // does the selection keep the Z
   if (k !== undefined) return kind === 'plan' ? NOW.own[CI()][z] === k : todayHolders(z).includes(k);
   return st !== undefined ? P.zst[z] === st : true;
 }
+function picked(z, kind, who) {                 // does one of the filter's people own the ZIP (plan) or hold it (today), in any channel on All?
+  for (const ci of S.tab === 'ALL' ? [0, 1, 2] : [CI()]) if (kind === 'plan' ? who.has(NOW.own[ci][z]) : todayAt(z, CHS[ci]).some((k) => who.has(k))) return true;
+  return false;
+}
 function paint(v, animate) {
   if (!v.map || !active(v)) return;
-  const kind = kindOf(v), {key, state} = sel(), lit = key !== undefined || state !== undefined, col = [], pt = v.painted;
+  const kind = kindOf(v), {key, state} = sel(), who = whoSet(), col = [], pt = v.painted, chg = chgOn();
+  const area = S.mode !== 'compare' && S.area && key === undefined && state === undefined ? new Set(pickedStates()) : null;       // an area picked: the rest is dimmed (Compare shows both maps whole)
+  const lit = key !== undefined || state !== undefined || who.size > 0 || area !== null || chg;
   let changed = false;
   for (let z = 0; z < NSHAPE; z++) {
     col[z] = zipColour(z, kind);
-    const dim = lit && !keeps(z, key, state, kind);
+    const dim = lit && !(keeps(z, key, state, kind) && (!area || area.has(P.zst[z])) && (!who.size || picked(z, kind, who)) && (!chg || chgAt(z) >= C_OVLP));
     if (col[z] !== pt.col[z] || dim !== pt.dim[z]) { v.map.setFeatureState({source: 'zips', id: z}, {c: col[z], dim}); changed = true; }
     pt.dim[z] = dim;
   }
@@ -405,6 +526,7 @@ function paint(v, animate) {
   if (S.mode === 'compare') fit = boxOf(areaStates());
   else if (key !== undefined) fit = boxOfZips([...Array(NSHAPE).keys()].filter((z) => col[z] && keeps(z, key, undefined, kind)));
   else if (state !== undefined) fit = boxOf([state]);
+  else if (S.area) fit = boxOf(pickedStates());
   const target = JSON.stringify(fit || boxOf(ST.keys()));
   if (target !== pt.fit) {
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -415,6 +537,10 @@ function paint(v, animate) {
     changed = true;
   }
   if (changed) { v.busy = true; mapState(); }
+}
+function whole() {                              // Whole country: no area, no selection (the filter stays), and the maps fit the country again even if they already read so
+  for (const v of VIEWS) v.painted.fit = '';
+  go({area: '', sel: ''});
 }
 function paintAll(animate) {
   for (const v of VIEWS) {
@@ -437,13 +563,15 @@ const optionText = (g, o) => `${fill(o.name)} · ${fill(o.desc)}${o.id === g.def
 function renderBar() {
   $('tabs').innerHTML = TABS.map((c) => `<button type="button" data-go="tab=${c}" aria-pressed="${c === S.tab}">${CH_TAB[c]}</button>`).join('');
   $('mode').innerHTML = [['today', 'Today'], ['plan', 'Plan'], ['compare', 'Compare']].map(([m, t]) => `<button type="button" data-go="mode=${m}" aria-pressed="${m === S.mode}">${t}</button>`).join('');
-  const area = S.mode !== 'compare' ? '' : `<label class="ctl area"><span class="lab">Area</span><select data-area><optgroup label="Regions">${P.areas.map((a) =>
+  $('chgseg').hidden = S.mode === 'today';
+  $('chgseg').innerHTML = `<button type="button" data-go="chg=${chgOn() ? '' : '1'}" aria-pressed="${chgOn()}" title="Colour each ZIP by what changes between today and the plan; dim the ones that do not">Changes only</button>`;
+  const n = pickedStates().length, clear = !S.area && !S.sel;
+  const area = `<div class="ctl area"><label class="lab" for="c-area">Area</label><span class="pick"><select id="c-area" data-area><option value=""${S.area ? '' : ' selected'}>All of CONUS</option><optgroup label="Regions">${P.areas.map((a) =>
     `<option value="${esc(a.id)}"${a.id === S.area ? ' selected' : ''}>${esc(a.id)}</option>`).join('')}</optgroup><optgroup label="States">${ST.map((s) =>
-    `<option value="${s.id}"${s.id === S.area ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</optgroup></select><span class="desc">${areaStates().length} state${areaStates().length === 1 ? '' : 's'}: ${esc(areaStates().map((s) => ST[s].id).join(' '))}</span></label>`;
+    `<option value="${s.id}"${s.id === S.area ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</optgroup></select><button type="button" class="x" data-whole aria-label="Whole country: clear the area and the selection" title="Whole country: clear the area and the selection (Esc)"${clear ? ' disabled' : ''}>✕</button></span><span class="desc">${S.area ? `${n} state${n === 1 ? '' : 's'}: ${esc(pickedStates().map((s) => ST[s].id).join(' '))}` : 'the whole country'}</span></div>`;
   $('choices').innerHTML = area + P.groups.map((g) => { const cur = g.options.find((o) => o.id === S[g.id]); return `<label class="ctl"><span class="lab">${esc(fill(g.label))}</span><select data-choice="${g.id}"${S.mode === 'today' ? ' disabled' : ''}>${g.options.map((o) =>
     `<option value="${o.id}"${o.id === S[g.id] ? ' selected' : ''}${o.off ? ' disabled' : ''}>${esc(optionText(g, o))}</option>`).join('')}</select><span class="desc">${esc(fill(cur.desc))}</span></label>`; }).join('') +
     `<button type="button" class="plain" data-reset${P.groups.every((g) => S[g.id] === g.default) ? ' disabled' : ''}>Reset</button>` +
-    (S.mode === 'plan' || S.tab === 'ALL' ? '' : `<div class="ctl firm"><span class="lab">Firm's wholesalers</span><div class="seg light" role="group">${[...P.firms, 'both'].map((f) => `<button type="button" data-go="firm=${f}" aria-pressed="${f === S.firm}">${f === 'both' ? 'Both' : f}</button>`).join('')}</div></div>`) +
     (S.mode === 'today' ? '<span class="small">Today ignores the plan choices.</span>' : '');
 }
 function renderLegend() {
@@ -451,7 +579,8 @@ function renderLegend() {
   const people = sw('linear-gradient(90deg,#4F00CA,#42ACF6,#008368)');
   const cw = CH_WORD[S.tab];
   let html;
-  if (S.tab === 'ALL') html = CLASSES.map(([n, c, w]) => key(c, `${n}: ${w}`)).join('') + key(DARK, 'shared, not yet split') + key('#fff', 'white: no opportunity');
+  if (chgOn()) html = [C_MOVE, C_NEW, C_OVLP, C_OPEN, C_SHAR].map((t) => key(CHG[t][1], `${CHG[t][0]}: ${CHG[t][2]}`)).join('') + key(CHG[C_UNCH][1], 'dimmed: unchanged, or open both ways') + key('#fff', 'white: no opportunity');
+  else if (S.tab === 'ALL') html = CLASSES.map(([n, c, w]) => key(c, `${n}: ${w}`)).join('') + key(DARK, 'shared, not yet split') + key('#fff', 'white: no opportunity');
   else if (S.mode === 'today') html = `<span class="key">${people}held today by one ${cw} person</span>` + key(DARK, 'held by two or more') + key('#fff', 'white: no one holds it today');
   else if (S.mode === 'compare') html = `<span class="key">${people}left: held today by one ${cw} person; right: owned by one</span>` + key(DARK, 'two or more hold it today; shared, not yet split') + key(ORANGE, 'open: nobody can cover it') + key('#fff', 'white: no one, or another channel');
   else html = `<span class="key">${people}owned by one ${cw} person (each in their own colour)</span>` + key(DARK, 'shared, not yet split') + key(ORANGE, 'open: nobody can cover it') + key('#fff', 'white: another channel covers it');
@@ -464,7 +593,8 @@ function renderFoot() {
     <span>WH <b>${c[1]}</b></span><span>Regional <b>${c[2]}</b></span>
     <span class="sep">Open <b>${money(r.open)}</b></span><span>Shared, not yet split <b>${money(r.shared)}</b></span>
     <span class="sep">In band: national <b>${f(0)}</b> · WH <b>${f(1)}</b> · regional <b>${f(2)}</b></span>
-    <span class="sub" title="Opportunity in ZIPs with no state: on no map">no state ${money(r.noState)}</span>`;
+    <span class="sub" title="Opportunity in ZIPs with no state: on no map">no state ${money(r.noState)}</span>
+    <span class="sub">${esc(P.est)} estimate · ${esc(P.run || '')}${P.run ? ' · ' : ''}results of ${esc(P.date)}</span>`;
 }
 
 // ---- the side: the people of the tab, or the card of the selection
@@ -557,36 +687,57 @@ function allState(s) {
     <h3>Assigned</h3><table class="mini"><tbody>${who}</tbody></table>${defs()}`;
 }
 
-// ---- Compare: today's shortlist beside the plan, for an area
-function compareData() {                        // [{k, today, plan, kept, held}] for the tab's channel in the area
-  const ci = CI(), area = new Set(areaStates()), inArea = (z) => area.has(P.zst[z]);
-  const tb = E.book(BASE, S.firm, ci, inArea), pb = E.book(NOW, S.firm, ci, inArea), ow = E.owned(NOW, ci, inArea);
-  return [...new Set([...tb.keys(), ...ow.keys()])].map((k) => ({k, today: (tb.get(k) || {held: 0}).held, plan: ow.get(k) || 0, kept: (pb.get(k) || {kept: 0}).kept, held: (pb.get(k) || {held: 0}).held, n: (tb.get(k) || {n: 0}).n}))
-    .filter((r) => r.today > 0 || r.plan > 0 || r.n > 0).sort((a, b) => Math.max(b.plan, b.today) - Math.max(a.plan, a.today));
+// ---- the bottom table, in every view: the wholesalers who have $ in the area on screen (the country, a region or a state), what they hold today and own under the plan there
+const TCOLS = [['who', 'Wholesaler', 'l'], ['ch', 'Channel', 'l'], ['firm', 'Firm', 'l'], ['today', 'Today $'], ['plan', 'Plan $'], ['shared', 'Shared, not yet split'], ['change', 'Change'],
+  ['kept', 'Kept share'], ['load', 'Load vs target<br><span class="sub">whole book</span>'], ['band', 'In band']];
+const tcols = () => chgOn() ? [...TCOLS.slice(0, 7), ['gain', 'Gains $'], ['give', 'Gives up $'], ...TCOLS.slice(7)] : TCOLS;       // Changes only adds what the person gets and gives up
+const SORTBY = {gain: (r) => r.gain, give: (r) => r.give, who: (r) => r.name.toLowerCase(), ch: (r) => r.ci, firm: (r) => r.firm, today: (r) => r.today, plan: (r) => r.plan, shared: (r) => r.shared, change: (r) => r.change, kept: (r) => r.keptShare, load: (r) => r.load, band: (r) => r.band};
+const SORT = {col: '', dir: -1};                // the column the owner sorted by (none: biggest book first)
+function tableRows() {                          // the engine's rows for the view, tab and area on screen, with what the columns show, the filter's people only
+  const who = whoSet(), ci = CI(), t = E.table(NOW, BASE, S.firm, ci < 0 ? [0, 1, 2] : [ci], inArea(), S.mode), all = t.rows.length;
+  const rows = t.rows.filter((r) => !who.size || who.has(r.k)).map((r) => {
+    const p = NOW.per[r.ci].get(r.k), g = p ? gauge(p.usd, NOW.target[r.ci]) : null;
+    return {...r, change: r.plan - r.today, keptShare: r.held > 0 ? r.kept / r.held : -1, load: g ? g.r : -1, name: label(r.k), firm: P.firm[P.keys[r.k]] || '',
+      band: !p ? 'no role' : p.shared ? 'waits on the split' : g.ok ? 'in band' : g.r < 1 - P.band ? 'under' : 'over'};
+  });
+  const by = SORT.col ? SORTBY[SORT.col] : (r) => Math.max(r.plan, r.today), dir = SORT.col ? SORT.dir : -1;
+  rows.sort((a, b) => { const x = by(a), y = by(b); return (x < y ? -1 : x > y ? 1 : 0) * dir || a.name.localeCompare(b.name) || a.ci - b.ci; });
+  return {rows, all, rest: t.rest};
 }
-function renderCompare() {
-  const box = $('cmp'), on = S.mode === 'compare';
-  box.hidden = !on;
-  if (!on) return;
-  const {key} = sel(), area = areaStates();
-  if (S.tab === 'ALL') {
-    const rows = area.map((s) => [s, E.classUsd(BASE, [s], -1), E.classUsd(NOW, [s], -1)]).sort((a, b) => b[2][3] + b[2][2] - (a[2][3] + a[2][2]));
-    box.innerHTML = `<table><thead><tr><th class="l" rowspan="2">State</th>${[3, 2, 1].map((k) => `<th colspan="2" class="g">${CLASSES[k][0]}</th>`).join('')}</tr><tr>${[3, 2, 1].map(() => '<th>Today</th><th>Plan</th>').join('')}</tr></thead>
-      <tbody>${rows.map(([s, a, b]) => `<tr><td class="l">${esc(ST[s].name)}</td>${[3, 2, 1].map((k) => `<td>${money(a[k])}</td><td>${money(b[k])}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
-    return;
-  }
-  const ci = CI(), rows = compareData(), tot = rows.reduce((a, r) => [a[0] + r.today, a[1] + r.plan], [0, 0]);
-  box.innerHTML = `<table><thead><tr><th class="l">Person</th><th>Today $</th><th>Plan $</th><th>Change</th><th>Kept share</th><th>Target load</th></tr></thead><tbody>${rows.map((r) => {
-    const p = NOW.per[ci].get(r.k), g = p ? targetLine(ci, p.usd).g : null;
-    return `<tr${r.k === key ? ' class="on"' : ''}><td class="l">${person(r.k, S.tab)}</td><td>${money(r.today)}</td><td>${money(r.plan)}</td><td class="${r.plan - r.today < -0.5 ? 'neg' : r.plan - r.today > 0.5 ? 'pos' : ''}">${signed(r.plan - r.today)}</td>
-      <td>${r.held > 0 ? pct(r.kept, r.held) : '–'}</td><td>${g ? g.html : '<span class="sub">no role</span>'}</td></tr>`; }).join('')}
-    <tr class="total"><td class="l">${rows.length} people in ${esc(areaName())}</td><td>${money(tot[0])}</td><td>${money(tot[1])}</td><td>${signed(tot[1] - tot[0])}</td><td></td><td></td></tr></tbody></table>
-    <p class="small">Today $ is the ${CH_WORD[S.tab]} $ in the ZIPs of ${esc(areaName())} the person holds today (${S.firm === 'both' ? 'both firms' : S.firm}), open seats' $ included; plan $ is what they own there under the choices; kept share is the part of today's ZIPs still theirs. Target load is their whole plan book against the target.</p>`;
+function renderTable() {
+  const box = $('cmp'), {key} = sel(), ci = CI(), {rows, all, rest} = tableRows(), who = whoSet();
+  const sum = (f) => rows.reduce((a, r) => a + f(r), 0), t = {today: sum((r) => r.today), plan: sum((r) => r.plan), held: sum((r) => r.held), kept: sum((r) => r.kept), gain: sum((r) => r.gain), give: sum((r) => r.give)};
+  const settled = rows.filter((r) => r.band !== 'no role' && r.band !== 'waits on the split'), tone = (v) => v < -0.5 ? 'neg' : v > 0.5 ? 'pos' : '';
+  const bandCls = (b) => b === 'in band' ? 'in' : b === 'under' || b === 'over' ? 'out' : 'sub';
+  const head = tcols().map(([c, text, cls]) => `<th class="${cls || ''}" aria-sort="${SORT.col === c ? (SORT.dir > 0 ? 'ascending' : 'descending') : 'none'}"><button type="button" class="sortb" data-sort="${c}">${text}${SORT.col === c ? (SORT.dir > 0 ? ' ▲' : ' ▼') : ''}</button></th>`).join('');
+  const go_ = (r) => S.tab === 'ALL' ? `tab=${CHS[r.ci]}&sel=${esc(P.keys[r.k])}` : `sel=${esc(P.keys[r.k])}`;        // a row selects the person (on All, in the channel of the row)
+  const body = rows.map((r) => `<tr data-k="${esc(P.keys[r.k])}" data-ch="${CHS[r.ci]}" data-go="${go_(r)}"${r.k === key && (ci < 0 || r.ci === ci) ? ' class="on"' : ''}>
+    <td class="l"><button class="who" data-go="${go_(r)}" title="${esc(P.keys[r.k])}">${dot(r.k, CHS[r.ci])}${esc(r.name)}</button></td><td class="l">${CH_TAB[CHS[r.ci]]}</td><td class="l">${r.firm ? esc(r.firm) : '<span class="sub">–</span>'}</td>
+    <td data-c="today" data-v="${r.today}">${money(r.today)}</td><td data-c="plan" data-v="${r.plan}">${money(r.plan)}</td><td data-c="shared" data-v="${r.shared}">${r.shared > 0.5 ? money(r.shared) : '–'}</td>
+    <td data-c="change" class="${tone(r.change)}">${signed(r.change)}</td>${chgOn() ? `<td data-c="gain" data-v="${r.gain}">${money(r.gain)}</td><td data-c="give" data-v="${r.give}">${money(r.give)}</td>` : ''}<td>${r.keptShare >= 0 ? pct(r.kept, r.held) : '–'}</td><td>${r.load >= 0 ? Math.round(100 * r.load) + '%' : '–'}</td>
+    <td class="${bandCls(r.band)}">${r.band === 'no role' ? '–' : r.band}</td></tr>`).join('');
+  const what = ci < 0 ? 'all channels' : CH_WORD[S.tab] + ' $', n = rows.length;
+  box.hidden = false;
+  box.innerHTML = `<header><h2>Wholesalers in ${esc(areaName())}</h2><span class="firm"><span class="sub">Today's holders:</span><span class="seg light" role="group" aria-label="Firm's wholesalers today">${[...P.firms, 'both'].map((f) => `<button type="button" data-go="firm=${f}" aria-pressed="${f === S.firm}">${f === 'both' ? 'Both' : f}</button>`).join('')}</span></span><span class="sub">${what}, ${S.mode === 'compare' ? 'today and the plan' : S.mode === 'today' ? 'who holds ZIPs today' : 'who owns or shares $ under the plan'}: ${n} ${n === 1 ? 'row' : 'rows'}${who.size ? ` of ${all} (the filter's people)` : ''}</span></header>
+    <div class="tscroll"><table class="ppl"><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td class="l sub" colspan="${tcols().length}">${who.size ? 'None of the filter\'s people has $ here.' : 'No wholesaler has $ here.'}</td></tr>`}
+    <tr class="total"><td class="l">${n} ${n === 1 ? 'person' : 'people'}${who.size ? ' (filter)' : ''}</td><td></td><td></td><td data-c="today" data-v="${t.today}">${money(t.today)}</td><td data-c="plan" data-v="${t.plan}">${money(t.plan)}</td><td></td><td class="${tone(t.plan - t.today)}">${signed(t.plan - t.today)}</td>${chgOn() ? `<td data-c="gain" data-v="${t.gain}">${money(t.gain)}</td><td data-c="give" data-v="${t.give}">${money(t.give)}</td>` : ''}
+      <td>${t.held > 0 ? pct(t.kept, t.held) : '–'}</td><td></td><td>${settled.length ? `${settled.filter((r) => r.band === 'in band').length} of ${settled.length}` : ''}</td></tr></tbody></table>
+    <p class="small" id="recon" data-chan-plan="${rest.chan.plan}" data-chan-today="${rest.chan.today}">The area's ${what} (everyone in it, whatever the filter): under the plan ${money(rest.chan.plan)} = owned by people ${money(rest.plan.owned)} + shared, not yet split ${money(rest.plan.shared)} + open or no owner ${money(rest.plan.open)}; today ${money(rest.chan.today)} = held by one person ${money(rest.today.one)} + held by two or more ${money(rest.today.multi)} (in each holder's row) + held by no one ${money(rest.today.none)}.</p>
+    <p class="small">Today $ is the ${ci < 0 ? 'channel' : CH_WORD[S.tab]} $ in the ZIPs of the area the person holds today (${S.firm === 'both' ? 'both firms' : S.firm}), open seats' $ included; plan $ is what they own there under the choices; shared, not yet split is the $ of ZIPs in the area that several are assigned and none is given; kept share is the part of today's ZIPs still theirs. Load vs target is the person's whole plan book (not the area's) against the target; click a row to select the person.${chgOn() ? ' Gains $ is the plan $ of ZIPs they get and did not hold, with the $ added to ZIPs they keep; Gives up $ is the today $ of ZIPs they hold and do not own, with the $ taken from ZIPs they keep: today $ − gives up $ + gains $ = plan $.' : ''}</p></div>`;
 }
-function compareSide() {
+function changeSide() {                         // Changes only: the $ of each change type in the area, the total changed, and what the people's gains and give-ups of the table below are made of
+  const ci = CI(), cis = ci < 0 ? [0, 1, 2] : [ci], x = E.changeSums(changed(), cis, inArea()), what = ci < 0 ? 'All channels' : CH_TAB[S.tab], g = x.gain, l = x.give;
+  const row = (t) => `<tr data-t="${t}"><td class="l">${sw(CHG[t][1])}${CHG[t][0]}<div class="sub">${CHG[t][2]}</div></td><td>${int(x.by[t].n)}</td><td data-v="${x.by[t].usd}">${money(x.by[t].usd)}</td></tr>`;
+  return `<h3>What changes, today to the plan</h3><table id="chg" class="mini"><thead><tr><th class="l">${esc(what)} in ${esc(areaName())}</th><th>${ci < 0 ? 'ZIPs × channels' : 'ZIPs'}</th><th>$</th></tr></thead><tbody>
+    ${[C_MOVE, C_NEW, C_OVLP, C_OPEN, C_SHAR].map(row).join('')}<tr class="total" id="chg-total"><td class="l">Changed</td><td>${int(x.changedN)}</td><td data-v="${x.changed}">${money(x.changed)}</td></tr>
+    ${[C_UNCH, C_STAY].map(row).join('')}<tr class="total"><td class="l">All of the area's $</td><td></td><td data-v="${x.total}">${money(x.total)}</td></tr></tbody></table>
+    <p class="small" id="chg-ties">The table below, over everyone in the area: gains ${money(g.move + g.neu + g.kept)} = moves ${money(g.move)} + new coverage ${money(g.neu)} + $ added to ZIPs people keep ${money(g.kept)}; gives up ${money(l.move + l.overlap + l.open + l.shared + l.kept)}
+    = moves ${money(l.move)} + overlap resolved, given up by the others ${money(l.overlap)} + becomes open ${money(l.open)} + shared, not yet split ${money(l.shared)} + $ taken from ZIPs people keep ${money(l.kept)} (a ZIP counts for each holder who lets go).</p>`;
+}
+function compareSide(extra = '') {
   const st = areaStates(), ci = CI(), a = E.classUsd(BASE, st, ci), b = E.classUsd(NOW, st, ci), what = ci < 0 ? 'all channels' : CH_WORD[S.tab];
   const shared = ci < 0 ? st.reduce((x, s) => x + NOW.sharedS[s], 0) : st.reduce((x, s) => x + NOW.sharedC[ci][s], 0);
-  return `<h2>${esc(areaName())}</h2><p class="sub">${what}: today's shortlist (left) against the plan (right).</p>
+  return `<h2>${esc(areaName())}</h2><p class="sub">${what}: today's shortlist (left) against the plan (right).</p>${extra}
     <table><thead><tr><th class="l">$ in the area</th><th>Today</th><th>Plan</th><th>Change</th></tr></thead><tbody>${[3, 2, 1, 0].map((k) => `<tr><td class="l">${sw(CLASSES[k][1])}${CLASSES[k][0]}</td><td>${money(a[k])}</td><td>${money(b[k])}</td><td>${signed(b[k] - a[k])}</td></tr>`).join('')}
       <tr class="total"><td class="l">All</td><td>${money(a.reduce((x, y) => x + y, 0))}</td><td>${money(b.reduce((x, y) => x + y, 0))}</td><td>${signed(b.reduce((x, y) => x + y, 0) - a.reduce((x, y) => x + y, 0))}</td></tr></tbody></table>
     ${shared > 0.5 ? `<p class="warn">Shared, not yet split: ${money(shared)} of the plan's $ (${what}), in the classes above.</p>` : ''}
@@ -596,7 +747,8 @@ function compareSide() {
 function renderSide() {
   const {key, state} = sel();
   let html;
-  if (S.mode === 'compare') html = compareSide();
+  if (S.mode === 'compare') html = compareSide(chgOn() ? changeSide() : '');
+  else if (chgOn() && key === undefined && state === undefined) html = `<h2>${esc(areaName())}</h2><p class="sub">${S.tab === 'ALL' ? 'all channels' : CH_WORD[S.tab]}: what the plan changes against today's shortlist. Click a ZIP, a state or a person.</p>${changeSide()}`;
   else if (S.tab === 'ALL') html = state !== undefined ? allState(state) : allCountry();
   else html = key !== undefined ? personCard(key) : state !== undefined ? stateCard(state) : renderList();
   $('side-body').innerHTML = html;
@@ -613,14 +765,33 @@ function renderLayout() {
 // ---- drawing it all
 function render() {
   const at = document.activeElement, mark = at && at.dataset && at.dataset.go !== undefined ? `[data-go="${CSS.escape(at.dataset.go)}"]` : null;
-  renderBar(); renderLayout(); renderLegend(); renderFoot(); renderSide(); renderCompare();
+  renderBar(); renderLayout(); renderLegend(); renderFoot(); renderSide(); renderTable(); renderFilter();
   if (mark && !at.isConnected) document.querySelector(mark)?.focus();
-  document.title = `Territory plan: ${CH_TAB[S.tab]}, ${S.mode}`;
+  document.title = `WIFI Scenarios: ${CH_TAB[S.tab]}, ${S.mode}`;
   paintAll(true);
+}
+function say(t) { $('found').textContent = t; clearTimeout(say.t); say.t = setTimeout(() => { $('found').textContent = ''; }, 5000); }
+// ---- the wholesaler filter: people picked by last name or key; the map keeps their ZIPs bright, the table lists them only; it is in the hash and a choice that takes a person out takes them out of it
+function renderFilter() {
+  const who = [...whoSet()], left = (k) => who.filter((w) => w !== k).map((w) => P.keys[w]).join(',');
+  $('chips').innerHTML = who.map((k) => `<span class="chip" data-k="${esc(P.keys[k])}">${esc(label(k))}<button type="button" data-go="who=${esc(left(k))}" aria-label="Remove ${esc(label(k))} from the filter" title="Remove ${esc(label(k))}">✕</button></span>`).join('')
+    + (who.length ? '<button type="button" class="link" data-go="who=">Clear all</button>' : '') + (NOTE ? `<span class="note" role="status">${esc(NOTE)}</span>` : '');
+  $('filter-list').innerHTML = P.keys.map((k, i) => !who.includes(i) && placed(i) ? `<option value="${esc(E.shortKey(k))}">${esc(k)}</option>` : '').join('');
+}
+function addWho(q) {
+  q = q.trim().toLowerCase();
+  if (!q) return;
+  const idx = P.keys.map((_, i) => i).filter((i) => placed(i));
+  let hits = idx.filter((i) => P.keys[i].toLowerCase() === q);
+  if (!hits.length) hits = idx.filter((i) => E.shortKey(P.keys[i]).toLowerCase() === q);
+  if (!hits.length) hits = idx.filter((i) => E.shortKey(P.keys[i]).toLowerCase().includes(q) || (P.names[P.keys[i]] || '').toLowerCase().includes(q));
+  if (!hits.length) return say(`No wholesaler matches “${q}”: type a last name or a key such as ${P.keys[0]}.`);
+  if (hits.length > 1) return say(`${hits.length} wholesalers match “${q}” (${hits.slice(0, 4).map(label).join(', ')}${hits.length > 4 ? ', …' : ''}): pick one from the list.`);
+  go({who: [...whoSet(), ...hits].map((i) => P.keys[i]).join(',')});
+  $('c-filter').value = '';
 }
 function find(q) {
   q = q.trim();
-  const say = (t) => { $('found').textContent = t; clearTimeout(find.t); find.t = setTimeout(() => { $('found').textContent = ''; }, 5000); };
   if (!q) return;
   const word = q.toLowerCase().split(' ')[0];
   const key = P.keys.find((k) => k.toLowerCase() === word) || P.keys.find((k) => (P.names[k] || '').toLowerCase().includes(q.toLowerCase()) || E.shortKey(k).toLowerCase() === q.toLowerCase());
@@ -637,18 +808,21 @@ function find(q) {
   say('');
 }
 document.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-go]');
-  if (e.target.id === 'licence-open') { $('licence-text').textContent = $('licence').textContent; $('licence-box').showModal(); }
+  const el = e.target.closest('[data-go]'), by = e.target.closest('[data-sort]');
+  if (by) { const c = by.dataset.sort; if (SORT.col === c) SORT.dir = -SORT.dir; else { SORT.col = c; SORT.dir = ['who', 'ch', 'firm', 'band'].includes(c) ? 1 : -1; } renderTable(); }
+  else if (e.target.closest('[data-whole]')) whole();
+  else if (e.target.id === 'licence-open') { $('licence-text').textContent = $('licence').textContent; $('licence-box').showModal(); }
   else if (e.target.closest('[data-reset]')) go(Object.fromEntries(P.groups.map((g) => [g.id, g.default])));
   else if (el && !el.disabled) go(Object.fromEntries(new URLSearchParams(el.dataset.go)));
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.sel && !$('licence-box').open) go({sel: ''}); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('licence-box').open) whole(); });
 document.addEventListener('change', (e) => {
   if (e.target.dataset.choice) go({[e.target.dataset.choice]: e.target.value});
-  if (e.target.dataset.area !== undefined) go({area: e.target.value});
+  if (e.target.dataset.area !== undefined) { if (e.target.value) go({area: e.target.value}); else whole(); }
   if (e.target.id === 'c-find') find(e.target.value);
+  if (e.target.id === 'c-filter') addWho(e.target.value);
 });
-window.addEventListener('hashchange', () => { readHash(); commit(); render(); });       // an option that is not there (B' not built) falls back and the hash says so
+window.addEventListener('hashchange', () => { NOTE = ''; readHash(); commit(); render(); });       // an option that is not there (B' not built) falls back and the hash says so
 const bold = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
 $('rule-body').innerHTML = `<p class="small">The five statements, word for word ${esc(P.rulePanel.source)}:</p><ol>${P.rulePanel.statements.map((st) => `<li>${st.map((b) => Array.isArray(b)
   ? `<ul>${b.map((x) => `<li>${bold(x)}</li>`).join('')}</ul>` : `<p>${bold(b)}</p>`).join('')}</li>`).join('')}</ol>`;
@@ -657,7 +831,6 @@ $('names-body').innerHTML = `<p class="small">The scenarios of the run: ${P.oldC
   <p class="small">A name is the area and what changes; a person is a last name (first initial when two share one), the key where the run has no name.</p>`;
 $('find-list').innerHTML = P.keys.map((k) => `<option value="${esc(k)}">${esc(E.shortKey(k))}</option>`).join('');
 $('c-find').placeholder = Object.keys(P.names).length ? 'ZIP, key, name, state' : 'ZIP, key or state';
-$('runline').textContent = P.run ? `${P.run} · scenario ${P.scenario}, ${P.est} estimate` : `scenario ${P.scenario}, ${P.est} estimate`;
 readHash();
 commit();
 render();
