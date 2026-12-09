@@ -330,7 +330,7 @@ def main(argv=None):
     ap.add_argument("--geo", help="the folder of cached shapes (--dev; default FOLDER/geo)")
     args = ap.parse_args(argv)
     if args.rebuild:
-        folder = dash.latest_run() if args.rebuild == "latest" else args.rebuild if os.path.isdir(args.rebuild) else os.path.join(sm.MAPS_DIR, args.rebuild)
+        folder = dash.latest_run(sm.MAPS_DIR) if args.rebuild == "latest" else args.rebuild if os.path.isdir(args.rebuild) else os.path.join(sm.MAPS_DIR, args.rebuild)
         if not os.path.isdir(folder):
             raise SystemExit(f"{os.path.abspath(folder)}: not a run folder")
         path = rebuild(folder)

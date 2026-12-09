@@ -389,7 +389,7 @@ document.addEventListener('change', (e) => {
   if (e.target.dataset.choice) go({[e.target.dataset.choice]: e.target.value});
   if (e.target.id === 'c-find') find(e.target.value);
 });
-window.addEventListener('hashchange', () => { readHash(); render(); });
+window.addEventListener('hashchange', () => { readHash(); writeHash(); render(); });       // an option that is not there (B' not built) falls back and the hash says so
 const bold = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
 $('rule-body').innerHTML = `<p class="small">The five statements, word for word ${esc(P.rulePanel.source)}:</p><ol>${P.rulePanel.statements.map((st) => `<li>${st.map((b) => Array.isArray(b)
   ? `<ul>${b.map((x) => `<li>${bold(x)}</li>`).join('')}</ul>` : `<p>${bold(b)}</p>`).join('')}</li>`).join('')}</ol>`;
@@ -397,6 +397,7 @@ $('find-list').innerHTML = P.keys.map((k) => `<option value="${esc(k)}">${esc(P.
 $('c-find').placeholder = Object.keys(P.names).length ? 'ZIP, key, name, state' : 'ZIP, key or state';
 $('runline').textContent = P.run ? `${P.run} · scenario ${P.scenario}, ${P.est} estimate` : `scenario ${P.scenario}, ${P.est} estimate`;
 readHash();
+writeHash();
 render();
 startMap().catch((err) => {
   document.body.dataset.map = 'failed';
