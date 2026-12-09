@@ -1608,3 +1608,34 @@ Redone the same day after the owner's review (they said yes to redrawing western
 - Not tried: other pinning (a person's assigned state need not be whole), a different K_new core cap other than the one above, a compactness term.
 
 **The first version of this addendum** (replaced; its numbers). b12w moved 808 PA ZCTAs R68 → R37 along the ZIP rook graph, most edges into R37 first: R68 $0.952B (load 1.107), R37 $0.944B (1.097), M1 12 of 12; the in-band stop would have moved 739 ZCTAs (R68 $0.977B, R37 $0.919B); the PA part R37 got was ragged (finger-like, interleaved with R68's ZIPs), which the owner did not want. a12w: 0 ZCTAs. **b10 (first version):** the four whole-state territories grown first by the whole-state rule at τ $1.0324B (R13 TX CO OK $0.980B; R16 NC VA TN SC $1.008B; R18 MD DC DE WV $0.770B, below band, no free neighbouring state; R37 OH MI KY IN $1.094B), the Northeast as above, the 24 states left in 3 by the core: the uniform δ 0.15 infeasible, smallest feasible δ 0.6611, planned at δ 0.662 (band $0.390B-$1.919B around $1.155B): NEW-1 AZ WA NV UT ID NM OR MT $0.520B below band, NEW-2 IL MN WI KS NE SD ND WY $1.090B, NEW-3 FL GA LA MO AL IA MS AR $1.854B above band; 7 of 10 in band, M1 10 of 10.
+
+## 2026-12-08: the leadership deck (#154)
+
+[`docs/figures/2026-12-08_leadership.pdf`](figures/2026-12-08_leadership.pdf), 35 slides, 16:9, 11.6 MB: the owner's run of 2026-12-08, scenario CA1_R105R, CRBG, no fixed annuity, title dated 2026-12-09. Total $48.2B: uncontested $29.6B, contested $4.9B, transition $9.3B, open $4.4B. b12w 12 of 12 in band. California's staffing options $1.02B/$1.45B (today), $0.81B/$2.91B (convert a regional), $0.81B/$1.45B (add a person) per national/regional. The body ends with five decisions (scenario, WH territories, California staffing, NY/NJ/PA staffing, the open-seat plan); the live dashboard demo follows the open-seats slide (12). Slides 10 and 11 are the CA and NY/NJ/PA option tables as pictures; the appendix (from 15) holds the WH options, the 4 CA and 7 NY/NJ/PA option maps, the person tables and the method. The pictures are the committed PNGs, not `ca_options.pages`/`ny_options.pages` (their vector maps make a 34 MB PDF); in the names variant they stay keys and say so.
+Regenerate: `"$TD_PY" tools/maps/leadership_pdf.py --date 2026-12-09` (about 70 s); with names, on the owner's machine, `.\tools\maps\leadership_names.ps1`. Test: `tests/test_leadership_pdf.py` (`TD_SLOW=1` builds the deck twice).
+
+## 2026-12-08: CA staffing options (#154)
+
+[`results/ca/2026-12-08/`](../results/ca/2026-12-08/) and `docs/figures/2026-12-08_ca_options_{B_today,B,A,C,table}.png`. Channel rule (#155): CA national $4.07B, regional $2.91B. Every ZCTA to one person per channel, one M1 piece each, loads within +/-1% of tau.
+- **B** (4 nat + 2 reg): each national $1.01B to $1.02B, each regional $1.44B to $1.47B. SUGGESTED: closest to the $1.25B target (0.81x and 1.16x).
+- **A** (5 nat + 2 reg): nationals $0.81B to $0.82B, regionals as B. NEW-N seeded at ZCTA 92614: no unheld national-$ area exists ($0.0022B), so the area that balances the four.
+- **C** (R108 becomes a national, R38 the only regional): nationals $0.81B to $0.82B, R38 $2.91B (2.33x the target).
+- **Today as held:** nationals $0.79B to $1.44B; $1.97B of the $2.91B regional $ is held by none of the six; every held territory fails M1 (4 to 7 pieces each).
+- The owner's note: "Suggested on the numbers; the owner said '5 national' (2026-12-08), so A is the option that honours that with the least harm."
+Regenerate: `"$TD_PY" tools/maps/ca_options.py`. Test: `tests/test_ca_options.py`.
+
+## 2026-12-08: NY/NJ/PA staffing options (#154)
+
+National N0-N2 and regional R0-R3 at ZIP level, CRBG CA1_R105R, $1.25B +/-15%; N3 not made (`seat_plan.csv` re-adds only R36, a regional, for NJ). Suggested (owner: "lets look at all options before settling on anything but be sure to note what your suggestions are anyways"): N2 (R11, R113 take NJ with NY: $1.37B each, in band, NJ not open) and R1 (R161 takes NJ banks and part of NY, R41 keeps most of NY: $1.11B each, in band). All 22 territories M1 PASS. Today: the $0.52B national overlap is in NYC, the $0.54B regional overlap is upstate NY; NJ's open $1.63B is $1.00B national-firm and $0.62B bank. Table `docs/figures/2026-12-08_ny_options_table.png`; per option `docs/figures/2026-12-08_ny_options_{N0,N1,N2,R0,R1,R2,R3}.png`; ledgers, summary, seeds, today_check in [`results/ny/2026-12-08/`](../results/ny/2026-12-08/). Regenerate: `"$TD_PY" tools/maps/ny_options.py`. Test: `tests/test_ny_options.py`.
+
+## 2026-12-08: the channel review PDF (#154, #155)
+
+[`docs/figures/2026-12-08_channel_review.pdf`](figures/2026-12-08_channel_review.pdf), 24 pages (`tools/maps/channel_review_pdf.py`): one map per channel (national, WH, regional) with both firms' shortlisted people, a ZIP one person holds in their colour, a ZIP two or more hold in the contested fill (each ZIP's $ counted once), the top 8 contested pairs, and a New York City and SF Bay zoom where the box holds 40+ contested ZIPs. Cover, the open-$ map, the open decisions, the three scenarios and the WH options follow. Test: `tests/test_channel_review_pdf.py` (contested $ and pairs per channel against `territory_today.csv` and `gap_cell.csv`).
+
+## 2026-12-08: the dashboard's WH plan view (#153, #154)
+
+`tools/maps/dashboard.py`/`dashboard.js`: a fourth view with a plan picker (b12w, b12, a12w, a12, b10), each ZIP in its WH territory's colour labelled by R-key or NEW-k, CA grey, a territory table (WH $ under the channel rule, load against tau = all WH $ / K, in band +/-15%, states), "What regional gives up" per regional person, and a footnote for ZIPs of the run not in the plan's 2026-11-24 ledger; #155's rule in a collapsible panel. `dashboard.py --rebuild` (`scenario_maps.ps1 -DashboardOnly`) rebuilds a finished run's page with no Snowflake. Test: `tests/test_dashboard.py` (WH $ tied to the plans' `wh_summary.csv` to the cent on the 2026-11-24 run).
+
+## 2026-12-08: two quick figures (#154)
+
+[`docs/figures/2026-12-08_ca_fifth_national.png`](figures/2026-12-08_ca_fifth_national.png) (`tools/maps/ca_fifth_national_fig.py <run folder> <out.png>`): California's $7.0B by firm type and $ per person under three staffing options: today 4 national + 2 regional $1.02B/$1.45B, a fifth national by converting a regional $0.81B/$2.91B, by adding a person $0.81B/$1.45B. [`docs/figures/2026-12-08_pa_ny_nj.png`](figures/2026-12-08_pa_ny_nj.png) (`tools/maps/pa_ny_fig.py <run folder> <out.png>`): each NY, PA and NJ person's $ today against the target (R128 $2.22B, $1.47B after the WH plan moves PA's $0.75B of wirehouses) and NJ's $1.63B open. Both: CRBG, no fixed annuity, CA1_R105R, no tests.

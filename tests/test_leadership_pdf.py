@@ -5,8 +5,10 @@ Checks, each against a second read of the CSVs by `csv` only:
   hot spots  slide 8's California, Texas (both scenarios), New York and NJ/MD/DC/WV numbers are gap_cell.csv sums;
   masking    without names no names file is opened, the source mentions none, every person label is an R-key or NEW-k of the run;
   names      with a fake key,name csv every R-key on every slide is swapped (none left), a key with no name stays and is reported, the output must be under data/safe;
-  script     leadership_names.ps1 holds no key and no name, and writes only under data\\safe.
-The full 22-slide build (about 1.5 minutes, twice) runs with TD_SLOW=1."""
+  script     leadership_names.ps1 holds no key and no name, and writes only under data\\safe;
+  pictures   the CA and NY/NJ/PA option tables and maps are committed PNGs on slides of their own, in order; their headlines tie to results/ca and results/ny; with names in play each says
+             "keys shown; names on the dashboard" (a picture cannot be swapped); the committed PDF is 35 pages and under 25 MB.
+The full 35-slide build (about 1.5 minutes, twice) runs with TD_SLOW=1."""
 import collections
 import csv
 import os
@@ -25,6 +27,11 @@ RES = os.path.join(ROOT, "results", "wh", "2026-12-08")
 SRC = os.path.join(ROOT, "tools", "maps", "leadership_pdf.py")
 PS1 = os.path.join(ROOT, "tools", "maps", "leadership_names.ps1")
 SCEN, EST = "CA1_R105R", "CRBG"
+PDF = os.path.join(ROOT, "docs", "figures", "2026-12-08_leadership.pdf")
+MAX_MB = 25
+PICS = ["ca_table", "ny_table", "ca_B_today", "ca_B", "ca_A", "ca_C", *[f"ny_{o}" for o in ("N0", "N1", "N2", "R0", "R1", "R2", "R3")]]
+ORDER = ["title", "summary", "how", "national", "wh", "regional", "coverage", "hot", "california", "ca_table", "ny_table", "open", "options", "decisions", "divider",
+         "wh_b12w", "wh_b12", "wh_b10", "wh_compare", *PICS[2:], "NATIONAL_table_0", "WH_table_0", "REGIONAL_table_0", "REGIONAL_table_1", "method"]
 FILES = ("gap_person.csv", "gap_cell.csv", "gap_summary.csv", "seat_plan.csv", "territory_today.csv")
 GROUP = {"COVERED": "Uncontested", "OVERLAP": "Contested", "HELD BY ANOTHER": "Transition", "GAP (HELD TODAY)": "Transition", "GAP (UNHELD)": "Open",
          "OPEN SEAT HELD": "Open", "OPEN SEAT UNHELD": "Open"}                  # the owner's mapping (2026-11-19, #153), written out here on its own
@@ -286,6 +293,63 @@ def test_ps1_holds_no_names_and_writes_under_safe():
     assert re.search(r"--names \$names --out \$out", code) and "Write-Output (Resolve-Path $out).Path" in code
 
 
+def test_picture_slides_note_the_keys():
+    import leadership_pdf as lp
+    assert len(ORDER) == 35 and ORDER.index("divider") == lp.APPENDIX - 1 and [k for k in ORDER if k in PICS] == PICS
+    stems = [x[1] for x in (lp.CA_TABLE, lp.NY_TABLE, *lp.CA_MAPS, *lp.NY_MAPS)]
+    assert sorted(stems) == sorted(PICS), stems
+    for stem, key, head in (lp.CA_TABLE, lp.NY_TABLE, *lp.CA_MAPS, *lp.NY_MAPS):
+        assert os.path.exists(os.path.join(lp.FIGS, f"{lp.DATE}_{stem}.png")), stem
+        assert lp.NAMES_NOTE not in texts(lp.picture(stem, head)), key                         # keys are the labels: nothing to say
+    lp.NAMES.update({"R11": "Zed Quill11"})
+    try:
+        for stem, key, head in (lp.CA_TABLE, lp.NY_TABLE, *lp.CA_MAPS, *lp.NY_MAPS):
+            t = texts(lp.picture(stem, head))
+            assert lp.NAMES_NOTE in t and lp.NAMES_NOTE == "keys shown; names on the dashboard", key
+    finally:
+        lp.NAMES.clear()
+
+
+def test_picture_headlines_tie():
+    import leadership_pdf as lp
+    with open(os.path.join(ROOT, "results", "ca", "2026-12-08", "summary.csv"), newline="") as fh:
+        ca = list(csv.DictReader(fh))
+    per = {}
+    for o in "BAC":
+        for ch in ("NATIONAL", "REGIONAL"):
+            v = [float(r["USD"]) for r in ca if r["OPTION"] == o and r["CHANNEL"] == ch]
+            per[o, ch] = sum(v) / len(v)
+    heads = {k: h for _, k, h in lp.CA_MAPS}
+    for o in "BAC":
+        assert f"each national about {bn(per[o, 'NATIONAL'], 2)}" in heads[f"ca_{o}"], o
+    assert f"about {bn(per['B', 'REGIONAL'], 2)}" in heads["ca_B"] and f"about {bn(per['A', 'REGIONAL'], 2)}" in heads["ca_A"] and f"carries all {bn(per['C', 'REGIONAL'], 2)}" in heads["ca_C"]
+    held = [float(r["HELD_TODAY_USD"]) for r in ca if r["OPTION"] == "B" and r["CHANNEL"] == "NATIONAL"]
+    reg = [r for r in ca if r["OPTION"] == "B" and r["CHANNEL"] == "REGIONAL"]
+    tot = sum(float(r["USD"]) for r in reg)
+    assert f"{bn(min(held), 2)} to {bn(max(held), 2)} each" in heads["ca_B_today"]
+    assert f"none of the 6 holds {bn(tot - sum(float(r['HELD_TODAY_USD']) for r in reg), 2)} of the {bn(tot, 2)} regional" in heads["ca_B_today"]
+    dist = {o: abs(per[o, "NATIONAL"] - 1.25e9) for o in "BAC"}                                 # the table's headline: B is closest to the target, a fifth national makes each about $0.8B
+    assert min(dist, key=dist.get) == "B" and round(per["A", "NATIONAL"] / 1e9, 1) == round(per["C", "NATIONAL"] / 1e9, 1) == 0.8
+    assert "(suggested)" in lp.CA_TABLE[2] and "about $0.8B" in lp.CA_TABLE[2]
+    with open(os.path.join(ROOT, "results", "ny", "2026-12-08", "summary.csv"), newline="") as fh:
+        ny = list(csv.DictReader(fh))
+    left = {o: {float(r["OPEN_USD_LEFT"]) for r in ny if r["OPTION"] == o} for o in ("N0", "R0", "N2", "R1")}
+    assert left["N2"] == left["R1"] == {0.0} and min(left["N0"]) > 0.9e9 and min(left["R0"]) > 0.5e9    # NJ is open today; the two suggested options close it
+    assert [k for _, k, _ in lp.NY_MAPS] == [f"ny_{o}" for o in ("N0", "N1", "N2", "R0", "R1", "R2", "R3")]
+    assert all(h.startswith(f"Option {k[3:]}: ") for _, k, h in lp.NY_MAPS)               # "Option R1" is a regional option, not wholesaler R1: the names swap must leave it
+    keys = {"R1": "Zed Quill1", "R161": "Zed Quill161"}
+    assert lp.sub(lp.NY_MAPS[4][2], keys, set()) == lp.NY_MAPS[4][2].replace("R161", "Zed Quill161") and lp.sub("R1 and R161", keys, set()) == "Zed Quill1 and Zed Quill161"
+
+
+def test_committed_deck():
+    if not os.path.exists(PDF):
+        print(f"SKIP  test_committed_deck: no {PDF}")
+        return
+    raw = open(PDF, "rb").read()
+    assert len(re.findall(rb"/Type\s*/Page\b", raw)) == len(ORDER), len(re.findall(rb"/Type\s*/Page\b", raw))
+    assert len(raw) < MAX_MB * 1e6, f"{len(raw) / 1e6:.1f} MB"                                  # the vector option maps (ca_options.pages) alone made 34 MB
+
+
 def test_full_build():
     if os.environ.get("TD_SLOW", "0") in ("", "0"):
         print("SKIP  test_leadership_pdf::test_full_build (set TD_SLOW=1: about 3 minutes)")
@@ -296,23 +360,28 @@ def test_full_build():
     ref = os.path.join(TD_REPO, "reference", "2025")
     pages, miss = lp.build(DATA, DRAFT, RES, ref)
     keys = [k for k, _ in pages]
-    assert len(keys) == len(set(keys)) == 22 and keys[0] == "title" and keys[lp.APPENDIX - 1] == "divider" and keys[-1] == "method", keys
+    assert keys == ORDER and len(keys) == 35, keys
     assert not miss
     keyset = {r["HOLDER"] for r in rows("gap_person.csv")} | {r["HOLDER"] for r in rows("seat_plan.csv") if r["HOLDER"]}
     for k, fig in pages:
         ts = texts(fig)
         if k not in ("title", "divider"):
-            assert any(re.fullmatch(r"\d+ of 22", t) for t in ts), k                           # every slide but the two dark ones carries its number
+            assert any(re.fullmatch(r"\d+ of 35", t) for t in ts), k                           # every slide but the two dark ones carries its number
         for t in ts:
-            for tok in re.findall(r"\b(?:R\d+|NEW-\d+)\b", t):
+            for tok in re.findall(r"(?<!Option )\b(?:R\d+|NEW-\d+)\b", t):                  # an option label ("Option R0") is not a person
                 assert tok in keyset or re.fullmatch(r"NEW-\d+", tok), (k, tok)
-    assert any("live dashboard demo" in t for t in texts(dict(pages)["open"]))                 # the demo follows slide 9
-    assert keys.index("hot") == 7 and keys.index("california") == 8 and keys.index("open") == 9 and keys.index("options") == 10
+    assert any("live dashboard demo" in t for t in texts(dict(pages)["open"]))                 # the demo follows slide 12, the open seats
+    assert keys.index("california") == 8 and keys.index("open") == 11 and keys.index("options") == 12 and keys.index("decisions") == 13
+    assert not any(lp.NAMES_NOTE in t for k, fig in pages if k in PICS for t in texts(fig))
+    dec = " ".join(" ".join(texts(dict(pages)["decisions"])).split())
+    assert "California staffing" in dec and "NY, NJ, PA staffing" in dec and dec.startswith("Five decisions are coming"), dec
     fake = {k: f"Zed Quill{k[1:]}" for k in keyset}
     pages, miss = lp.build(DATA, DRAFT, RES, ref, names=fake)
     for k, fig in pages:
         for t in texts(fig):
-            assert not re.search(r"\bR\d+\b", t), (k, t)
+            assert not re.search(r"(?<!Option )\bR\d+\b", t), (k, t)
+    for k, fig in pages:
+        assert (lp.NAMES_NOTE in texts(fig)) == (k in PICS), k                                  # the picture slides, and only they, say the keys stay
     maps = " ".join(t for k, fig in pages if k in ("national", "wh", "regional") for t in texts(fig))
     assert re.search(r"Z\. Quill\d+", maps) and "Zed Quill" not in maps         # map labels are 'F. Last' (a full name is too wide there)
     assert any("Zed Quill" in t for k, fig in pages if k.endswith("_table_0") for t in texts(fig))        # the tables and text carry the full name
@@ -323,14 +392,10 @@ def test_full_build():
         w = csv.writer(fh)
         w.writerow(["key", "name"])
         w.writerows(fake.items())
-    calls = []
-    lp.CA_OPTIONS_HOOK = lambda pdf, run: calls.append(run)                                  # the placeholder for ca_options.pages(pdf, run)
-    try:
-        assert lp.main(["--run", DATA, "--results", RES, "--draft", DRAFT, "--ref", ref, "--names", names, "--out", out]) == 0
-    finally:
-        lp.CA_OPTIONS_HOOK = None
-    assert calls == [DATA], calls
-    assert os.path.getsize(out) > 100_000 and open(out, "rb").read(5) == b"%PDF-"
+    assert lp.main(["--run", DATA, "--results", RES, "--draft", DRAFT, "--ref", ref, "--names", names, "--out", out]) == 0
+    raw = open(out, "rb").read()
+    assert raw[:5] == b"%PDF-" and 100_000 < len(raw) < MAX_MB * 1e6, len(raw)
+    assert len(re.findall(rb"/Type\s*/Page\b", raw)) == 35
 
 
 if __name__ == "__main__":

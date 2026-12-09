@@ -1,13 +1,16 @@
-"""tools/maps/leadership_pdf.py (#154): the owner's leadership deck, a 16:9 PDF of 22 slides: docs/figures/2026-12-08_leadership.pdf.
+"""tools/maps/leadership_pdf.py (#154): the owner's leadership deck, a 16:9 PDF of 35 slides: docs/figures/2026-12-08_leadership.pdf.
 
     $TD_REPO/.venv/bin/python3 tools/maps/leadership_pdf.py [--run <folder>] [--results results/wh/2026-12-08] [--out docs/figures/2026-12-08_leadership.pdf]
                                                              [--date 2026-12-08] [--png DIR] [--names <csv>] [--fetch-names <csv>]
 
-A 30-minute slot to inform leadership; they decide later (#154).  Shown as a PDF, with a live dashboard demo after the open-seats slide (10, before 11).  One action title per slide (a sentence that
+A 30-minute slot to inform leadership; they decide later (#154).  Shown as a PDF, with a live dashboard demo after the open-seats slide (12, before 13).  One action title per slide (a sentence that
 states the message), big type, at most about five lines of text, $ rounded to $0.1B unless a slide needs more.  Slides: 1 title, 2 summary, 3 how the map works, 4 national today,
 5 WH today and the proposal, 6 regional today, 7 coverage at a glance, 8 hot spots, 9 California: how many nationals (the three staffing options, ca_fifth_national_fig.py's figure),
-10 open seats, 11 options being worked, 12 decisions and next steps, 13 appendix (divider), 14-17 the WH options (b12w, b12, b10, the comparison: wh_review_pdf.py's pages), 18-21 the
-person tables per channel, 22 method and caveats.  `CA_OPTIONS_HOOK` is where ca_options.pages(pdf, run) goes (the CA option maps).
+10 California's staffing options (ca_options.py's table, a picture), 11 New York, New Jersey, Pennsylvania (ny_options.py's table, a picture), 12 open seats, 13 options being worked,
+14 decisions and next steps, 15 appendix (divider), 16-19 the WH options (b12w, b12, b10, the comparison: wh_review_pdf.py's pages), 20-23 the CA option maps (B_today, B, A, C),
+24-30 the NY/NJ/PA option maps (N0, N1, N2, R0, R1, R2, R3), 31-34 the person tables per channel, 35 method and caveats.  The option tables and maps are the committed PNGs of
+docs/figures (never ca_options.pages / ny_options.pages: their vector maps make a 34 MB PDF), a picture each, so a name cannot be swapped inside them: in the names build those slides
+say "keys shown; names on the dashboard".
 Data: the owner's run folder `--run` (default $TD_REPO/data/safe/run_2026-12-08, the owner's run of 2026-12-08: gap_person, gap_cell, gap_summary, seat_plan, territory_today; keys and $ only) and `--results`
 (wh_grow.py's variants).  Scenario CA1_R105R, the CRBG estimate, no fixed annuity.  The four coverage classes are the dashboard's (dashboard.CLASSES: Uncontested = COVERED, Contested =
 OVERLAP, Transition = HELD BY ANOTHER + GAP (HELD TODAY), Open = GAP (UNHELD) + both OPEN SEAT classes).  `facts` ties every class $ to gap_summary.csv or stops.
@@ -32,6 +35,7 @@ for p in (ROOT, HERE):
 import channel_review_pdf as cr  # noqa: E402
 import matplotlib.image as mpimg  # noqa: E402
 import numpy as np  # noqa: E402
+import ny_options  # noqa: E402
 import shapely  # noqa: E402
 import wh_grow as wg  # noqa: E402
 import wh_grow_figs as figs  # noqa: E402
@@ -56,11 +60,18 @@ GROUPS = list(COLOUR)
 SHOW = ("NATIONAL", "WH", "REGIONAL", "OPEN")
 PALE, ORANGE = "#EEEDFB", "#EC602F"
 FOOT = f"For discussion, no decisions today  ·  {EST} estimate, no fixed annuity  ·  scenario {SCEN}"
-KEY = re.compile(r"\bR(\d+)\b")
-APPENDIX = 13
+KEY = re.compile(r"(?<!Option )\bR(\d+)\b")                                  # "Option R1" is the NY/NJ/PA regional option 1, not wholesaler R1
+APPENDIX = 15
 TARGET, BAND = 1.25e9, 0.15                                                      # national and regional $ per person (#130): the band is ±15%
-CA_OPTIONS_HOOK = None                                                          # placeholder: tools/maps/ca_options.py `pages(pdf, run)` draws the CA option maps onto the open PdfPages;
-#   main calls it right after the "california" slide (its pages carry no slide number).  To wire it: `import ca_options; CA_OPTIONS_HOOK = ca_options.pages`.
+FIGS = os.path.join(ROOT, "docs", "figures")
+NAMES_NOTE = "keys shown; names on the dashboard"
+CA_TABLE = ("ca_options_table", "ca_table", "California options: keeping 4 national and 2 regional is closest to target (suggested); a fifth national makes each about $0.8B")
+NY_TABLE = ("ny_options_table", "ny_table", "NY, NJ, PA: NJ is open today; two suggested moves close it with people already in the area")
+CA_MAPS = [("ca_options_B_today", "ca_B_today", "Today: nationals hold $0.79B to $1.44B each of California's national $; none of the 6 holds $1.97B of the $2.91B regional $"),   # the figures' own headlines (the test ties the $ to results/ca/2026-12-08/summary.csv)
+           ("ca_options_B", "ca_B", "Option B (suggested): keep 4 national and 2 regional, rebalanced: each national about $1.02B, each regional about $1.45B"),
+           ("ca_options_A", "ca_A", "Option A: a fifth national makes each national about $0.81B; the 2 regionals stay at about $1.45B"),
+           ("ca_options_C", "ca_C", "Option C: R108 becomes the fifth national, each national about $0.81B; R38 is the only regional and carries all $2.91B")]
+NY_MAPS = [(f"ny_options_{o}", f"ny_{o}", f"Option {o}: {ny_options.OPTIONS[o]['words']}") for o in ("N0", "N1", "N2", "R0", "R1", "R2", "R3")]
 MONTHS = "January February March April May June July August September October November December".split()
 CH = {"NATIONAL": "National", "WH": "WH", "REGIONAL": "Regional"}
 BAY = ("SF Bay", cr.INSETS[1][1])                                                # the box channel_review zooms on
@@ -177,7 +188,8 @@ def slide(headline):
     """A white slide with its action title (two lines at most)."""
     fig = blank()
     fig.add_artist(Rectangle((0, 0.835), 0.011, 0.14, transform=fig.transFigure, facecolor=VIOLET, edgecolor="none"))
-    put(fig, 0.032, 0.972, headline, fs=27, bold=True, width=62)
+    long = len(headline) > 110                                                      # three lines would run into the body: smaller and wider
+    put(fig, 0.032, 0.972, headline, fs=23 if long else 27, bold=True, width=72 if long else 62)
     return fig
 
 
@@ -233,7 +245,7 @@ def summary(f, wh):
         put(fig, x + 0.113, 0.535, f"{100 * c[g] / tot:.0f}% · {sub[g]}", fs=13.5, ha="center", width=26)
     n, k, tau, lo, hi = wh
     put(fig, 0.032, 0.385, f"{n} WH territories proposed, {'all' if k == n else f'{k} of {n}'} within ±15% of the {bn(tau, 2)} target", fs=23, bold=True)
-    put(fig, 0.032, 0.30, "Next: four decisions (scenario, WH count, California's fifth national, open seats), then bargaining in split states and the final map", fs=20, width=88)
+    put(fig, 0.032, 0.30, "Next: five decisions (scenario, WH count, California and NY/NJ/PA staffing, open seats), then bargaining in split states and the final map", fs=20, width=88)
     return fig
 
 
@@ -545,10 +557,13 @@ def options(d, f, res, geo):
 
 
 def decisions():
-    fig = slide("Four decisions are coming; the map work continues until they are made")
+    fig = slide("Five decisions are coming; the map work continues until they are made")
     put(fig, 0.05, 0.79, "Decisions", fs=25, bold=True, color=VIOLET)
-    for i, t in enumerate(["Scenario: CA1_R105R, CA1_R105N or CA2_R105N", "WH territories: 12 or 10, and the Northeast", "California's fifth national", "The open-seat plan"]):
-        put(fig, 0.05, 0.70 - i * 0.12, f"{i + 1}  {t}", fs=22, width=36)
+    y = 0.70
+    for i, t in enumerate(["Scenario: CA1_R105R, CA1_R105N or CA2_R105N", "WH territories: 12 or 10, and the Northeast", "California staffing: B, A or C", "NY, NJ, PA staffing: N and R options",
+                           "The open-seat plan"]):
+        put(fig, 0.05, y, f"{i + 1}  {t}", fs=22, width=36)
+        y -= 0.05 * len(textwrap.wrap(f"{i + 1}  {t}", 36)) + 0.035
     put(fig, 0.55, 0.79, "Next steps", fs=25, bold=True, color=VIOLET)
     for i, t in enumerate(["Bargaining in split states (#149)", "Fill and reshape (#150)", "The final map and its audit"]):
         put(fig, 0.55, 0.70 - i * 0.12, f"{i + 1}  {t}", fs=22, width=36)
@@ -560,7 +575,27 @@ def divider():
     fig = blank(DARK)
     box(fig, 0.06, 0.45, 0.012, 0.1, "#C053EF")
     put(fig, 0.085, 0.55, "Appendix", fs=50, bold=True, color="white")
-    put(fig, 0.085, 0.40, "The WH options, the people in each channel, method and caveats", fs=24, color="#E0E0FB")
+    put(fig, 0.085, 0.40, "The WH options, the California and NY/NJ/PA staffing maps,\nthe people in each channel, method and caveats", fs=24, color="#E0E0FB")
+    return fig
+
+
+def trim(img, m=12, collapse=False):
+    """`img` with the white margins cropped to `m` px; `collapse` also cuts every blank band across the picture down to 2*m px."""
+    ink = (img[..., :3] < 0.97).any(-1)
+    ys, xs = np.where(ink)
+    img, ink = img[:, max(xs.min() - m, 0):xs.max() + m], ink[:, max(xs.min() - m, 0):xs.max() + m]
+    near = np.convolve(ink.any(1), np.ones(2 * m + 1), "same") > 0 if collapse else np.ones(len(img), bool)
+    near[:max(ys.min() - m, 0)] = False
+    near[ys.max() + m:] = False
+    return img[near]
+
+
+def on_slide(img, headline):
+    """A slide of `headline` with the picture `img` under it."""
+    fig = slide(headline)
+    ax = fig.add_axes((0.02, 0.06, 0.96, 0.76))
+    ax.imshow(img, interpolation="none")
+    ax.axis("off")
     return fig
 
 
@@ -570,15 +605,14 @@ def embed(src, headline, names, missing):
     buf = io.BytesIO()
     src.savefig(buf, format="png", dpi=RAS_DPI)
     buf.seek(0)
-    img = mpimg.imread(buf, format="png")
-    ink = (img[..., :3] < 0.97).any(-1)
-    ys, xs = np.where(ink)
-    m = 12
-    img = img[max(ys.min() - m, 0):ys.max() + m, max(xs.min() - m, 0):xs.max() + m]
-    fig = slide(headline)
-    ax = fig.add_axes((0.02, 0.06, 0.96, 0.76))
-    ax.imshow(img, interpolation="none")
-    ax.axis("off")
+    return on_slide(trim(mpimg.imread(buf, format="png")), headline)
+
+
+def picture(stem, headline):
+    """A slide of `headline` with the committed docs/figures PNG `<date>_<stem>.png` under it.  It is a picture: with names in play the labels stay keys, and the slide says so."""
+    fig = on_slide(trim(mpimg.imread(os.path.join(FIGS, f"{DATE}_{stem}.png"))[..., :3], collapse=True), headline)
+    if NAMES:
+        put(fig, 0.93, 0.022, NAMES_NOTE, fs=11, color=ORANGE, ha="right", va="bottom")
     return fig
 
 
@@ -672,7 +706,9 @@ def build(data, draft, results, ref, date=DATE, names=None, geo=None):
              ("national", channel_slide(geo, d, "NATIONAL", f"National today: {bn(cr.contested(d, 'NATIONAL')[1])} sits in ZIPs that two or more national people hold", 12, True, (0.40e6, 0.30e6))),
              ("wh", wh_today_proposed(geo, d, res, wh)),
              ("regional", channel_slide(geo, d, "REGIONAL", f"Regional today: {bn(cr.contested(d, 'REGIONAL')[1])} sits in ZIPs that two or more regional people hold", 10.5, False, (0.34e6, 0.17e6))),
-             ("coverage", coverage(f)), ("hot", hot), ("california", california(f, d)), ("open", open_seats(geo, d, f)), ("options", options(d, f, res, geo)), ("decisions", decisions()), ("divider", divider())]
+             ("coverage", coverage(f)), ("hot", hot), ("california", california(f, d)),
+             *[(k, picture(stem, h)) for stem, k, h in (CA_TABLE, NY_TABLE)],
+             ("open", open_seats(geo, d, f)), ("options", options(d, f, res, geo)), ("decisions", decisions()), ("divider", divider())]
     c = {n: wr.counts(res[n])[0] for n in (*wr.ORDER, "b10")}
     r68 = wr.cell(res["b12"], "R68")["CRBG_USD"]
     km10, t10 = widest(res["b10"], geo)
@@ -687,12 +723,13 @@ def build(data, draft, results, ref, date=DATE, names=None, geo=None):
     for n, h in apx:
         pages.append((f"wh_{n}", embed(figs.variant_figure(graph, res[n], adj, wr.TITLE[n]), h, names, miss)))
     pages.append(("wh_compare", embed(wr.compare(res), cmp_, names, miss)))
+    pages += [(k, picture(stem, h)) for stem, k, h in (*CA_MAPS, *NY_MAPS)]
     for ch in ("NATIONAL", "WH", "REGIONAL"):
         people = cr.people_of(d, ch)
         chunks = [people[i:i + 14] for i in range(0, len(people), 14)]
         pages += [(f"{ch}_table_{i}", person_table(d, ch, chunk, i, len(chunks), names)) for i, chunk in enumerate(chunks)]
     pages.append(("method", method(run_date, d)))
-    assert [k for k, _ in pages].index("divider") == APPENDIX - 1, "the appendix divider is not slide 12"
+    assert [k for k, _ in pages].index("divider") == APPENDIX - 1, f"the appendix divider is not slide {APPENDIX}"
     for _, fig in pages:                                                                  # the embedded pages' pictures were swapped before they were drawn; their titles are text
         swap(fig, names, miss)
     total = len(pages)
@@ -736,8 +773,6 @@ def main(argv=None):
     with PdfPages(a.out, metadata={"Title": "NewCo territory map: where we stand"}) as pdf:
         for k, fig in pages:
             pdf.savefig(fig, dpi=RAS_DPI)
-            if k == "california" and CA_OPTIONS_HOOK:
-                CA_OPTIONS_HOOK(pdf, a.run)
     if a.png:
         os.makedirs(a.png, exist_ok=True)
         for i, (k, fig) in enumerate(pages, 1):
