@@ -196,12 +196,11 @@ def core(folder, state_ids, shaped=None, results=None):
     sets = {}
     intern = lambda t: sets.setdefault(t, len(sets))
     held, hold_ch = collections.defaultdict(set), {f: {c: collections.defaultdict(set) for c in CHANNELS} for f in FIRMS}
-    for k, src, kept, role, z, _, _ in today:
+    for k, src, _, role, z, _, _ in today:
         if src not in FIRMS:
             raise SystemExit(f"territory_today.csv: SOURCE {src!r}; the plan page knows {FIRMS}")
         hold_ch[src][role][zix[z]].add(kix[k])
-        if kept:
-            held[zix[z]].add(kix[k])
+        held[zix[z]].add(kix[k])                          # everyone who holds it today, whatever the scenario's KEPT says (a re-added person holds a book too)
     u = {d: [0] * len(zips) for d in DISTS}
     for z, ds in usd.items():
         for d, v in ds.items():

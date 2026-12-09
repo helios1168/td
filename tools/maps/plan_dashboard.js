@@ -9,7 +9,7 @@ const NONE = -1, OPEN = -2, SHARED = -3;       // a ZIP's owner in a channel: no
 function makeEngine(P) {
   const NZ = P.zips.length, NS = P.states.length, CHS = P.channels, ND = P.dists.length;
   const optOf = (g, id) => g.options.find((o) => o.id === id);
-  const heldZ = new Map();                       // person -> the ZIPs they hold today (kept people)
+  const heldZ = new Map();                       // person -> the ZIPs they hold today
   for (let z = 0; z < NZ; z++) if (P.held[z] >= 0) for (const k of P.sets[P.held[z]]) (heldZ.get(k) || heldZ.set(k, []).get(k)).push(z);
   const zipsOf = Array.from({length: NS}, () => []);
   for (let z = 0; z < NZ; z++) if (P.zst[z] >= 0) zipsOf[P.zst[z]].push(z);
@@ -118,9 +118,20 @@ function writeHash() {
   const h = new URLSearchParams(Object.entries(S).filter(([k, v]) => v !== DEF[k])).toString();
   if (location.hash.slice(1) !== h) history.replaceState(null, '', h ? '#' + h : location.pathname + location.search);
 }
+function present(k) {                           // does the person have a place on the page: a role in the plan, or a ZIP held today?
+  if (isPlan()) return CHS.some((_, ci) => NOW.per[ci].has(k));
+  for (let z = 0; z < NZ; z++) if (CHS.some((c) => todayAt(z, c).includes(k))) return true;
+  return false;
+}
+function commit() {                             // the engine for the choices, a selection they leave without a place is let go, then the hash says what is left
+  NOW = E.run(choicesOf());
+  const {key} = sel();
+  if (key !== undefined && !present(key)) S.sel = '';
+  writeHash();
+}
 function go(patch) {
   if ('sel' in patch && patch.sel === S.sel && Object.keys(patch).length === 1) patch = {sel: ''};       // a second press lets go
-  setState(patch); writeHash(); render();
+  setState(patch); commit(); render();
 }
 
 // ---- words and numbers
@@ -245,6 +256,7 @@ function paint(animate) {
   }
   painted.col = col;
   document.body.dataset.zips = col.reduce((n, c) => n + (c ? 1 : 0), 0);
+  document.body.dataset.dim = painted.dim.reduce((n, d) => n + (d ? 1 : 0), 0);
   let fit = null;
   if (key !== undefined) fit = boxOfZips([...Array(NSHAPE).keys()].filter((z) => col[z] && keeps(z, key)));
   else if (state !== undefined) fit = boxOf([state]);
@@ -354,7 +366,6 @@ function renderSide() {
 // ---- drawing it all
 function render() {
   const at = document.activeElement, mark = at && at.dataset && at.dataset.go !== undefined ? `[data-go="${CSS.escape(at.dataset.go)}"]` : null;
-  NOW = E.run(choicesOf());
   renderBar(); renderLegend(); renderFoot(); renderSide();
   if (mark && !at.isConnected) document.querySelector(mark)?.focus();
   document.title = `Territory plan: ${CH_TAB[S.tab]}, ${isPlan() ? 'plan' : 'today'}`;
@@ -389,7 +400,7 @@ document.addEventListener('change', (e) => {
   if (e.target.dataset.choice) go({[e.target.dataset.choice]: e.target.value});
   if (e.target.id === 'c-find') find(e.target.value);
 });
-window.addEventListener('hashchange', () => { readHash(); writeHash(); render(); });       // an option that is not there (B' not built) falls back and the hash says so
+window.addEventListener('hashchange', () => { readHash(); commit(); render(); });       // an option that is not there (B' not built) falls back and the hash says so
 const bold = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
 $('rule-body').innerHTML = `<p class="small">The five statements, word for word ${esc(P.rulePanel.source)}:</p><ol>${P.rulePanel.statements.map((st) => `<li>${st.map((b) => Array.isArray(b)
   ? `<ul>${b.map((x) => `<li>${bold(x)}</li>`).join('')}</ul>` : `<p>${bold(b)}</p>`).join('')}</li>`).join('')}</ol>`;
@@ -397,7 +408,7 @@ $('find-list').innerHTML = P.keys.map((k) => `<option value="${esc(k)}">${esc(P.
 $('c-find').placeholder = Object.keys(P.names).length ? 'ZIP, key, name, state' : 'ZIP, key or state';
 $('runline').textContent = P.run ? `${P.run} · scenario ${P.scenario}, ${P.est} estimate` : `scenario ${P.scenario}, ${P.est} estimate`;
 readHash();
-writeHash();
+commit();
 render();
 startMap().catch((err) => {
   document.body.dataset.map = 'failed';

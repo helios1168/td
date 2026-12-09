@@ -175,6 +175,17 @@ def test_a_persons_kept_book_ties_to_the_ca_summary():
         assert abs(g["held"] - float(want[k]["HELD_TODAY_USD"])) < 1.0 and abs(g["kept"] - float(want[k]["KEPT_USD"])) < 1.0, (k, g, want[k]["HELD_TODAY_USD"])
 
 
+def test_a_re_added_person_holds_a_book_today_though_the_scenario_does_not_keep_them():
+    """R36 is KEPT=N in territory_today (the scenario drops them) and G2 re-adds them: their $ in the ZIPs they hold today is more than 0, and the kept share the card
+    shows is kept / held of that (not "Holds nothing today")."""
+    if not have_run():
+        return
+    got = node_engine(f"(() => {{ const r = E.run({{...{DEFAULTS}, g: 'G2'}}); const k = P.keys.indexOf('R36'); return {{kp: E.kept(r, k, 2), role: r.per[2].has(k), held: E.heldZ.get(k).length}}; }})()")
+    if got is None:
+        return
+    assert got["role"] and got["held"] > 0 and got["kp"]["held"] > 0 and 0 <= got["kp"]["kept"] <= got["kp"]["held"], got
+
+
 # ---------------------------------------------------------------- the choices
 
 def test_the_choices_default_to_the_suggested_options():
@@ -323,6 +334,30 @@ LOOK = ("--dump=({foot: document.querySelector('#foot').textContent.replace(/\\s
         " zips: +document.body.dataset.zips, map: document.querySelector('#map canvas') !== null, title: document.title, hash: location.hash,"
         " ca: document.querySelector('[data-choice=ca]').value, bprime: document.querySelector('[data-choice=ca] option[value=Bprime]').disabled,"
         " tab: document.querySelector('#tabs [aria-pressed=true]').textContent, mode: document.querySelector('#mode [aria-pressed=true]').textContent})")
+
+
+SEL = ("--dump=({side: document.querySelector('#side-body').textContent.replace(/\\s+/g, ' '), dim: +document.body.dataset.dim, zips: +document.body.dataset.zips,"
+       " hash: location.hash, close: document.querySelector('#side-body .close') !== null})")
+
+
+def choose(group, value):
+    return f"--eval=(() => {{ const s = document.querySelector('[data-choice={group}]'); s.value = '{value}'; s.dispatchEvent(new Event('change', {{bubbles: true}})); }})()"
+
+
+def test_a_choice_lets_go_of_a_selection_it_leaves_without_a_place_and_a_hash_with_one_is_read_the_same_way():
+    """NEW-5 selected under WH b12w, then WH b10 (no NEW-5): no card, nothing dimmed, no sel in the hash; the same for NEW-N with California A then B; a re-added person (R36, G2)
+    has a book on the card; a hash that names a person the plan does not have is let go of on load."""
+    if not have_geo() or chromium() is None:
+        return
+    with built() as (_, path):
+        on, off, ca_on, ca_off, r36, loaded = in_chromium(path, "--hash=tab=WH&sel=NEW-5", SEL, choose("wh", "b10"), SEL, "--hash=ca=A&sel=NEW-N", SEL, choose("ca", "B"), SEL,
+                                                          "--hash=g=G2&tab=REGIONAL&sel=R36", SEL, "--hash=wh=b10&tab=WH&sel=NEW-5", SEL)
+    assert on["close"] and "NEW-5" in on["side"] and on["dim"] > 0 and "sel=NEW-5" in on["hash"], on
+    assert not off["close"] and off["dim"] == 0 and off["zips"] > 1000 and "NEW-5" not in off["hash"] and "sel" not in off["hash"] and "wh=b10" in off["hash"], off
+    assert ca_on["close"] and "NEW-N" in ca_on["side"] and "sel=NEW-N" in ca_on["hash"], ca_on
+    assert not ca_off["close"] and ca_off["dim"] == 0 and "NEW-N" not in ca_off["hash"] and "ca=" not in ca_off["hash"], ca_off
+    assert r36["close"] and "of today's book" in r36["side"] and "Holds nothing today" not in r36["side"], r36["side"]
+    assert not loaded["close"] and loaded["dim"] == 0 and "sel" not in loaded["hash"], loaded
 
 
 def test_the_page_opens_in_chromium_shows_the_plan_and_asks_for_nothing_online():
