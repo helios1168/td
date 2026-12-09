@@ -18,9 +18,17 @@ function makeEngine(P) {
     for (const [k, full] of Object.entries(P.names || {})) {
       const s = String(full).trim().replace(/\s+/g, ' ');
       if (!s) continue;
-      const ws = s.split(' ').filter((w) => !/^(jr|sr|ii|iii|iv)\.?$/i.test(w.replace(/,$/, '')));
-      const comma = s.indexOf(',');
-      const last = comma >= 0 ? s.slice(0, comma) : ws[ws.length - 1], first = comma >= 0 ? s.slice(comma + 1).trim().split(' ')[0] : ws.length > 1 ? ws[0] : '';
+      // suffixes (Jr, Sr, II-IV, with or without a period or comma) go first, then the order is read: "LAST, FIRST" has a comma left, "First Last" does not; a particle stays with the surname (but the first word of "First Last" is the first name, a particle or not: Di)
+      const segs = s.split(',').map((t) => t.split(' ').filter((w) => w && !/^(jr|sr|ii|iii|iv)\.?$/i.test(w))).filter((ws) => ws.length);
+      let last = '', first = '';
+      if (segs.length > 1) { last = segs[0].join(' '); first = segs[1][0]; }
+      else if (segs.length) {
+        const ws = segs[0];
+        let i = ws.length - 1;
+        while (i > 1 && /^(de|la|van|der|von|del|da|di|le|st\.?)$/i.test(ws[i - 1])) i--;
+        last = ws.slice(i).join(' '); first = i > 0 ? ws[0] : '';
+      }
+      if (!last) continue;                       // nothing left of the name (a suffix alone): the key stands for the person
       parts[k] = {last: nice(last), initial: first ? first[0].toUpperCase() + '. ' : ''};
     }
     const count = {}, again = {};
@@ -113,7 +121,7 @@ function makeEngine(P) {
     const clsV = CHS.map(() => new Float64Array(4));                         // by channel, an open seat's $ in the channel it is by the statements of #155, and class
     const clsS = Array.from({length: NS}, () => new Float64Array(12));       // state: channel * 4 + class
     const allCls = new Int8Array(NZ).fill(-1);                               // All: open if any channel is, else shared, else transition, else contested, else uncontested
-    const sharedS = new Float64Array(NS);
+    const sharedS = new Float64Array(NS), sharedC = CHS.map(() => new Float64Array(NS));      // shared, not yet split: $ per state, and per channel and state
     for (let z = 0; z < NZ; z++) {
       const s = P.ust[z];
       if (s < 0) continue;
@@ -124,7 +132,7 @@ function makeEngine(P) {
           const k = Math.max(0, classAt[ci][z]);
           clsT[ci][k] += v; clsV[ci][k] += v; clsS[s][ci * 4 + k] += v;
           if (k === OPN) open = true; else best = Math.max(best, k);
-          if (own[ci][z] === SHARED) { shr = true; sharedS[s] += v; }
+          if (own[ci][z] === SHARED) { shr = true; sharedS[s] += v; sharedC[ci][s] += v; }
         }
         if (on) { clsT[3][OPN] += on; clsV[ci][OPN] += on; clsS[s][ci * 4 + OPN] += on; open = true; }
       }
@@ -149,7 +157,7 @@ function makeEngine(P) {
       const ps = [...per[ci].values()], settled = ps.filter((p) => !p.shared), lo = (1 - P.band) * target[ci] - 1e-6, hi = (1 + P.band) * target[ci] + 1e-6;
       return {n: ps.length, settled: settled.length, inBand: settled.filter((p) => p.usd >= lo && p.usd <= hi).length, lo, hi};
     });
-    return {choices, base, roles: R, asg, code, usd, openNat, byState, noState, own, per, shared, unowned, tot, open, counts, target, band, classAt, allCls, clsT, clsV, clsS, sharedS};
+    return {choices, base, roles: R, asg, code, usd, openNat, byState, noState, own, per, shared, unowned, tot, open, counts, target, band, classAt, allCls, clsT, clsV, clsS, sharedS, sharedC};
   }
   const todayLists = new Map();
   function todayBy(firm, ci) {                   // {person -> the ZIPs they hold today in the channel's role}, one firm's territories or both
@@ -202,7 +210,7 @@ const CH_WORD = {NATIONAL: 'national', WH: 'WH', REGIONAL: 'regional'}, CH_TAB =
 const ORANGE = '#EC602F', DARK = '#20113E';     // open (nobody can cover it); shared or held by two or more
 // 07's seven classes in the four of the dashboard (dashboard.py CLASSES: same names, colours and words), then shared, not yet split
 const CLASSES = [['Uncontested', '#C9C9F5', 'the assigned person already covers it'], ['Contested', '#C053EF', 'two or more cover it today'],
-  ['Transition', '#4F00CA', 'moves to the assigned person'], ['Open', ORANGE, 'no one can cover it']];
+  ['Transition', '#4F00CA', 'moves to the assigned person'], ['Open', ORANGE, 'no one covers it today, or no one is assigned']];
 const TABS = [...CHS, 'ALL'];
 const ALL_STATES = [...ST.keys()];
 
@@ -230,6 +238,7 @@ function commit() {                             // the engine for the choices, a
 }
 function go(patch) {
   if ('sel' in patch && patch.sel === S.sel && Object.keys(patch).length === 1) patch = {sel: ''};       // a second press lets go
+  if (('tab' in patch || 'area' in patch || patch.mode === 'compare') && !('sel' in patch)) patch = {...patch, sel: ''};       // a new tab, area or Compare starts without a selection (as dashboard.js's focus does)
   setState(patch); commit(); render();
 }
 
@@ -302,10 +311,12 @@ async function startMap(v) {
   m.addControl(new gl.NavigationControl({showCompass: false}), 'bottom-right');
   m.on('mousemove', (e) => hover(v, e));
   m.on('mouseout', () => hover(v, null));
-  m.on('idle', () => { if (v.ready) { v.busy = false; mapState(); } });
+  m.on('idle', () => { if (v.ready) { v.busy = false; const c = m.getCenter(); document.body.dataset[v.i ? 'cam2' : 'cam'] = [c.lng, c.lat, m.getZoom()].map((x) => x.toFixed(3)).join(' '); mapState(); } });       // (the camera is on the body for the tests)
   m.on('move', (e) => {                          // Compare: the other map follows a move the user made (same centre, same zoom)
     const other = VIEWS[1 - v.i].map;
-    if (e.originalEvent && other && S.mode === 'compare') other.jumpTo({center: m.getCenter(), zoom: m.getZoom()});
+    if (!e.originalEvent) return;
+    v.moved = VIEWS[1 - v.i].moved = true;       // the user has taken the camera: a resize leaves it where it is
+    if (other && S.mode === 'compare') other.jumpTo({center: m.getCenter(), zoom: m.getZoom()});
   });
   m.on('click', (e) => {
     const z = zipAt(v, e.point);
@@ -317,7 +328,7 @@ async function startMap(v) {
     m.on('error', (e) => fail(e.error || new Error('the map reported an error')));
     setTimeout(() => fail(new Error('the map did not load in 30 seconds')), 30000);
   });
-  new ResizeObserver(() => m.resize()).observe($(v.el));
+  new ResizeObserver(() => { m.resize(); if (v.box && !v.moved) m.fitBounds(v.box, {padding: 28, duration: 0, maxZoom: 9}); }).observe($(v.el));       // the layout changed (Compare's second map): fit again to the new size
   v.map = m;
   paint(v, false);
   v.ready = true;
@@ -397,7 +408,9 @@ function paint(v, animate) {
   const target = JSON.stringify(fit || boxOf(ST.keys()));
   if (target !== pt.fit) {
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    v.map.fitBounds(JSON.parse(target), {padding: 28, duration: animate && !calm ? 600 : 0, maxZoom: 9});
+    v.map.resize();                              // the container may have changed size (Compare opens the second map) since the map last measured it
+    v.box = JSON.parse(target); v.moved = false;
+    v.map.fitBounds(v.box, {padding: 28, duration: animate && !calm ? 600 : 0, maxZoom: 9});
     pt.fit = target;
     changed = true;
   }
@@ -572,11 +585,11 @@ function renderCompare() {
 }
 function compareSide() {
   const st = areaStates(), ci = CI(), a = E.classUsd(BASE, st, ci), b = E.classUsd(NOW, st, ci), what = ci < 0 ? 'all channels' : CH_WORD[S.tab];
-  const shared = st.reduce((x, s) => x + NOW.sharedS[s], 0);
+  const shared = ci < 0 ? st.reduce((x, s) => x + NOW.sharedS[s], 0) : st.reduce((x, s) => x + NOW.sharedC[ci][s], 0);
   return `<h2>${esc(areaName())}</h2><p class="sub">${what}: today's shortlist (left) against the plan (right).</p>
     <table><thead><tr><th class="l">$ in the area</th><th>Today</th><th>Plan</th><th>Change</th></tr></thead><tbody>${[3, 2, 1, 0].map((k) => `<tr><td class="l">${sw(CLASSES[k][1])}${CLASSES[k][0]}</td><td>${money(a[k])}</td><td>${money(b[k])}</td><td>${signed(b[k] - a[k])}</td></tr>`).join('')}
       <tr class="total"><td class="l">All</td><td>${money(a.reduce((x, y) => x + y, 0))}</td><td>${money(b.reduce((x, y) => x + y, 0))}</td><td>${signed(b.reduce((x, y) => x + y, 0) - a.reduce((x, y) => x + y, 0))}</td></tr></tbody></table>
-    ${shared > 0.5 ? `<p class="warn">Shared, not yet split: ${money(shared)} of the plan's $ (all channels), in the classes above.</p>` : ''}
+    ${shared > 0.5 ? `<p class="warn">Shared, not yet split: ${money(shared)} of the plan's $ (${what}), in the classes above.</p>` : ''}
     <p class="small">Today is the scenario's own assignment, no choices; the plan follows the choices above. A class is 07's: ${CLASSES.map(([n, , w]) => `${n.toLowerCase()}, ${w}`).join('; ')}.</p>${defs()}`;
 }
 

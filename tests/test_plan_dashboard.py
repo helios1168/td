@@ -473,7 +473,8 @@ def test_the_all_tabs_classes_tie_to_07s_class_for_the_base_choices():
 
 
 NAME_CASES = {"R47": "Ann Qalderz", "R11": "QBIRCHZ, BO", "R108": "Jon Qsmithz", "R38": "Ann Qsmithz", "R41": "Jon Qjonesz", "R36": "Jan Qjonesz", "R161": "Rhea Qstoneharz",
-              "R37": "Mac Qdonaldz Jr.", "R131": "Di McQuillz", "R68": ""}
+              "R37": "Mac Qdonaldz Jr.", "R131": "Di McQuillz", "R68": "",
+              "R201": "Ann de la Qgrovez", "R202": "Jon Qvossz, Jr.", "R203": "QMERRZ JR., BO", "R204": "Jr.", "R205": "Zed van der Qwoodz III", "R206": "St. Qpinez, Kim", "R207": ", ", "R208": "Il Qtallz"}
 
 
 def test_placeholders_resolve_to_last_names_and_fall_back_to_keys():
@@ -492,7 +493,8 @@ def test_placeholders_resolve_to_last_names_and_fall_back_to_keys():
 
 
 ALLOWED = set("""a add adds an and as banks california ca conv de e g keeps left manhattan national nat nj ny nyc of open or part pa reg regional re stays swap texas the to today tx west western wh
-with becomes has no only fifth new four five six two three one n r""".split())
+with becomes has no only fifth new four five six two three one n r for takes""".split())
+CODE_TOKENS = {"b", "bprime", "c", "njn", "njr", "w"}                  # the option codes' letters (B, B', C, NJN, NJR, b12w): named, not a pattern that lets any short word through
 
 
 def test_no_name_is_in_a_committed_file_only_key_placeholders():
@@ -501,14 +503,17 @@ def test_no_name_is_in_a_committed_file_only_key_placeholders():
     p = core()
     texts = [g["label"] for g in p["groups"]] + [t for g in p["groups"] for o in g["options"] for t in (o["name"], o["desc"], o["old"])] + [c for c, n in p["oldCodes"]] + [n for c, n in p["oldCodes"]] \
         + [a["id"] for a in p["areas"]]
-    words = {w.lower() for t in texts for w in re.findall(r"[A-Za-z]+", re.sub(r"\{R\d+\}", " ", t))}
-    area_words = {w.lower() for a in p["areas"] for w in re.findall(r"[A-Za-z]+", a["id"])}
-    unknown = sorted(words - ALLOWED - area_words - {"b", "bprime", "c", "a", "r", "ca", "cr"} - {w for w in words if re.fullmatch(r"(ca|tx|wh|nj|ny|pa)?\d*[a-z]*\d*", w) and len(w) <= 6})
-    assert not unknown, unknown
+    def unknown_words(ts):
+        words = {w.lower() for t in ts for w in re.findall(r"[A-Za-z]+", re.sub(r"\{R\d+\}", " ", t))}
+        return sorted(words - ALLOWED - {w.lower() for a in p["areas"] for w in re.findall(r"[A-Za-z]+", a["id"])} - CODE_TOKENS)
+    assert not unknown_words(texts), unknown_words(texts)
+    assert unknown_words(texts + ["Qfakez adds NJ", "{R47} and Qfakez"]) == ["qfakez"]        # negative case: an invented literal in a name or words is caught, a placeholder is not
     assert all(re.fullmatch(r"R\d+", k) for k in re.findall(r"\{(\w+)\}", " ".join(texts))), "a placeholder is a key"
+    leaks = lambda text: [w for n in NAME_CASES.values() for w in re.findall(r"Q\w*z", n, re.I) if w in text]
+    assert leaks("x Qalderz y") == ["Qalderz"]                                                                    # negative case: a name in a file is caught
     for f in ("plan_dashboard.py", "plan_dashboard.js", "plan_dashboard.css", "plan_dashboard.html"):
         text = (ROOT / "tools" / "maps" / f).read_text(encoding="utf-8")
-        assert not [w for n in NAME_CASES.values() for w in re.findall(r"Q\w*z", n, re.I) if w in text], f           # the made-up names of the tests are not in the page's source either
+        assert not leaks(text), f                                                                                 # the made-up names of the tests are not in the page's source either
 
 
 def test_the_areas_are_a_partition_of_the_states():
@@ -564,7 +569,7 @@ def test_all_tab_compare_and_names_in_chromium():
     assert "N2 = NJN-NY" in first["names"] and "G1 = NJR-R161" in first["names"] and "G0 = NJR-OPEN" in first["names"] and "Bprime = CA-4N-SWAP" in first["names"], first["names"]
     assert not first["w2"] and first["cmp"] == ""
     assert all_plan["tab"] == "All" and all_plan["zips"] > 1000 and "the assigned person already covers it" in all_plan["side"] and "two or more cover it today" in all_plan["side"], all_plan
-    assert "moves to the assigned person" in all_plan["side"] and "no one can cover it" in all_plan["side"] and "The country" in all_plan["side"] and "Shared, not yet split" in all_plan["side"], all_plan["side"]
+    assert "moves to the assigned person" in all_plan["side"] and "no one covers it today, or no one is assigned" in all_plan["side"] and "The country" in all_plan["side"] and "Shared, not yet split" in all_plan["side"], all_plan["side"]
     assert re.search(r"TotalUncontested\$[\d.]+B.*Contested\$.*Transition\$.*Open\$", all_plan["side"]) is not None, all_plan["side"]
     assert "New Jersey" in state["side"] and "Close" in state["side"] and "Transition" in state["side"] and "sel=st:NJ" in state["hash"].replace("%3A", ":"), state["side"]
     assert all_ch["side"] != all_plan["side"] and "ca=A" in all_ch["hash"] and "wh=b10" in all_ch["hash"], "the choices move the All tab"
@@ -572,3 +577,38 @@ def test_all_tab_compare_and_names_in_chromium():
     assert cmp_ca["row"] and today["side"].count("<b>") == 0
     held = re.search(r"a book of (\$[\d.,]+(?:B|MM|K)?)\.", today["side"])
     assert held and cmp_ca["row"][1] == held.group(1), (cmp_ca["row"], today["side"])            # Compare's today $ is the Today card's
+
+
+def test_last_names_keep_particles_drop_suffixes_and_a_name_that_does_not_parse_is_its_key():
+    """Made-up names: a particle stays with the surname, a suffix (with or without a period or a comma, before or after the comma of "LAST, FIRST") is dropped before the order is read,
+    and a string with nothing left (a suffix alone, only a comma) is the key, never an error."""
+    keys = ["R201", "R202", "R203", "R204", "R205", "R206", "R207", "R208", "R37"]
+    got = node_engine(f"{json.dumps(keys)}.map((k) => E.shortKey(k))", NAME_CASES)
+    if got is None:
+        return
+    assert got == ["de la Qgrovez", "Qvossz", "Qmerrz", "R204", "van der Qwoodz", "St. Qpinez", "R207", "Qtallz", "Qdonaldz"], got
+
+
+def test_compare_fits_both_maps_alike_lets_go_of_a_selection_and_shows_the_channels_shared_dollars_only():
+    """Plan -> Compare for the Northeast: both maps end at one centre and zoom; a person selected in California, then the area switched to the Northeast (Compare's select): no selection left;
+    entering Compare clears one (a hash may still say it); Florida's shared $ (all regional) is no warning on National, and is one on Regional."""
+    if not have_geo() or chromium() is None:
+        return
+    who = node_engine("""(() => { const base = E.run(%s, true), ca = new Set([P.states.findIndex((x) => x.id === 'CA')]), all = E.book(base, 'both', 0), in_ca = E.book(base, 'both', 0, (z) => ca.has(P.zst[z]));
+      return [...all].filter(([k, b]) => b.held > 1e8 && Math.abs(in_ca.get(k).held - b.held) < 1).map(([k]) => P.keys[k]); })()""" % DEFAULTS)
+    if who is None:
+        return
+    cam = "--dump=({cam: document.body.dataset.cam, cam2: document.body.dataset.cam2, w2: document.querySelector('#w2').hidden})"
+    state = "--dump=({hash: location.hash, close: document.querySelector('#side-body .close') !== null, dim: +document.body.dataset.dim})"
+    warn = "--dump=({warn: !!document.querySelector('#side-body .warn'), side: document.querySelector('#side-body').textContent.replace(/\\s+/g, ' ')})"
+    click = "--eval=document.querySelector('[data-go=\"mode=compare\"]').click()"
+    pick_area = "--eval=(() => { const s = document.querySelector('[data-area]'); s.value = 'Northeast'; s.dispatchEvent(new Event('change', {bubbles: true})); })()"
+    with built() as (_, path):
+        _, cmp_, sel_plan, sel_cmp, ca_sel, ne, fl_nat, fl_reg = in_chromium(path, "--hash=area=Northeast", state, click, cam, f"--hash=sel={who[0]}&area=California", state, click, state,
+                                                                                 f"--hash=mode=compare&area=California&sel={who[0]}", state, pick_area, state, "--hash=mode=compare&area=FL", warn, "--hash=mode=compare&area=FL&tab=REGIONAL", warn)
+    one, two = ([float(x) for x in c.split()] for c in (cmp_["cam"], cmp_["cam2"]))
+    assert cmp_["w2"] is False and all(abs(a - b) < 0.01 for a, b in zip(one, two)), cmp_
+    assert sel_plan["close"] and f"sel={who[0]}" in sel_plan["hash"] and not sel_cmp["close"] and "sel=" not in sel_cmp["hash"], (sel_plan, sel_cmp)
+    assert ca_sel["dim"] > 0 and f"sel={who[0]}" in ca_sel["hash"], ca_sel                             # (the hash can still say it: the picker is what lets go)
+    assert "sel=" not in ne["hash"] and ne["dim"] == 0 and "area=California" not in ne["hash"], ne
+    assert not fl_nat["warn"] and fl_reg["warn"] and "Shared, not yet split" in fl_reg["side"], (fl_nat, fl_reg)
