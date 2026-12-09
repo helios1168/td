@@ -1,0 +1,335 @@
+"""tools/maps/plan_dashboard.py (issues #153, #154, #155): the plan dashboard, ONE self-contained HTML file (plan.html) next to dashboard.html, opened in
+Chrome from disk.  It is the owner's working page for the staffing plan: one map per channel (national, WH, regional), every person in their own
+colour, Today (who holds each ZIP now) or Plan (who owns it under the choices); the choices are California, Texas (R105), WH, NY/NJ/PA national and
+NY/NJ/PA regional, each default the suggested option.  dashboard.html stays as the fallback.  Dev, keys only, from a run's CSVs:
+
+    python tools/maps/plan_dashboard.py --dev data/safe/dev_plan --out data/safe/dev_plan/plan.html
+    python tools/maps/plan_dashboard.py --rebuild [RUN_FOLDER]          # the owner's machine: names of that folder's dashboard.html, no Snowflake
+
+What the page is made of.  The run's gap_cell.csv (scenario BASE_SCENARIO, estimate CRBG), per ZIP the $ of each NEW_DIST (the firm type); gap_person.csv
+(the state assignment of the scenario: the base); territory_today.csv (who holds each ZIP now); and the option ledgers, tracked in the repo: California
+results/ca (B, B', A, C), NY/NJ/PA results/ny (N0-N2 national, G0-G3 regional), WH results/wh (b12w, b12, a12, b10).  `core()` is all of it as one dict
+without shapes; `payload()` adds the shapes' states, the colours and the geometry; the page (plan_dashboard.js) works everything else out.
+The $ under a choice is never read from 07's CHANNEL (it is fixed to a scenario): the page applies tools/channel_rule.csv (#155) to each state's role
+presence under the choices (a national is assigned there, a WH person owns a ZIP of it, a regional is assigned), as wh_grow.takes_wh does for WH.
+An option ledger gives the owner of its ZIPs; where a state has several people of a channel and no ledger splits it, the ZIP goes to the one assignee
+who holds it today when exactly one does, else it is "shared, not yet split" (the bargaining step, #149, decides those).
+Nothing here adds a name: `names` {key: name} comes from the caller (the owner's run), and without it people are keys R<n>.  No sales are read."""
+import argparse
+import collections
+import csv
+import gzip
+import json
+import os
+import sys
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import dashboard as dash  # noqa: E402  (geometry encoding, embedded MapLibre, names of a finished page, the shapes)
+import look  # noqa: E402
+import scenario_maps as sm  # noqa: E402
+
+FILES = ("plan_dashboard.css", "plan_dashboard.js", "plan_dashboard.html")
+BASE_SCENARIO, EST, DATE = "CA1_R105R", "CRBG", "2026-12-08"
+RESULTS = os.path.join(sm.ROOT, "results")
+RULE_CSV = os.path.join(sm.ROOT, "tools", "channel_rule.csv")
+CHANNELS = ("NATIONAL", "WH", "REGIONAL")                 # the tabs, and the roles a person has
+TAKERS = CHANNELS + ("OPEN",)
+DISTS = ("NATIONAL (CHASE)", "WELLS FI", "WELLS WH", "WH", "FI")
+NATURAL = {"NATIONAL (CHASE)": "NATIONAL", "WELLS FI": "NATIONAL", "WELLS WH": "NATIONAL", "WH": "WH", "FI": "REGIONAL"}   # whose $ it is in the statements of #155
+ROLE_CH = {"NATIONAL": "NATIONAL", "WH": "WH", "WIFI": "REGIONAL"}
+TARGET, BAND, WH_SETTLED, NATIONAL_TARGET = 1.25e9, 0.15, 1.0e9, 11   # per person (national, regional), ± share, the settled WH $, the number of nationals
+MAX_BYTES = dash.MAX_BYTES
+OPEN_CHAR, NONE_CHAR = "~", "-"                           # a ledger's OPEN, a ZIP the ledger does not hold
+
+# The choices: id, label, default, then (option id, label, ledger file under RESULTS).  Defaults are the suggested options.
+CA_DIR, NY_DIR, WH_DIR = (os.path.join(RESULTS, d, DATE) for d in ("ca", "ny", "wh"))
+GROUPS = [
+    ("ca", "California", "B", [("B", "B · 4 national + 2 regional, suggested", "ca"), ("Bprime", "B′ · R108 national, R47 regional", "ca"),
+                               ("A", "A · add a fifth national (NEW-N)", "ca"), ("C", "C · R47 and R108 both national, R38 the only regional", "ca")]),
+    ("tx", "Texas, R105", "regional", [("regional", "regional, suggested (R105 stays a TX regional)", None),
+                                       ("national", "national (R105 becomes a TX national; TX has no regional)", None)]),
+    ("wh", "WH", "b12w", [(pid, f"{pid} · {label.replace(', recommended', '')}" + (", suggested" if pid == "b12w" else ""), "wh") for pid, label in dash.WH_PLANS if pid != "a12w"]),
+    ("n", "NY/NJ/PA national", "N2", [("N2", "N2 · R11 and R113 add NJ and split it with NY; R95 keeps PA, suggested", "ny"), ("N0", "N0 · today: NJ has no national", "ny"),
+                                      ("N1", "N1 · R95 adds NJ to PA; R11 and R113 split NY", "ny")]),
+    ("g", "NY/NJ/PA regional", "G1", [("G1", "G1 · R161 takes NJ banks and part of NY; R41 keeps most of NY, suggested", "ny"), ("G0", "G0 · today: NJ banks are open", "ny"),
+                                      ("G2", "G2 · R36 is re-added for NJ; R41 and R161 split NY", "ny"), ("G3", "G3 · R41 adds NJ; R161 keeps the rest of NY", "ny")]),
+]
+assert [g[2] for g in GROUPS] == ["B", "regional", "b12w", "N2", "G1"]
+TX_STATE, TX_PERSON = "TX", "R105"
+
+
+def rule_table(path=RULE_CSV):
+    """{NEW_DIST: [taker index into TAKERS, for the state's role presence code national*4 + WH*2 + regional]} from tools/channel_rule.csv (#155)."""
+    out = {d: [None] * 8 for d in DISTS}
+    with open(path, newline="", encoding="utf-8") as f:
+        for r in csv.DictReader(line for line in f if not line.startswith("#")):
+            out[r["NEW_DIST"]][int(r["NATIONAL"]) * 4 + int(r["WH"]) * 2 + int(r["REGIONAL"])] = TAKERS.index(r["TAKER"])
+    if any(t is None for ts in out.values() for t in ts):
+        raise SystemExit(f"{path}: not all 5 firm types x 8 role presences")
+    return out
+
+
+def keynum(k):
+    return dash.keynum(k)
+
+
+# ---------------------------------------------------------------- the run's CSVs
+
+def read_cells(folder):
+    """({ZIP: {NEW_DIST: $}}, {ZIP: state}) of gap_cell.csv for BASE_SCENARIO and EST; a ZIP whose cells name no state has none ('')."""
+    path = os.path.join(folder, "gap_cell.csv")
+    if not os.path.exists(path):
+        raise SystemExit(f"{path}: not there; scenario_maps.ps1 -All writes it")
+    usd, state = collections.defaultdict(collections.Counter), {}
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        for r in csv.DictReader(f):
+            if BASE_SCENARIO not in r["SCENARIO"].split() or r["EST_SOURCE"] != EST:
+                continue
+            if r["NEW_DIST"] not in DISTS:
+                raise SystemExit(f"{path}: NEW_DIST {r['NEW_DIST']!r}; the plan page knows {DISTS}")
+            usd[r["ZIP_CODE"]][r["NEW_DIST"]] += float(r["MM_OPP"] or 0)
+            if r["STATE"]:
+                state[r["ZIP_CODE"]] = r["STATE"]
+            else:
+                state.setdefault(r["ZIP_CODE"], "")
+    if not usd:
+        raise SystemExit(f"{path}: no cell of scenario {BASE_SCENARIO} and estimate {EST}; the plan page is built on that scenario")
+    return usd, state
+
+
+def read_people(folder):
+    """([(key, role in CHANNELS, [states])], {key: firm}) of gap_person.csv: the state assignment of BASE_SCENARIO (the estimate's own rows)."""
+    path = os.path.join(folder, "gap_person.csv")
+    if not os.path.exists(path):
+        raise SystemExit(f"{path}: not there; scenario_maps.ps1 -All writes it")
+    base, firm = [], {}
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        for r in csv.DictReader(f):
+            if BASE_SCENARIO in r["SCENARIO"].split() and r["EST_SOURCE"] == EST:
+                if r["ROLE"] not in ROLE_CH:
+                    raise SystemExit(f"{path}: ROLE {r['ROLE']!r}; the plan page knows {sorted(ROLE_CH)}")
+                base.append((r["HOLDER"], ROLE_CH[r["ROLE"]], sorted(set(r["ASSIGNED_STATES"].replace(",", " ").split()))))
+                firm[r["HOLDER"]] = r["SOURCE"]
+    if not base:
+        raise SystemExit(f"{path}: no person of scenario {BASE_SCENARIO}")
+    return base, firm
+
+
+def read_today(folder):
+    """[(key, firm, kept, role in CHANNELS, ZIP, state, TERR_CHANNEL)] of territory_today.csv for BASE_SCENARIO."""
+    path = os.path.join(folder, "territory_today.csv")
+    if not os.path.exists(path):
+        raise SystemExit(f"{path}: not there; scenario_maps.ps1 -All writes it")
+    out = []
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        for r in csv.DictReader(f):
+            if BASE_SCENARIO in r["SCENARIO"].split() and r["ROLE"] in ROLE_CH:
+                out.append((r["HOLDER"], r["SOURCE"], r["KEPT"] == "Y", ROLE_CH[r["ROLE"]], r["ZIP_CODE"], r["STATE"], r["TERR_CHANNEL"]))
+    if not out:
+        raise SystemExit(f"{path}: no territory of scenario {BASE_SCENARIO}")
+    return out
+
+
+def read_ledger(path, kind):
+    """[(ZIP, channel, person or 'OPEN', state or '')] of an option ledger; a WH plan's TERRITORY is its person."""
+    rows = []
+    if kind == "wh":
+        with gzip.open(path, "rt", encoding="utf-8", newline="") as f:
+            rows = [(r["ZIP"], "WH", r["TERRITORY"], r["STATE"]) for r in csv.DictReader(f)]
+    else:
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            rows = [(r["ZIP"], r["CHANNEL"], r["PERSON"], "") for r in csv.DictReader(f)]
+    seen = collections.Counter((z, c) for z, c, *_ in rows)
+    if not rows or max(seen.values()) > 1 or any(c not in CHANNELS for _, c, *_ in rows):
+        raise SystemExit(f"{path}: empty, a ZIP twice in a channel, or a channel that is not {CHANNELS}")
+    return rows
+
+
+def b36(i):
+    return np.base_repr(i, 36).lower()
+
+
+# ---------------------------------------------------------------- the page's data
+
+def core(folder, state_ids, shaped=(), results=None):
+    """The page's data without shapes and colours, as one JSON-ready dict (see plan_dashboard.js, makeEngine, for how each part is read): people are
+    indices into `keys`, ZIPs into `zips` (the ones with a shape first: `shaped`), states into `states` (`state_ids`).  `results` is the folder
+    that holds ca/, ny/ and wh/ of DATE (default: the repo's results); a ledger that is not there makes its option `off` (shown, disabled, says why)."""
+    ca_dir, ny_dir, wh_dir = ((os.path.join(results, d, DATE) for d in ("ca", "ny", "wh")) if results else (CA_DIR, NY_DIR, WH_DIR))
+    path_of = lambda oid, kind: {"ca": os.path.join(ca_dir, f"ledger_{oid}.csv"), "ny": os.path.join(ny_dir, f"{oid}_ledger.csv"), "wh": os.path.join(wh_dir, oid, "wh_ledger.csv.gz")}[kind]
+    rules = rule_table()
+    usd, cstate = read_cells(folder)
+    base, firm = read_people(folder)
+    today = read_today(folder)
+    six = {s: i for i, s in enumerate(state_ids)}
+    ledgers = {}                                          # (group, option) -> rows, or None when its file is not there
+    for gid, _, _, opts in GROUPS:
+        for oid, _, kind in opts:
+            if kind:
+                ledgers[gid, oid] = read_ledger(path_of(oid, kind), kind) if os.path.exists(path_of(oid, kind)) else None
+    mapped = set(usd) | {r[4] for r in today} | {z for rows in ledgers.values() for z, *_ in rows or ()}
+    drawn = sorted(mapped & set(shaped))
+    zips = drawn + sorted(mapped - set(drawn))
+    zix = {z: i for i, z in enumerate(zips)}
+    zst = [-1] * len(zips)                                # a ZIP's state: its cells' (none: off the map), else a territory's, else a WH plan's ledger
+    for z, s in cstate.items():
+        zst[zix[z]] = six.get(s, -1)
+    fallback = [(r[4], r[5]) for r in today] + [(z, st) for rows in ledgers.values() for z, _, _, st in rows or ()]
+    for z, s in fallback:
+        if z not in cstate and zst[zix[z]] < 0 and s in six:
+            zst[zix[z]] = six[s]
+    keys = sorted({k for k, *_ in base} | {r[0] for r in today} | {p for rows in ledgers.values() for _, _, p, _ in rows or () if p != "OPEN"} | {TX_PERSON}, key=keynum)
+    kix = {k: i for i, k in enumerate(keys)}
+    for r in today:                                       # a person the run's gap_person does not have: the firm of their territory
+        firm.setdefault(r[0], r[1])
+    sets = {}
+    intern = lambda t: sets.setdefault(t, len(sets))
+    held, hold_ch = collections.defaultdict(set), {c: collections.defaultdict(set) for c in CHANNELS}
+    for k, _, kept, role, z, _, _ in today:
+        hold_ch[role][zix[z]].add(kix[k])
+        if kept:
+            held[zix[z]].add(kix[k])
+    u = {d: [0] * len(zips) for d in DISTS}
+    for z, ds in usd.items():
+        for d, v in ds.items():
+            u[d][zix[z]] = dash.num(v) or 0
+    groups = []
+    for gid, label, default, opts in GROUPS:
+        out = []
+        for oid, olabel, kind in opts:
+            o = {"id": oid, "label": olabel, "replace": {}, "add": {}}
+            if gid == "tx" and oid == "national":
+                o["replace"], o["add"] = {"REGIONAL": [six[TX_STATE]]}, {"NATIONAL": [[kix[TX_PERSON], [six[TX_STATE]]]]}
+            elif kind:
+                rows = ledgers[gid, oid]
+                if rows is None:
+                    o["off"] = "not built yet"
+                else:
+                    people = sorted({p for _, _, p, _ in rows if p != "OPEN"}, key=keynum)
+                    o["people"] = [kix[p] for p in people]
+                    t, states = {}, collections.defaultdict(lambda: collections.defaultdict(set))
+                    for c in sorted({c for _, c, *_ in rows}, key=CHANNELS.index):
+                        chars = [NONE_CHAR] * len(zips)
+                        for z, ch, p, _ in rows:
+                            if ch == c:
+                                chars[zix[z]] = OPEN_CHAR if p == "OPEN" else b36(people.index(p))
+                                if p != "OPEN" and zst[zix[z]] >= 0:
+                                    states[c][p].add(zst[zix[z]])
+                        t[c] = "".join(chars)
+                    o["t"] = t
+                    o["dom"] = sorted({zst[zix[z]] for z, *_ in rows if zst[zix[z]] >= 0})
+                    o["replace"] = {c: ("all" if c == "WH" else o["dom"]) for c in t}
+                    o["add"] = {c: [[kix[p], sorted(ss)] for p, ss in sorted(states[c].items(), key=lambda kv: keynum(kv[0]))] for c in t}
+            out.append(o)
+        groups.append({"id": gid, "label": label, "default": default, "options": out})
+    return {
+        "scenario": BASE_SCENARIO, "est": EST, "channels": list(CHANNELS), "takers": list(TAKERS), "dists": list(DISTS), "natural": [CHANNELS.index(NATURAL[d]) for d in DISTS],
+        "rule": [rules[d] for d in DISTS], "target": TARGET, "band": BAND, "whSettled": WH_SETTLED, "nationalTarget": NATIONAL_TARGET,
+        "states": [{"id": s, "name": dash.STATE_NAME.get(s, s)} for s in state_ids], "keys": keys, "firm": {k: firm[k] for k in keys if k in firm},
+        "zips": zips, "nShape": len(drawn), "zst": zst, "u": [u[d] for d in DISTS],
+        "base": [[kix[k], role, [six[s] for s in sts if s in six]] for k, role, sts in base],
+        "held": [intern(tuple(sorted(held[i]))) if i in held else -1 for i in range(len(zips))],
+        "today": {c: [intern(tuple(sorted(hold_ch[c][i]))) if i in hold_ch[c] else -1 for i in range(len(zips))] for c in CHANNELS},
+        "tcount": {c: len({k for ks in hold_ch[c].values() for k in ks}) for c in CHANNELS},
+        "groups": groups, "sets": [list(t) for t in sets], "rulePanel": {"source": dash.RULE_SOURCE, "statements": dash.RULE}}
+
+
+def colours(geo, data):
+    """{channel: [colour per key]}: people who coincide or touch (by the states they are assigned in any option, or hold today) wear different colours
+    as far as dash.PEOPLE_COLOURS goes (look.colouring); a key with no place in the channel gets grey (it may still be picked on another tab)."""
+    index = {s["id"]: i for i, s in enumerate(data["states"])}
+    adj = collections.defaultdict(set)
+    for a, b in sm.state_adjacency(geo.states):
+        adj[index[a]].add(index[b])
+    out = {}
+    for c in CHANNELS:
+        where = collections.defaultdict(set)               # key -> states: in any option's roles, and where they hold today
+        for k, role, sts in data["base"]:
+            if role == c:
+                where[k].update(sts)
+        for g in data["groups"]:
+            for o in g["options"]:
+                for k, sts in o["add"].get(c, ()):
+                    where[k].update(sts)
+        for z, h in enumerate(data["today"][c]):
+            if h >= 0 and data["zst"][z] >= 0:
+                for k in data["sets"][h]:
+                    where[k].add(data["zst"][z])
+        reach = {k: set(ss).union(*(adj[s] for s in ss)) for k, ss in where.items()}
+        near = {k: {j for j, t in where.items() if j != k and reach[k] & t} for k in where}
+        col = look.colouring(dict.fromkeys(sorted(near)), near, dash.PEOPLE_COLOURS)
+        out[c] = [col.get(k, "#9A9A9A") for k in range(len(data["keys"]))]
+    return out
+
+
+def payload(geo, folder, names=None, run_label="", results=None):
+    """core() plus what needs the shapes: the states' boxes and label points, the colours, the geometry (the page's `geom`, embedded packed)."""
+    data = core(folder, sorted(geo.states), geo.zips, results)
+    states = data["states"]
+    ll = dict(zip((s["id"] for s in states), dash.lonlat(geo.states[s["id"]] for s in states)))
+    pts = dash.lonlat(geo.state_pt[s["id"]] for s in states)
+    for s, p in zip(states, pts):
+        s.update(box=[round(v, 3) for v in ll[s["id"]].bounds], pt=[round(p.x, 3), round(p.y, 3)])
+    drawn = data["zips"][:data["nShape"]]
+    data.update(run=run_label, names={k: str(names[k]) for k in data["keys"] if names and names.get(k)}, colour=colours(geo, data), q=dash.Q,
+                geom={"zips": [dash.encode(g) for g in dash.lonlat(geo.zips[z] for z in drawn)], "states": [dash.encode(ll[s["id"]]) for s in states]})
+    return data
+
+
+def build(geo, folder, out_path, names=None, run_label="", results=None):
+    """Write the plan page of the run in `folder` to `out_path` and return the path (written whole to a side file and moved into place)."""
+    page = dash.html(payload(geo, folder, names, run_label, results), FILES).encode("utf-8")
+    with open(out_path + ".tmp", "wb") as f:
+        f.write(page)
+    os.replace(out_path + ".tmp", out_path)
+    if len(page) > MAX_BYTES:
+        print(f"WARNING {out_path}: the plan page is {len(page) / 2 ** 20:.1f} MB, over the {MAX_BYTES / 2 ** 20:.0f} MB budget: too big to share easily")
+    return out_path
+
+
+def rebuild(folder, geo=None):
+    """plan.html of a finished run's folder: its CSVs, the names of the dashboard.html there (the one place they are; its sales are not read), the shapes
+    cached in data/safe/geo/ (no connection), the ledgers of results/.  Returns the path."""
+    page = os.path.join(folder, "dashboard.html")
+    if not os.path.exists(page):
+        raise SystemExit(f"{page}: not there; run .\\tools\\maps\\scenario_maps.ps1 -All first (its dashboard.html holds the names this page shows)")
+    names, _, old = dash.page_data(page)
+    if geo is None:
+        missing = [t for t, _ in sm.GEO_TABLES.values() if not os.path.exists(os.path.join(sm.GEO_DIR, f"{t}_{sm.TOL_M:g}m_5070.tsv.gz"))]
+        if missing:
+            raise SystemExit(f"{sm.GEO_DIR}: the shapes {missing} are not cached; one scenario_maps.ps1 run reads them from Snowflake")
+        geo = sm.load_geo(None, sm.GEO_DIR)
+    return build(geo, folder, os.path.join(folder, "plan.html"), names, old["run"])
+
+
+def main(argv=None):
+    if hasattr(sys.stdout, "reconfigure"):                       # a Windows console is not UTF-8 by default
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--rebuild", nargs="?", const="latest", metavar="RUN_FOLDER", help="write plan.html of a finished run (default: the newest in data/safe/maps), with the names of its dashboard.html, no Snowflake")
+    ap.add_argument("--dev", metavar="FOLDER", help="a run folder's CSVs (keys only): gap_cell.csv, gap_person.csv, territory_today.csv")
+    ap.add_argument("--out", help="the HTML to write with --dev")
+    ap.add_argument("--public", default=os.path.join(os.environ.get("TD_REPO", sm.ROOT), "data", "public"), help="the folder of the TIGER/Line 2025 zips (--dev)")
+    ap.add_argument("--geo", help="the folder of cached shapes (--dev; default FOLDER/geo)")
+    args = ap.parse_args(argv)
+    if args.rebuild:
+        folder = dash.latest_run() if args.rebuild == "latest" else args.rebuild if os.path.isdir(args.rebuild) else os.path.join(sm.MAPS_DIR, args.rebuild)
+        if not os.path.isdir(folder):
+            raise SystemExit(f"{os.path.abspath(folder)}: not a run folder")
+        path = rebuild(folder)
+        print(f"{os.path.abspath(path)}: {os.path.getsize(path) / 2 ** 20:.1f} MB; names as the run's dashboard.html has them (your screen only); no Snowflake login was used")
+        return 0
+    if not (args.dev and args.out):
+        ap.error("name --rebuild, or --dev FOLDER with --out FILE")
+    geo = dash.dev_geo(args.public, args.geo or os.path.join(args.dev, "geo"))
+    path = build(geo, args.dev, args.out, None, os.path.basename(os.path.normpath(args.dev)))
+    print(f"{os.path.abspath(path)}: {os.path.getsize(path) / 2 ** 20:.1f} MB, keys only (no names)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
