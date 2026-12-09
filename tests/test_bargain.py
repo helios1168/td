@@ -34,6 +34,7 @@ from nway.solvers import base, brute  # noqa: E402
 
 THETA, LAM = 0.40, 0.30
 TD_REPO = pathlib.Path(os.environ.get("TD_REPO", ROOT))
+WH_DATE = "2026-12-09"                                         # the default WH plan c12w is a folder of this date
 
 
 # ------------------------------------------------------------------ (a) the coefficients, the restored model
@@ -216,11 +217,11 @@ def toy_inputs(tmp, isolated=False):
           [[scen, "CRBG", k, "Y", "WIFI", z, next(s for s, zs in zips.items() if z in zs), "FI"] for z, ks in held.items() for k in ks])
     (results / "ca" / bg.DATE).mkdir(parents=True)
     (results / "ny" / bg.DATE).mkdir(parents=True)
-    (results / "wh" / bg.DATE / "b12w").mkdir(parents=True)
+    (results / "wh" / WH_DATE / "c12w").mkdir(parents=True)
     (results / "ca" / bg.DATE / "ledger_B.csv").write_text("ZIP,CHANNEL,PERSON,USD\n90001,NATIONAL,R9,0.0\n")
     for o in ("N2", "G1"):
         (results / "ny" / bg.DATE / f"{o}_ledger.csv").write_text("ZIP,CHANNEL,PERSON,USD\n06390,NATIONAL,R9,0.0\n")
-    with gzip.open(results / "wh" / bg.DATE / "b12w" / "wh_ledger.csv.gz", "wt") as f:
+    with gzip.open(results / "wh" / WH_DATE / "c12w" / "wh_ledger.csv.gz", "wt") as f:
         f.write("ZIP,TERRITORY,STATE\n98001,R9,WA\n")
     chain = {z: set() for zs in zips.values() for z in zs} | {"90001": set(), "06390": set(), "98001": set()}
     for zs in zips.values():
@@ -237,10 +238,16 @@ def toy_inputs(tmp, isolated=False):
     return str(folder), str(results), chain, state, sales
 
 
+def toy_graph(adj, state, border=50000.0):
+    """The toy chain as a polygon graph the neck audit can read: every edge `border` m wide, equal land, no connectors."""
+    edges = sorted({tuple(sorted((a, b))) for a in adj for b in adj[a]})
+    return {"vertices": sorted(adj), "edges": edges, "state": state, "border": {e: border for e in edges}, "connectors": [], "aland": dict.fromkeys(adj, 1e8), "gaps": {}}
+
+
 def toy_run(tmp, isolated=False):
     folder, results, adj, state, sales = toy_inputs(tmp, isolated)
     inp = bg.load_inputs(folder, results, adj, state, names={"R1": "Pat Zzq", "R2": "Sam Zzq"})
-    return inp, bg.bargain(inp, rb.by_zip(sales), adj), adj, sales
+    return inp, bg.bargain(inp, rb.by_zip(sales), adj, graph=toy_graph(adj, state)), adj, sales
 
 
 def test_what_is_contested_follows_the_plan():
@@ -322,20 +329,21 @@ def test_main_runs_end_to_end_on_the_toy_plan_and_prints_every_path():
             w = csv.writer(f)
             w.writerow(["HOLDER", "ZIP_CODE", "CHANNEL", "AMT"])
             w.writerows(sales)
-        graph = {"vertices": sorted(adj), "edges": [(a, b, 0) for a in adj for b in adj[a] if a < b], "state": state, "gaps": {}}
-        real, out, buf = geo.polygon_graph, os.path.join(tmp, "out"), io.StringIO()
+        graph = toy_graph(adj, state)
+        real, out, buf, safe = geo.polygon_graph, os.path.join(tmp, "safe", "out"), io.StringIO(), rb.SAFE_DIR
         geo.polygon_graph = lambda ref: graph
+        rb.SAFE_DIR = os.path.join(tmp, "safe")                  # the tmp folder stands for the repository's data/safe
         try:
             with contextlib.redirect_stdout(buf):
                 assert rb.main(["--run", folder, "--results", results, "--sales-file", sf, "--out", out]) == 0
         finally:
-            geo.polygon_graph = real
+            geo.polygon_graph, rb.SAFE_DIR = real, safe
         text = buf.getvalue()
         for name in ("bargain_ledger.csv", "bargain_summary.csv", "SCREEN_ONLY_bargain_names.csv"):
             assert os.path.abspath(os.path.join(out, name)) in text, (name, text)
         assert "YOUR SCREEN ONLY" in text and "no winner (reserves not met): CC-REGIONAL-1" in text and "2 units, 5 contested ZIPs" in text, text
         led = list(csv.DictReader(open(os.path.join(out, "bargain_ledger.csv"), newline="")))
-        assert list(led[0]) == ["ZIP", "CHANNEL", "STATE", "WINNER", "UNIT", "M1"]
+        assert list(led[0]) == ["ZIP", "CHANNEL", "STATE", "WINNER", "UNIT", "M1"] and "choices used: ca=B tx=regional wh=c12w n=N2 g=G1" in text
         assert all(re.fullmatch(r"\d{5}", r["ZIP"]) and r["CHANNEL"] in bg.CHANNELS and re.fullmatch(r"[A-Z]{2}-[A-Z]+-\d+", r["UNIT"]) and r["M1"] in ("PASS", "FAIL", "") for r in led)
         assert [(r["CHANNEL"], r["STATE"], r["ZIP"]) for r in led] == sorted((r["CHANNEL"], r["STATE"], r["ZIP"]) for r in led)
         assert [r["ZIP"] for r in led if r["WINNER"] == ""] == ["30002"]
@@ -433,7 +441,10 @@ def test_constants_are_the_plan_dashboards():
     import plan_dashboard as pd
     assert (bg.BASE_SCENARIO, bg.EST, bg.DATE, bg.CHANNELS, bg.TAKERS, bg.DISTS, bg.ROLE_CH) == (pd.BASE_SCENARIO, pd.EST, pd.DATE, pd.CHANNELS, pd.TAKERS, pd.DISTS, pd.ROLE_CH)
     assert bg.TAU == {"NATIONAL": pd.TARGET, "REGIONAL": pd.TARGET, "WH": pd.WH_SETTLED}
-    assert bg.DEFAULTS == {g[0]: g[2] for g in pd.GROUPS} and bg.OPTIONS == {g[0]: tuple(o[0] for o in g[3]) for g in pd.GROUPS}
+    assert {g: o for g, o in bg.DEFAULTS.items() if g != "wh"} == {g[0]: g[2] for g in pd.GROUPS if g[0] != "wh"} and bg.DEFAULTS["wh"] == "c12w"       # the WH plan of 2026-12-09 (owner, 2026-12-09)
+    assert bg.OPTIONS == {g[0]: tuple(o[0] for o in g[3]) for g in pd.GROUPS}
+    assert bg.OFF_SHORTLIST == ("R13",)
+    assert {v: p for v, p in bg.wh_plans(pd.RESULTS).items() if v not in bg.OPTIONS["wh"]} == {v: p for v, _, p in pd.wh_extra(pd.RESULTS)}      # the later-date WH plans, as the page reads them
     assert bg.LEDGER_KIND == {g[0]: next(o[4] for o in g[3] if o[0] == g[2]) for g in pd.GROUPS if g[0] != "tx"}
     assert bg.LEDGER_STATES == pd.LEDGER_STATES
     assert (bg.TX_STATE, bg.TX_PERSON) == (pd.TX_STATE, pd.TX_PERSON)
@@ -463,3 +474,163 @@ def test_the_real_run_folder_has_contested_zips_where_several_are_assigned():
     for c in bg.CHANNELS:
         assert all(len(asg[c][s]) >= 2 for s in shared[c]), c                           # a ZIP is shared only where several are assigned
     assert not any(own[c].get(z) == bg.SHARED for c in bg.CHANNELS for z, s in inp["zstate"].items() if z not in adj)
+
+
+# ------------------------------------------------------------------ the review of 2026-12-09: containment, the M1 audit, the plan frame, the reserve margin, LOCAL
+def test_out_outside_data_safe_stops_before_any_sales_are_fetched():
+    """Owner masking: the names file holds numbers made from sales, so `--out` outside the repository's data/safe stops the run before it reads or fetches anything."""
+    import contextlib
+    with tempfile.TemporaryDirectory() as tmp:
+        safe = os.path.join(tmp, "data", "safe")
+        os.makedirs(os.path.join(tmp, "results"))
+        os.makedirs(safe)
+        os.symlink(os.path.join(tmp, "results"), os.path.join(safe, "link"))
+        fetched, old_fetch, old_safe = [], rb.fetch_sales, rb.SAFE_DIR
+        rb.fetch_sales = lambda inc: fetched.append(1) or []
+        rb.SAFE_DIR = safe
+        try:
+            for bad in (os.path.join(tmp, "results", "x"), os.path.join(safe, "..", "..", "results"), os.path.join(safe, "link", "x"), safe + "-evil", tmp):
+                try:
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        rb.main(["--out", bad, "--run", tmp])
+                    raise AssertionError(f"--out {bad} was accepted")
+                except SystemExit as e:
+                    assert "outside" in str(e) and "data\\safe" in str(e), (bad, e)
+            assert not fetched and not os.path.exists(os.path.join(tmp, "results", "x"))
+            for good in (safe, os.path.join(safe, "bargain", "2026-12-09"), os.path.join(safe, "..", "safe", "a")):
+                assert rb.check_out(good, safe).startswith(os.path.realpath(safe))
+        finally:
+            rb.fetch_sales, rb.SAFE_DIR = old_fetch, old_safe
+    assert rb.check_out(os.path.join(rb.OUT_DIR, "2026-12-09")).startswith(os.path.realpath(rb.SAFE_DIR))      # the default is inside
+
+
+def test_m1_is_the_settled_audit_with_necks_a_connected_territory_with_a_neck_fails():
+    """The reviewer's case: one person's connected territory a-b-s whose 1 km edge b-s cuts off s (33.3% of its land and mass).  One piece, so a piece count passes it;
+    td.audit.check_m1 fails it: FAIL with the reason.  Without border lengths the audit cannot check the necks: UNVERIFIED, never PASS.  A wide edge: PASS."""
+    vs = ["a", "b", "s"]
+    graph = {"vertices": vs, "edges": [("a", "b"), ("b", "s")], "state": dict.fromkeys(vs, "TX"), "border": {("a", "b"): 50000.0, ("b", "s"): 1000.0}, "connectors": [],
+             "aland": dict.fromkeys(vs, 1e8), "gaps": {}}
+    own = {c: {} for c in bg.CHANNELS}
+    own["REGIONAL"] = {z: "R1" for z in vs}
+    M = {c: {z: 100.0 for z in vs} for c in bg.CHANNELS}
+    m1 = bg.audit_m1(own, M, graph)
+    assert bg.pieces_of(own["REGIONAL"], {"a": {"b"}, "b": {"a", "s"}, "s": {"b"}}, M["REGIONAL"], 1.0) == {"R1": (1, 0.0)}           # the piece count alone passes it
+    verdict, why = bg.m1_of(m1, "REGIONAL", "R1", 1)
+    assert verdict == "FAIL" and "neck 1.00 km wide cuts off 1 ZIPs" in why and "33.3% of its land area" in why, (verdict, why)
+    assert bg.m1_of(bg.audit_m1(own, M, {**graph, "border": {("a", "b"): 50000.0, ("b", "s"): 50000.0}}), "REGIONAL", "R1", 1) == ("PASS", "")
+    for bare in ({k: v for k, v in graph.items() if k not in ("border", "aland", "connectors")}, None):
+        assert bg.m1_of(bg.audit_m1(own, M, bare), "REGIONAL", "R1", 1)[0] == "UNVERIFIED", bare
+    assert bg.m1_of(bg.audit_m1(own, M, None), "REGIONAL", "R1", 2)[0] == "FAIL"                      # a piece count that fails still fails with no audit
+    assert bg.m1_of(m1, "REGIONAL", "R2", 0) == ("FAIL", "no territory in the channel")
+
+
+def test_a_neck_in_a_bargained_territory_is_m1_fail_in_both_files_with_one_piece_each():
+    """The toy plan with a 1 km edge between 10007 and 10008: R2's territory (10005-10008, 30003) is still one piece (N_PIECES_AFTER 1), the audit's neck fails it: the unit's ledger
+    rows and R2's summary row say FAIL with the reason, R1's row passes, and the CC unit (no winner) is blank."""
+    with tempfile.TemporaryDirectory() as tmp:
+        folder, results, adj, state, sales = toy_inputs(tmp)
+        inp = bg.load_inputs(folder, results, adj, state)
+        graph = toy_graph(adj, state)
+        graph["border"][("10007", "10008")] = 1000.0
+        res = bg.bargain(inp, rb.by_zip(sales), adj, graph=graph)
+        s = {(r["UNIT"], r["PERSON"]): r for r in res["summary"]}
+        r1, r2 = s["AA-REGIONAL-1", "R1"], s["AA-REGIONAL-1", "R2"]
+        assert (r1["N_PIECES_AFTER"], r2["N_PIECES_AFTER"]) == (1, 1) and r1["M1"] == "PASS" and r1["M1_REASON"] == ""
+        assert r2["M1"] == "FAIL" and "neck" in r2["M1_REASON"] and "R2" not in r2["M1_REASON"].replace("REGIONAL", ""), r2
+        assert {r["M1"] for r in res["ledger"] if r["UNIT"] == "AA-REGIONAL-1"} == {"FAIL"}
+        assert {r["M1"] for r in res["ledger"] if r["UNIT"] == "CC-REGIONAL-1"} == {""}
+        assert any(l.startswith("M1 audit (td.audit.check_m1, the necks included)") for l in res["report"])
+        res = bg.bargain(inp, rb.by_zip(sales), adj, graph=None)                       # no polygon graph: UNVERIFIED, not PASS
+        assert {r["M1"] for r in res["ledger"] if r["UNIT"] == "AA-REGIONAL-1"} == {"UNVERIFIED"}
+
+
+def test_plan_choices_the_per_zip_wh_rule_and_r13_off_the_shortlist():
+    """(1) --choices parses group=option pairs; the WH plans are read from results as plan_dashboard reads them (the page's four of 2026-12-08, every folder of a later date), the default is
+    c12w, or `compact` when that folder is there; a plan that is not there stops the run naming the ones that are.  (2) A wirehouse $ is WH's only inside a WH territory of the chosen
+    plan, per ZIP: a state with a WH person but a ZIP outside the ledger sends it to the regional person (open if none).  (3) R13 is not in the people."""
+    assert bg.parse_choices("wh=c12w,ca=B") == bg.parse_choices("wh=c12w ca=B") == {"wh": "c12w", "ca": "B"} and bg.parse_choices("") == {}
+    for bad in ("wh", "=B", "wh="):
+        try:
+            bg.parse_choices(bad)
+            raise AssertionError(bad)
+        except SystemExit:
+            pass
+    with tempfile.TemporaryDirectory() as tmp:
+        folder, results, adj, state, sales = toy_inputs(tmp)
+        assert bg.default_choices(results) == {"ca": "B", "tx": "regional", "wh": "c12w", "n": "N2", "g": "G1"} and set(bg.wh_plans(results)) == {"c12w"}
+        shutil.copytree(os.path.join(results, "wh", WH_DATE, "c12w"), os.path.join(results, "wh", "2026-12-10", "compact"))
+        assert bg.default_choices(results)["wh"] == "compact" and set(bg.wh_plans(results)) == {"c12w", "compact"}
+        inp = bg.load_inputs(folder, results, adj, state)
+        assert inp["choices"]["wh"] == "compact" and os.sep.join(("2026-12-10", "compact")) in bg.ledger_path(results, "wh", "compact")
+        assert bg.load_inputs(folder, results, adj, state, {"wh": "c12w", "ca": "B"})["choices"]["wh"] == "c12w"
+        for bad in ({"wh": "nope"}, {"ca": "Z"}, {"x": "y"}):
+            try:
+                bg.load_inputs(folder, results, adj, state, bad)
+                raise AssertionError(bad)
+            except SystemExit as e:
+                assert "not among" in str(e) and ("compact" in str(e) or "wh" not in bad), e
+        with open(os.path.join(folder, "gap_person.csv"), "a", newline="") as f:
+            csv.writer(f).writerow([bg.BASE_SCENARIO, bg.EST, "CRBG", "R13", "WH", "TX"])
+        assert "R13" not in {k for k, *_ in bg.read_people(folder)} and "R9" in {k for k, *_ in bg.read_people(folder)}
+    rule = bg.rule_table()
+    state_of, code = {"90001": "ZZ", "90002": "ZZ"}, {"ZZ": 2 | 1}                              # a state with a WH person and a regional, no national
+    usd = {"90001": {"WH": 100.0}, "90002": {"WH": 10.0}}
+    inside = {"90001": "R5", "90002": bg.OPEN}                                                   # 90001 is in a WH territory, 90002 is in the state and not in one
+    per_zip = bg.opportunity(usd, state_of, code, rule, inside)
+    assert per_zip["WH"] == {"90001": 100.0} and per_zip["REGIONAL"] == {"90002": 10.0} and not per_zip["NATIONAL"], per_zip
+    by_state = bg.opportunity(usd, state_of, code, rule)                                         # no WH ledger: the state's WH person is the territory
+    assert by_state["WH"] == {"90001": 100.0, "90002": 10.0} and not by_state["REGIONAL"]
+    code_open = {"ZZ": 2}                                                                       # no regional there: the outside $ is open
+    assert not any(bg.opportunity(usd, state_of, code_open, rule, inside)[c].get("90002") for c in bg.CHANNELS)
+
+
+def test_reserves_are_strict_g_over_d_with_no_margin_and_uncertainty_is_not_infeasibility():
+    """The reviewer's two ZIPs: A sold $0.01 in z1, B $100m in z2, no opportunity.  A's valid slack is $0.00035 (g 0.007, d 0.00665), B's $3.5m: the allocation exists, it is OPTIMAL (the old
+    1e-9 margin on values scaled by the largest called it INFEASIBLE).  A tie g = d is NUMERICALLY UNCERTAIN, not proved infeasible and not shipped; a real shortfall is INFEASIBLE."""
+    adj = {"20001": set(), "20002": set()}
+    zips, sales, M = ["20001", "20002"], {"20001": {"R1": 0.01}, "20002": {"R2": 1e8}}, {"20001": 0.0, "20002": 0.0}
+    res, owner, d, g, _ = solve_toy(["R1", "R2"], zips, adj, sales, M)
+    assert res.status == "OPTIMAL" and res.feasible and owner == {"20001": "R1", "20002": "R2"}, (res.status, res.note)
+    assert 0 < g["R1"] - d["R1"] < 1e-3 and g["R2"] - d["R2"] > 3e6
+    old = nash.ENUM_LIMIT
+    nash.ENUM_LIMIT = 0                                       # the search too: strict g > d, however small the slack
+    try:
+        res2, owner2, *_ = solve_toy(["R1", "R2"], zips, adj, sales, M)
+    finally:
+        nash.ENUM_LIMIT = old
+    assert res2.status == "LOCAL" and res2.feasible and owner2 == owner
+    U = np.array([[1.0, 0.0], [0.0, 1.0]])
+    C = np.ones_like(U, bool)
+    tie = nash.solve(U, C, [1.0, 0.5], zips, adj, [set(), set()])                              # A's only way to g = 1 is d = 1: slack exactly 0
+    assert tie.status == nash.UNCERTAIN and not tie.feasible and tie.owner is None and tie.g is None, (tie.status, tie.note)
+    nash.ENUM_LIMIT = 0
+    try:
+        assert nash.solve(U, C, [1.0, 0.5], zips, adj, [set(), set()]).status == nash.UNCERTAIN
+        assert nash.solve(U, C, [1.5, 0.5], zips, adj, [set(), set()]).status == "INFEASIBLE"
+    finally:
+        nash.ENUM_LIMIT = old
+    assert nash.solve(U, C, [1.0 - 1e-9, 0.5], zips, adj, [set(), set()]).status == "OPTIMAL"          # 1e-9 of slack is a reserve met
+    short = nash.solve(U, C, [1.0 + 1e-3, 0.5], zips, adj, [set(), set()])
+    assert short.status == "INFEASIBLE" and "split" in short.note
+
+
+def test_local_results_say_no_optimality_proof_everywhere_and_are_counted():
+    """Every LOCAL state: nash.Result.note, the masked summary's NOTE, the names file's NOTE and a counted line of the run's output say "LOCAL: no optimality proof"; no OPTIMAL one does."""
+    old = nash.ENUM_LIMIT
+    nash.ENUM_LIMIT = 0
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            _, res, _, _ = toy_run(tmp)
+    finally:
+        nash.ENUM_LIMIT = old
+    local = [r for r in res["summary"] if r["STATUS"] == "LOCAL"]
+    assert local and all(r["NOTE"] == "LOCAL: no optimality proof" for r in local)
+    assert all(n["NOTE"] == "LOCAL: no optimality proof" for n in res["names"] if n["UNIT"] in {r["UNIT"] for r in local})
+    line = [l for l in res["report"] if "LOCAL: no optimality proof" in l]
+    assert len(line) == 1 and line[0].startswith("1 state-channels LOCAL: no optimality proof") and "REGIONAL AA" in line[0], res["report"]
+    with tempfile.TemporaryDirectory() as tmp:
+        _, exact, _, _ = toy_run(tmp)
+    assert not [r for r in exact["summary"] if "LOCAL" in r["NOTE"]] and not [l for l in exact["report"] if "LOCAL" in l]
+    with tempfile.TemporaryDirectory() as tmp:
+        masked = pathlib.Path(rb.write_outputs(tmp, res)[1]).read_text()
+    assert "LOCAL: no optimality proof" in masked and "Zzq" not in masked

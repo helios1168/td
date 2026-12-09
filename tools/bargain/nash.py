@@ -9,14 +9,17 @@ M1 (the territory is one piece) is kept as "the pieces of a person never go up":
 no more pieces than before, or one piece when it had none.  A person whose base is already in several pieces keeps those and gains no new one.
 td/audit.py judges the result afterwards on the whole channel; this file's rule is what the search keeps, not the verdict.
 
-Three answers, in this order:
-  1. relaxation: the LP max t s.t. g_i - d_i >= t (ZIPs split, no contiguity).  t <= 0 proves the reserves cannot all be met: INFEASIBLE, nothing is built.
-  2. few enough assignments (<= ENUM_LIMIT): all of them, the best by the objective whose territories pass the M1 rule: OPTIMAL (exact), or INFEASIBLE
-     when none has every g_i > d_i.
+Four answers, in this order:
+  1. relaxation: the LP max t s.t. g_i - d_i >= t (ZIPs split, no contiguity).  t below -LP_TOL (the LP's own accuracy) proves the reserves cannot all be
+     met: INFEASIBLE, nothing is built.
+  2. few enough assignments (<= ENUM_LIMIT): all of them, the best by the objective among those with every g_i > d_i (strictly, no margin) whose territories pass
+     the M1 rule: OPTIMAL (exact).  When none has every g_i > d_i: INFEASIBLE if the best allocation's smallest g_i - d_i is below -ENUM_TOL (proved: every allocation was
+     tried), NUMERICALLY UNCERTAIN if it is within ENUM_TOL of 0 (a tie the floats cannot settle; nothing is shipped).
   3. otherwise a seeded growth along the adjacency from the bases, then single-ZIP moves while the objective rises: LOCAL (a local optimum of single
-     moves, no bound), or NOT FOUND when the relaxation can meet the reserves but the search did not.
-The objective below a gap of DELTA is extended linearly (slope 1/DELTA), so the search starts from an allocation that breaks a reserve and still
-climbs out of it; an allocation is feasible only when every g_i - d_i > 0 (strictly).
+     moves, NO optimality proof; the note says so), or NOT FOUND when the relaxation can meet the reserves but the search did not, or NUMERICALLY UNCERTAIN
+     when the relaxation's own slack is within LP_TOL of 0.
+DELTA is for the search's smoothing only: the objective below a gap of DELTA is extended linearly (slope 1/DELTA), so the search starts from an allocation that breaks a
+reserve and still climbs out of it.  It never decides feasibility: an allocation is feasible only when every g_i - d_i > 0 (strictly), in the dollars of the input.
 """
 import math
 import random
@@ -24,7 +27,11 @@ import random
 import numpy as np
 from scipy.optimize import linprog
 
-DELTA = 1e-9          # on the scaled values (largest u = 1)
+DELTA = 1e-9          # on the scaled values (largest u = 1): the search's smoothing of log, never a reserve margin
+LP_TOL = 1e-7         # the LP's own accuracy (HiGHS primal feasibility), on the scaled values: a relaxation slack below -LP_TOL proves the reserves cannot be met
+ENUM_TOL = 1e-12      # float noise of an exhaustive comparison on the scaled values: a best slack below -ENUM_TOL is proved negative
+UNCERTAIN = "NUMERICALLY UNCERTAIN"
+LOCAL_NOTE = "LOCAL: no optimality proof"
 ENUM_LIMIT = 200_000
 MAX_M1_CHECKS = 200_000
 GAIN_TOL = 1e-12
@@ -133,9 +140,9 @@ def relaxation(U, C, d):
 
 # ------------------------------------------------------------------ all assignments
 def enumerate_best(U, C, d, nodes, adj, pieces):
-    """(owner, feasible, m1) of the best of every assignment: the best by the objective among those with every g_i > d_i whose territories keep the
+    """(owner, feasible or the best smallest slack, m1) of the best of every assignment: the best by the objective among those with every g_i > d_i whose territories keep the
     M1 rule; if every such assignment breaks the rule, the one with fewest pieces above it (the best objective among them) is returned with m1 False;
-    none with every g_i > d_i: (None, False, True)."""
+    none with every g_i > d_i: (None, best smallest slack, True)."""
     n, K = U.shape
     cands = [np.flatnonzero(C[:, z]) for z in range(K)]
     sizes = [len(c) for c in cands]
@@ -151,9 +158,9 @@ def enumerate_best(U, C, d, nodes, adj, pieces):
     Uc = U[P, np.arange(K)[None, :]]
     g = np.stack([(Uc * (P == i)).sum(1) for i in range(n)], axis=1)
     slack = g - np.asarray(d)[None, :]
-    good = np.flatnonzero((slack > DELTA).all(1))
+    good = np.flatnonzero((slack > 0).all(1))            # strictly g > d: no margin
     if not len(good):
-        return None, False, True
+        return None, float(slack.min(1).max()), True
     V = phi(slack[good]).sum(1)
     order = good[np.argsort(-V, kind="stable")]
     least = None
@@ -298,14 +305,19 @@ def solve(U, cand, d, nodes, adj, base):
     if not C.any(0).all():
         raise ValueError("a contested ZIP has no candidate")
     t = relaxation(Us, C, ds)
-    if t <= DELTA:
+    if t < -LP_TOL:
         return Result(None, "INFEASIBLE", t=t * scale, note="the reserves cannot all be met even when ZIPs are split")
     pieces = Pieces(adj, base)
     if math.prod(int(c) for c in C.sum(0)) <= ENUM_LIMIT:
         own, feas, m1 = enumerate_best(Us, C, ds, nodes, adj, pieces)
         if own is None:
-            return Result(None, "INFEASIBLE", t=t * scale, note="no allocation of the ZIPs meets every reserve (the ZIPs do not split)")
-        return Result(own, "OPTIMAL", g=_gains(U, nodes, own), feasible=True, m1=m1, t=t * scale)
+            if feas < -ENUM_TOL:
+                return Result(None, "INFEASIBLE", t=t * scale, note="no allocation of the ZIPs meets every reserve (the ZIPs do not split)")
+            return Result(None, UNCERTAIN, t=t * scale, note="the best allocation is within float noise of a reserve: g > d cannot be settled")
+        g = _gains(U, nodes, own)
+        if not (g > d).all():                                  # the scaled comparison and the dollars disagree: a tie, not a proof
+            return Result(None, UNCERTAIN, t=t * scale, note="the best allocation is within float noise of a reserve: g > d cannot be settled")
+        return Result(own, "OPTIMAL", g=g, feasible=True, m1=m1, t=t * scale)
     base_owner = {z: i for i, zs in enumerate(base) for z in zs}
     rng = random.Random(0)
     best = None
@@ -316,10 +328,11 @@ def solve(U, cand, d, nodes, adj, base):
             best = (v, own)
     own = best[1]
     g = _gains(U, nodes, own)
-    feas = bool((g - d > DELTA * scale).all())
+    feas = bool((g > d).all())                                 # strictly, in the dollars of the input
     won = [{z for z, i in own.items() if i == p} for p in range(n)]
-    return Result(own if feas else None, "LOCAL" if feas else "NOT FOUND", g=g, feasible=feas, m1=m1_rule(pieces, won), t=t * scale,
-                  note="" if feas else "the relaxation meets the reserves, the search did not find an allocation that does")
+    status, note = ("LOCAL", LOCAL_NOTE) if feas else (UNCERTAIN, "the relaxation's slack is within its accuracy of 0 and the search found nothing: g > d cannot be settled") \
+        if t <= LP_TOL else ("NOT FOUND", "the relaxation meets the reserves, the search did not find an allocation that does")
+    return Result(own if feas else None, status, g=g, feasible=feas, m1=m1_rule(pieces, won), t=t * scale, note=note)
 
 
 def _gains(U, nodes, own):

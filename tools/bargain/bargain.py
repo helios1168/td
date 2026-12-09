@@ -23,12 +23,20 @@ Decided (quoted, each with its issue):
 * What is contested: ZIPs with 2+ assigned holders today (OVERLAP) and "shared, not yet split" ZIPs (several assignees, no one or several holding), as plan_dashboard.js
   decides them: a ledger's ZIPs are its owner's, a state with one assignee is theirs whole, with several the one assignee who holds the ZIP today when exactly one does.
 * Each bargaining unit is a connected component (the M1 adjacency) of a state's contested ZIPs in one channel.  Every territory must remain one piece (M1): the search keeps a
-  person's pieces from rising (nash.py), td/audit.py judges every person's whole channel territory afterwards, and a unit with a person in more than one piece is
-  M1 FAIL in both files, with the person's pieces before and after (N_PIECES_BEFORE says whether they were already in several pieces; the search lets that stay and never grow): it is reported, never shipped as passing.
+  person's pieces from rising (nash.py), then td/audit.py `check_m1` (the settled M1: pieces on the polygon graph AND necks, as tools/mandates runs it) judges the merged channel
+  territories.  M1 in both files is PASS only when that audit passes for the unit's people; FAIL with the reason (M1_REASON in the summary: detached pieces with their tau share,
+  necks with their width, opportunity only); UNVERIFIED when the audit cannot run (no polygon graph, or one without border lengths: the necks cannot be checked).  The audit's
+  coverage clauses (every ZCTA owned) are not part of the verdict: the plan leaves ZIPs open (WH is partial) and the bargaining does not own them.  N_PIECES_BEFORE says whether a
+  person was already in several pieces; the search lets that stay and never grow.
   A state that cannot meet the reserves gets no winner (blank).
+* The plan frame (owner, 2026-12-09, DATASET_LOG "WH totals with California" and "compact WH territories"): the plan is the chosen options' ledgers, read as plan_dashboard.py reads
+  them (CA, NY/NJ/PA, Texas, and a WH plan: one of the four of the page, or any WH folder of a later date, results/wh/<date>/<variant>); the default WH plan is c12w of 2026-12-09, or
+  `compact` when a folder of that name is there.  A wirehouse $ is WH's only where its ZIP is inside a WH territory of the chosen WH plan, else the regional person's (open if none)
+  (per ZIP, "To regional", #155); R13 is off the shortlist (OFF_SHORTLIST).  `--choices wh=c12w,ca=B,...` picks any plan; the run prints the choices it used.
 
 Two readings, flagged.  (1) STATUS: OPTIMAL means every assignment of the state's contested ZIPs was tried (at most nash.ENUM_LIMIT of them); LOCAL means a local optimum of single-ZIP
-moves from a growth along the adjacency and 8 seeded restarts, with NO optimality bound: a large state's split is a good answer, not a proved one.  (2) d is the state's (S_i(Z) over ALL its contested ZIPs) and the feasibility check is the state's, so the units of one state in one channel are solved together
+moves from a growth along the adjacency and 8 seeded restarts, with NO optimality bound: a large state's split is a good answer, not a proved one (the summary's NOTE and the run's output say "LOCAL: no optimality proof" for each).
+INFEASIBLE is proved (the LP, or every assignment tried); NUMERICALLY UNCERTAIN is a reserve within float noise of g = d, which nothing ships.  (2) d is the state's (S_i(Z) over ALL its contested ZIPs) and the feasibility check is the state's, so the units of one state in one channel are solved together
 (g_i adds up over them).  A state with one unit, the usual case, is the same as solving the unit.  UNIT is the ledger's and the summary's label for the connected piece.
 
 LEDGER FORMAT (for plan_dashboard to read later as a "Bargained" choice; nothing here wires it).  bargain_ledger.csv, UTF-8, header, one row per contested ZIP and channel:
@@ -38,12 +46,13 @@ LEDGER FORMAT (for plan_dashboard to read later as a "Bargained" choice; nothing
     STATE   two letters, the state the plan puts the ZIP in
     WINNER  person key R<n>; blank when the state's reserves cannot be met (the ZIP stays "shared, not yet split")
     UNIT    <STATE>-<CHANNEL>-<n>, n counting the state's units of the channel from 1 in order of their smallest ZIP
-    M1      PASS | FAIL (a person of the unit is in more than one piece after the bargaining) | blank when there is no winner
+    M1      PASS | FAIL (a person of the unit fails the M1 audit) | UNVERIFIED (the audit cannot run) | blank when there is no winner
 
 A reader takes (ZIP, CHANNEL) -> WINNER for the ZIPs whose plan owner is SHARED and leaves every other ZIP as the plan has it.  The file is sorted by CHANNEL, STATE, ZIP and a rerun
 on the same inputs writes it byte for byte the same.  bargain_summary.csv, per UNIT and PERSON: UNIT, CHANNEL, STATE, PERSON, N_ZIPS_BEFORE (the unit's ZIPs the person holds today),
 N_ZIPS_AFTER, OPP_BEFORE_USD, OPP_AFTER_USD (the channel's opportunity $ of those ZIPs, no sales; the holders' $ before overlap, so they do not add up, the after $ do), FEASIBLE
-(YES/NO, the state's), STATUS (OPTIMAL | LOCAL | INFEASIBLE | NOT FOUND, see nash.py), M1 (PASS/FAIL of the person's whole territory in the channel), N_PIECES_BEFORE, N_PIECES_AFTER,
+(YES/NO, the state's), STATUS (OPTIMAL | LOCAL | INFEASIBLE | NUMERICALLY UNCERTAIN | NOT FOUND, see nash.py), NOTE (a fixed text of the status, "LOCAL: no optimality proof" for LOCAL),
+M1 (PASS | FAIL | UNVERIFIED of the person's whole territory in the channel), M1_REASON (why, opportunity only), N_PIECES_BEFORE, N_PIECES_AFTER,
 EXTRA_TAU_SHARE (the $ outside their main piece over the channel's target tau: NATIONAL and REGIONAL $1.25B, WH $1.0B).
 """
 import collections
@@ -76,7 +85,9 @@ TAKERS = CHANNELS + ("OPEN",)
 DISTS = ("NATIONAL (CHASE)", "WELLS FI", "WELLS WH", "WH", "FI")
 ROLE_CH = {"NATIONAL": "NATIONAL", "WH": "WH", "WIFI": "REGIONAL"}
 TAU = {"NATIONAL": 1.25e9, "REGIONAL": 1.25e9, "WH": 1.0e9}      # plan_dashboard.TARGET and WH_SETTLED
-DEFAULTS = {"ca": "B", "tx": "regional", "wh": "b12w", "n": "N2", "g": "G1"}      # plan_dashboard.GROUPS, in its order
+DEFAULTS = {"ca": "B", "tx": "regional", "wh": "c12w", "n": "N2", "g": "G1"}      # plan_dashboard.GROUPS' defaults in its order, but the WH plan of 2026-12-09 (c12w; compact_wh() when that folder is there)
+WH_DEFAULT_COMPACT = "compact"
+OFF_SHORTLIST = ("R13",)                                     # owner, 2026-12-09: "one of the wholesalers is for sure not going to be in the shortlist anymore", "its R13"
 OPTIONS = {"ca": ("B", "Bprime", "A", "C"), "tx": ("regional", "national"), "wh": ("b12w", "b12", "a12", "b10"), "n": ("N2", "N1", "N0"), "g": ("G1", "G3", "G2", "G0")}
 LEDGER_KIND = {"ca": "ca", "wh": "wh", "n": "ny", "g": "ny"}
 LEDGER_STATES = {"ca": ("CA",), "n": ("NY", "NJ", "PA"), "g": ("NY", "NJ", "PA")}
@@ -85,7 +96,7 @@ OPEN, SHARED = "OPEN", "SHARED"                              # an owner that is 
 RULE_CSV = os.path.join(ROOT, "tools", "channel_rule.csv")
 
 LEDGER_COLS = ["ZIP", "CHANNEL", "STATE", "WINNER", "UNIT", "M1"]
-SUMMARY_COLS = ["UNIT", "CHANNEL", "STATE", "PERSON", "N_ZIPS_BEFORE", "N_ZIPS_AFTER", "OPP_BEFORE_USD", "OPP_AFTER_USD", "FEASIBLE", "STATUS", "M1",
+SUMMARY_COLS = ["UNIT", "CHANNEL", "STATE", "PERSON", "N_ZIPS_BEFORE", "N_ZIPS_AFTER", "OPP_BEFORE_USD", "OPP_AFTER_USD", "FEASIBLE", "STATUS", "NOTE", "M1", "M1_REASON",
                 "N_PIECES_BEFORE", "N_PIECES_AFTER", "EXTRA_TAU_SHARE"]
 NAMES_COLS = ["UNIT", "CHANNEL", "STATE", "PERSON", "NAME", "SALES_IN_STATE_CONTESTED_ZIPS", "D", "G", "G_MINUS_D", "NOTE"]
 
@@ -122,12 +133,14 @@ def read_cells(folder):
 
 
 def read_people(folder):
-    """[(key, channel, [states])] of gap_person.csv for BASE_SCENARIO and EST: the plan's assignment before any option."""
+    """[(key, channel, [states])] of gap_person.csv for BASE_SCENARIO and EST: the plan's assignment before any option, without the people off the shortlist."""
     out = []
     for r in _rows(os.path.join(folder, "gap_person.csv"), "scenario_maps.ps1 -All writes it"):
         if BASE_SCENARIO in r["SCENARIO"].split() and r["EST_SOURCE"] == EST:
             if r["ROLE"] not in ROLE_CH:
                 raise SystemExit(f"gap_person.csv: ROLE {r['ROLE']!r}; the bargaining knows {sorted(ROLE_CH)}")
+            if r["HOLDER"] in OFF_SHORTLIST:
+                continue
             out.append((r["HOLDER"], ROLE_CH[r["ROLE"]], sorted(set(r["ASSIGNED_STATES"].replace(",", " ").split()))))
     if not out:
         raise SystemExit(f"gap_person.csv: no person of scenario {BASE_SCENARIO}")
@@ -159,10 +172,43 @@ def rule_table(path=RULE_CSV):
     return out
 
 
+def wh_plans(results, date=DATE):
+    """{id: ledger path} of the WH plans, as plan_dashboard reads them: the four of the page (results/wh/<date>/<id>) and every <variant> folder of a LATER date
+    (results/wh/<later date>/<variant>/wh_ledger.csv.gz; the latest date wins a name), each only when its ledger is there."""
+    wh = os.path.join(results, "wh")
+    out = {o: p for o in OPTIONS["wh"] if os.path.exists(p := os.path.join(wh, date, o, "wh_ledger.csv.gz"))}
+    for d in sorted(d for d in (os.listdir(wh) if os.path.isdir(wh) else []) if d > date and os.path.isdir(os.path.join(wh, d))):
+        for v in sorted(os.listdir(os.path.join(wh, d))):
+            if os.path.exists(p := os.path.join(wh, d, v, "wh_ledger.csv.gz")):
+                out[v] = p
+    return out
+
+
+def default_choices(results):
+    """DEFAULTS, with the WH plan `compact` when results/wh/<later date>/compact is there."""
+    return {**DEFAULTS, "wh": WH_DEFAULT_COMPACT if WH_DEFAULT_COMPACT in wh_plans(results) else DEFAULTS["wh"]}
+
+
+def parse_choices(text):
+    """{group: option} of `--choices wh=c12w,ca=B` (comma or space separated); a malformed pair stops the run."""
+    out = {}
+    for pair in re.split(r"[,\s]+", text or ""):
+        if pair:
+            g, eq, o = pair.partition("=")
+            if not eq or not g or not o:
+                raise SystemExit(f"--choices {pair!r}: not group=option (groups {sorted(OPTIONS)})")
+            out[g] = o
+    return out
+
+
 def ledger_path(results, group, option, date=DATE):
     kind = LEDGER_KIND[group]
-    return {"ca": os.path.join(results, "ca", date, f"ledger_{option}.csv"), "ny": os.path.join(results, "ny", date, f"{option}_ledger.csv"),
-            "wh": os.path.join(results, "wh", date, option, "wh_ledger.csv.gz")}[kind]
+    if kind == "wh":
+        plans = wh_plans(results, date)
+        if option not in plans:
+            raise SystemExit(f"WH plan {option!r}: no results/wh/<date>/{option}/wh_ledger.csv.gz (the WH plans here: {sorted(plans)})")
+        return plans[option]
+    return {"ca": os.path.join(results, "ca", date, f"ledger_{option}.csv"), "ny": os.path.join(results, "ny", date, f"{option}_ledger.csv")}[kind]
 
 
 def read_ledger(path, group):
@@ -171,7 +217,7 @@ def read_ledger(path, group):
         raise SystemExit(f"{path}: the option ledger is not there; the bargaining is on the plan's chosen options (defaults {DEFAULTS})")
     if LEDGER_KIND[group] == "wh":
         with gzip.open(path, "rt", encoding="utf-8", newline="") as f:
-            rows = [(r["ZIP"], "WH", r["TERRITORY"], r["STATE"]) for r in csv.DictReader(f)]
+            rows = [(r["ZIP"], "WH", r["TERRITORY"], r.get("STATE", "")) for r in csv.DictReader(f)]
     else:
         with open(path, encoding="utf-8-sig", newline="") as f:
             rows = [(r["ZIP"], r["CHANNEL"], r["PERSON"], "") for r in csv.DictReader(f)]
@@ -244,15 +290,18 @@ def owners(R, options, held, zstate):
     return own, asg, code
 
 
-def opportunity(usd, ust, code, rule):
-    """{channel: {ZIP: $}}: the $ each channel takes in each ZIP under the plan's role presence (the channel rule of #155, applied to the state of the $)."""
+def opportunity(usd, ust, code, rule, wh_owner=None):
+    """{channel: {ZIP: $}}: the $ each channel takes in each ZIP under the plan's role presence (the channel rule of #155, applied to the state of the $).  A wirehouse $ is
+    WH's only inside a WH territory, per ZIP (owner, 2026-12-09; plan_dashboard.js `inWh`): with a WH plan's ledger chosen (`wh_owner` {ZIP: person | OPEN | SHARED}) that is a ZIP
+    a person owns in it, else a ZIP of a state with a WH person assigned (the state's WH bit of `code`).  The rule is read at the state's national and regional presence and the ZIP's WH."""
     M = {c: collections.Counter() for c in CHANNELS}
     for z, ds in usd.items():
         s = ust.get(z)
         if not s:
             continue
+        in_wh = (code[s] & 2) if wh_owner is None else (2 if wh_owner.get(z) not in (None, OPEN, SHARED) else 0)
         for d, v in ds.items():
-            t = rule[d][code[s]]
+            t = rule[d][(code[s] & 5) | in_wh]
             if t < len(CHANNELS) and v:
                 M[CHANNELS[t]][z] += v
     return M
@@ -262,10 +311,11 @@ def load_inputs(folder, results, adj, graph_state, choices=None, names=None):
     """Everything bargain() reads that is not sales: the run folder's CSVs, the chosen options' ledgers under `results`, the rule.  `choices` {group: option} over DEFAULTS.
     A ZIP's state is its cells' (the state of the $), else a territory's, else a WH ledger's, else the graph's `graph_state`; a ZIP that is not a vertex of `adj` has no ZCTA and is
     left out (its $ is `no_zcta_usd`).  The options are in plan_dashboard.GROUPS order: ca, tx, wh, n, g."""
-    choices = {**DEFAULTS, **(choices or {})}
-    unknown = {g: o for g, o in choices.items() if o not in OPTIONS.get(g, ())}
+    choices = {**default_choices(results), **(choices or {})}
+    plans = wh_plans(results)
+    unknown = {g: o for g, o in choices.items() if o not in (sorted(plans) if g == "wh" else OPTIONS.get(g, ()))}
     if unknown:
-        raise SystemExit(f"choices {unknown}: not among {OPTIONS}")
+        raise SystemExit(f"choices {unknown}: not among {dict(OPTIONS, wh=sorted(plans))}")
     usd, ust = read_cells(folder)
     people = read_people(folder)
     held, tstate = read_today(folder)
@@ -335,14 +385,52 @@ def pieces_of(owner, adj, mass, tau):
     return out
 
 
-def bargain(inp, sales, adj, only=None):
-    """The whole run: `inp` (load_inputs), `sales` {ZIP: {key: $}}, `adj` the M1 adjacency.  `only` limits it to (channel, state) pairs.  Returns a dict of the ledger,
+M1_COVERAGE = re.compile(r"^(NATIONAL|WH|REGIONAL): (\d+ of \d+ ZCTAs have no owner|\d+ ZCTAs of \w+ have no owner)$")      # check_m1's "every ZCTA is owned" items: the plan leaves ZIPs open
+
+
+def audit_m1(channel_owner, M, graph):
+    """The settled M1 (td.audit.check_m1: pieces on the polygon graph and the necks, as tools/mandates runs it) on the merged channel territories: one Cell per vertex of `graph` and
+    channel (a blank district where no one owns it, its opportunity M[c][ZIP] as the mass), k = the channel's $ / TAU[c] so the audit's tau is the plan's.  Returns {"by": {(channel, person): [item]},
+    "verified": the necks could be checked, "summary": the audit's own line, "status": its status}; `graph` None (no polygon graph) is not verified and has no items.
+    The audit's coverage items (a ZCTA nobody owns) are not M1 of the bargained people and are dropped, and so are its mass necks ("diagnostic, not M1"); any other item that names no person stops the run."""
+    from td import audit
+    if graph is None:
+        return dict(by={}, verified=False, summary="no polygon graph: M1 is not checked", status="unverified")
+    cells = [audit.Cell(z, c, c, channel_owner[c].get(z, ""), float(M[c].get(z, 0.0))) for c in CHANNELS for z in graph["vertices"]]
+    chans = {c: audit.Channel(max(1, round(sum(M[c].values()) / TAU[c]))) for c in CHANNELS}
+    chk = audit.check_m1(audit.Run(cells=cells, channels=chans, polygon=graph))
+    by = collections.defaultdict(list)
+    for it in chk.items:
+        if audit.MASS_NECK in it or M1_COVERAGE.match(it):
+            continue
+        head, _, rest = it.partition(": ")
+        ch, _, person = head.partition("/")
+        if ch not in CHANNELS or not person:
+            raise RuntimeError(f"td.audit.check_m1 returned an item the bargaining cannot attribute to a person: {it!r}")
+        by[ch, person].append(rest)
+    return dict(by=dict(by), verified=chk.counts.get("necks") is not None, summary=chk.summary, status=chk.status)
+
+
+def m1_of(m1, c, p, n_pieces):
+    """(verdict, reason) for person p's territory in channel c: FAIL with the audit's items (and a person with no territory), else UNVERIFIED when the audit could not check the
+    necks, else PASS.  Without the audit's items a piece count above one is still a FAIL (the plan's own pieces)."""
+    why = list(m1["by"].get((c, p), ()))
+    if n_pieces != 1 and not why:
+        why.append(f"{n_pieces} pieces" if n_pieces else "no territory in the channel")
+    if why:
+        return "FAIL", "; ".join(why[:3]) + (f"; (+{len(why) - 3} more)" if len(why) > 3 else "")
+    return ("PASS", "") if m1["verified"] else ("UNVERIFIED", "the audit cannot check the necks (no polygon graph, or one without border lengths)")
+
+
+def bargain(inp, sales, adj, only=None, graph=None):
+    """The whole run: `inp` (load_inputs), `sales` {ZIP: {key: $}}, `adj` the M1 adjacency, `graph` the polygon graph `adj` comes from (the M1 audit's; None: M1 UNVERIFIED unless
+    a piece count already fails it).  `only` limits it to (channel, state) pairs.  Returns a dict of the ledger,
     summary and names rows (lists of dicts) and `report` lines.  No file is read or written here."""
     R = roles(inp["people"], inp["options"])
     own, asg, code = owners(R, inp["options"], inp["held"], inp["zstate"])
-    M = opportunity(inp["usd"], inp["ust"], code, inp["rule"])
+    M = opportunity(inp["usd"], inp["ust"], code, inp["rule"], own["WH"] if any("WH" in o["owner"] for o in inp["options"]) else None)
     ledger, summary, names, report = [], [], [], []
-    channel_owner, units_of = {}, {}
+    channel_owner, units_of, solved_all = {}, {}, {}
     for c in CHANNELS:
         fixed = {z: p for z, p in own[c].items() if p not in (OPEN, SHARED)}
         contested = collections.defaultdict(list)
@@ -365,17 +453,26 @@ def bargain(inp, sales, adj, only=None):
             solved[s] = (res, owner, d, g, sz, units, people)
             won.update(owner)
             if not res.feasible:
-                report.append(f"{c} {s}: RESERVES NOT MET ({res.status}): {res.note}; its {len(zips)} ZIPs in {len(units)} units have no winner")
+                what = "RESERVES NOT MET" if res.status in ("INFEASIBLE", "NOT FOUND") else "RESERVES NOT SHOWN MET (a tie within float noise, not a proof)"
+                report.append(f"{c} {s}: {what} [{res.status}]: {res.note}; its {len(zips)} ZIPs in {len(units)} units have no winner")
         after = pieces_of({z: p for z, p in won.items()}, adj, M[c], TAU[c])
         channel_owner[c] = won
+        solved_all[c] = (solved, after, before_pieces)
+    m1 = audit_m1(channel_owner, M, graph)
+    report.append(f"M1 audit (td.audit.check_m1, the necks included): {m1['summary']}")
+    local = [f"{c} {s}" for c in CHANNELS for s, (res, *_) in solved_all[c][0].items() if res.status == "LOCAL"]
+    if local:
+        report.append(f"{len(local)} state-channels {nash.LOCAL_NOTE} (a good split, not a proved best): {', '.join(local)}")
+    for c in CHANNELS:
+        solved, after, before_pieces = solved_all[c]
         for s, (res, owner, d, g, sz, units, people) in solved.items():
             for n, unit in enumerate(units, 1):
                 uid = f"{s}-{c}-{n}"
                 units_of[uid] = unit
-                bad = res.feasible and any(after.get(p, (0, 0.0))[0] != 1 for p in people)
+                v = {p: m1_of(m1, c, p, after.get(p, (0, 0.0))[0]) for p in people} if res.feasible else {}
+                unit_m1 = "" if not res.feasible else "FAIL" if any(x == "FAIL" for x, _ in v.values()) else "UNVERIFIED" if any(x == "UNVERIFIED" for x, _ in v.values()) else "PASS"
                 for z in unit:
-                    ledger.append({"ZIP": z, "CHANNEL": c, "STATE": s, "WINNER": owner.get(z, ""), "UNIT": uid,
-                                   "M1": "" if not res.feasible else "FAIL" if bad else "PASS"})
+                    ledger.append({"ZIP": z, "CHANNEL": c, "STATE": s, "WINNER": owner.get(z, ""), "UNIT": uid, "M1": unit_m1})
                 for p in people:
                     held = [z for z in unit if p in inp["held"].get(z, ())]
                     gets = [z for z in unit if owner.get(z) == p]
@@ -383,8 +480,8 @@ def bargain(inp, sales, adj, only=None):
                     summary.append({"UNIT": uid, "CHANNEL": c, "STATE": s, "PERSON": p, "N_ZIPS_BEFORE": len(held), "N_ZIPS_AFTER": len(gets) if res.feasible else "",
                                     "OPP_BEFORE_USD": f"{sum(M[c].get(z, 0.0) for z in held):.2f}",
                                     "OPP_AFTER_USD": f"{sum(M[c].get(z, 0.0) for z in gets):.2f}" if res.feasible else "",
-                                    "FEASIBLE": "YES" if res.feasible else "NO", "STATUS": res.status,
-                                    "M1": ("PASS" if pa[0] == 1 else "FAIL") if res.feasible else "",
+                                    "FEASIBLE": "YES" if res.feasible else "NO", "STATUS": res.status, "NOTE": res.note,
+                                    "M1": v[p][0] if res.feasible else "", "M1_REASON": v[p][1] if res.feasible else "",
                                     "N_PIECES_BEFORE": before_pieces.get(p, (0, 0.0))[0], "N_PIECES_AFTER": pa[0] if res.feasible else "",
                                     "EXTRA_TAU_SHARE": f"{pa[1]:.6g}" if res.feasible else ""})
                     names.append({"UNIT": uid, "CHANNEL": c, "STATE": s, "PERSON": p, "NAME": inp.get("names", {}).get(p, ""),

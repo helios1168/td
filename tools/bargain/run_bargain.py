@@ -1,6 +1,6 @@
 """tools/bargain/run_bargain.py (issue #149): the run on the owner's machine.  What it does, what leaves the machine and the one line to type are in bargain.py's docstring.
 
-    .\\.venv\\Scripts\\python.exe tools\\bargain\\run_bargain.py [--run data\\safe\\maps\\<run>] [--choice group=option ...] [--include-fixed] [--only CHANNEL:STATE ...]
+    .\\.venv\\Scripts\\python.exe tools\\bargain\\run_bargain.py [--run data\\safe\\maps\\<run>] [--choices wh=c12w,ca=B,...] [--include-fixed] [--only CHANNEL:STATE ...]
 
 It fetches the sales (bargain_sales.sql, one Snowflake connection, the rows held in memory only), bargains every contested state and channel, checks that every contested ZIP got one
 winner (the run stops otherwise) and writes, under data\\safe\\bargain\\<date>\\: bargain_ledger.csv and bargain_summary.csv (masked) and SCREEN_ONLY_bargain_names.csv.
@@ -22,7 +22,8 @@ for _p in (ROOT, HERE):
 import bargain as bg  # noqa: E402
 
 MAPS_DIR = os.path.join(ROOT, "data", "safe", "maps")
-OUT_DIR = os.path.join(ROOT, "data", "safe", "bargain")
+SAFE_DIR = os.path.join(ROOT, "data", "safe")                 # the only place a run writes (names and numbers made from sales are there)
+OUT_DIR = os.path.join(SAFE_DIR, "bargain")
 SALES_SQL = os.path.join(HERE, "bargain_sales.sql")
 MASKED = {"bargain_ledger.csv": bg.LEDGER_COLS, "bargain_summary.csv": bg.SUMMARY_COLS}
 SCREEN_ONLY = "SCREEN_ONLY_bargain_names.csv"
@@ -85,6 +86,20 @@ def write_csv(path, cols, rows):
     return os.path.abspath(path)
 
 
+def check_out(out, safe=None):
+    """`out` resolved (symlinks and `..` followed) must be data/safe of this repository or inside it, else the run stops before it fetches any sales: the names file holds sales-made numbers.
+    Returns the resolved path."""
+    safe = os.path.realpath(safe or SAFE_DIR)
+    real = os.path.realpath(out)
+    try:
+        inside = os.path.commonpath([os.path.normcase(safe), os.path.normcase(real)]) == os.path.normcase(safe)
+    except ValueError:                                          # another drive
+        inside = False
+    if not inside:
+        raise SystemExit(f"--out {out}: resolves to {real}, outside {safe}; the run writes only under data\\safe")
+    return real
+
+
 def write_outputs(out, res):
     """The masked ledger and summary and the screen-only names file under `out` (made if missing); the absolute paths."""
     os.makedirs(out, exist_ok=True)
@@ -109,7 +124,7 @@ def main(argv=None):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--run", help="a run folder of data\\safe\\maps (default: the newest with gap_cell.csv, gap_person.csv, territory_today.csv)")
-    ap.add_argument("--choice", action="append", default=[], metavar="GROUP=OPTION", help=f"a plan choice other than the default {bg.DEFAULTS} (options {bg.OPTIONS})")
+    ap.add_argument("--choices", default="", metavar="GROUP=OPTION,...", help=f"plan choices other than the defaults {bg.DEFAULTS} (options {bg.OPTIONS}; WH: any plan under results/wh), e.g. wh=c12w,ca=B")
     ap.add_argument("--include-fixed", action="store_true", help="count FIXED annuity in the sales (default: as the run folder, -allproducts or not)")
     ap.add_argument("--only", action="append", default=[], metavar="CHANNEL:STATE", help="bargain these only (a trial)")
     ap.add_argument("--sales-file", help="made-up sales HOLDER,ZIP_CODE,CHANNEL,AMT instead of Snowflake")
@@ -117,6 +132,7 @@ def main(argv=None):
     ap.add_argument("--results", default=os.path.join(ROOT, "results"))
     ap.add_argument("--out", default=os.path.join(OUT_DIR, datetime.date.today().isoformat()))
     a = ap.parse_args(argv)
+    check_out(a.out)                                          # before anything is read or fetched
     folder = a.run if a.run and os.path.isdir(a.run) else os.path.join(MAPS_DIR, a.run) if a.run else latest_run()
     if not os.path.isdir(folder):
         raise SystemExit(f"{os.path.abspath(folder)}: not a run folder")
@@ -124,13 +140,13 @@ def main(argv=None):
     from td import audit, geo
     graph = geo.polygon_graph(a.ref)
     adj = audit.adjacency(graph, gaps=audit.gap_width_on())
-    choices = dict(c.split("=", 1) for c in a.choice)
+    choices = bg.parse_choices(a.choices)
     inp = bg.load_inputs(folder, a.results, adj, graph["state"], choices, names_of(folder))
-    print(f"run {os.path.abspath(folder)}; choices {inp['choices']}; FIXED annuity {'counted' if include_fixed else 'left out'}")
+    print(f"run {os.path.abspath(folder)}; choices used: {' '.join(f'{g}={o}' for g, o in inp['choices'].items())}; off the shortlist: {', '.join(bg.OFF_SHORTLIST)}; FIXED annuity {'counted' if include_fixed else 'left out'}")
     rows = read_sales_file(a.sales_file) if a.sales_file else fetch_sales(include_fixed)
     print(f"{len(rows)} sales rows (held in memory, not written)")
     only = {tuple(o.split(":")) for o in a.only} or None
-    res = bg.bargain(inp, by_zip(rows), adj, only)
+    res = bg.bargain(inp, by_zip(rows), adj, only, graph)
     if only is None:
         bg.check_ledger(res["ledger"], inp)
     paths = write_outputs(a.out, res)
@@ -138,8 +154,9 @@ def main(argv=None):
         print(line)
     n = collections.Counter(r["UNIT"] for r in res["ledger"])
     bad = sorted({r["UNIT"] for r in res["ledger"] if r["M1"] == "FAIL"})
+    unv = sorted({r["UNIT"] for r in res["ledger"] if r["M1"] == "UNVERIFIED"})
     nowin = sorted({r["UNIT"] for r in res["ledger"] if not r["WINNER"]})
-    print(f"{len(n)} units, {len(res['ledger'])} contested ZIPs; M1 FAIL: {', '.join(bad) or 'none'}; no winner (reserves not met): {', '.join(nowin) or 'none'}"
+    print(f"{len(n)} units, {len(res['ledger'])} contested ZIPs; M1 FAIL: {', '.join(bad) or 'none'}; M1 UNVERIFIED: {', '.join(unv) or 'none'}; no winner (reserves not met): {', '.join(nowin) or 'none'}"
           + (f"; ${inp['no_zcta_usd'] / 1e6:,.1f}M of cell $ is in ZIPs with no ZCTA and is not bargained" if inp["no_zcta_usd"] else ""))
     print("masked, safe to send:\n  " + "\n  ".join(paths[:2]))
     print("YOUR SCREEN ONLY (names and numbers made from sales; do not send):\n  " + paths[2])
