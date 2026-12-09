@@ -19,14 +19,24 @@
 <main>
   <section class="left">
     <div class="choices" id="choices" aria-label="Plan choices"></div>
-    <section class="map-wrap" aria-label="Map">
-      <div id="map"></div>
-      <div id="tip" hidden></div>
-    </section>
+    <div class="maps">
+      <section class="map-wrap" aria-label="Map">
+        <div id="map"></div>
+        <div id="tip" hidden></div>
+        <p class="cap" id="cap1" hidden></p>
+      </section>
+      <section class="map-wrap" id="w2" aria-label="Map of the plan" hidden>
+        <div id="map2"></div>
+        <div id="tip2" hidden></div>
+        <p class="cap" id="cap2" hidden></p>
+      </section>
+    </div>
+    <section class="cmp" id="cmp" aria-label="People of the area, today and under the plan" hidden></section>
   </section>
   <aside class="side">
     <div id="side-body"></div>
     <details class="rule" id="rule"><summary>How dollars are assigned</summary><div id="rule-body"></div></details>
+    <details class="rule" id="names-note"><summary>Names: the old codes</summary><div id="names-body"></div></details>
   </aside>
 </main>
 <div class="legend" id="legend"></div>

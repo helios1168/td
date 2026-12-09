@@ -36,20 +36,30 @@ button { cursor: pointer; }
 
 /* ---- the page: the choices over the map, the side beside both */
 main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(380px, 25vw, 470px); min-height: 0; }
-.left { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0; }
+.left { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; min-width: 0; }
+.maps { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-height: 0; background: var(--ink); }
+body[data-mode="compare"] .maps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .choices { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 14px; padding: 8px 14px 9px; background: var(--wash-2); border-bottom: 1px solid var(--ink); }
 .choices .ctl { flex: 1 1 150px; min-width: 0; }
 .choices select { height: 30px; border: 1px solid var(--ink); border-radius: 999px; background: #fff; padding: 0 10px; width: 100%; text-overflow: ellipsis; }
 .choices select:disabled { opacity: .5; }
 .choices .small { align-self: center; }
+.choices .ctl.area, .choices .ctl.firm { flex: 0 0 auto; }
+.choices .ctl.area select { min-width: 150px; }
+.choices .desc { font-size: 12px; color: var(--ink-2); line-height: 1.25; }
+.choices .area select { border-width: 2px; background: var(--wash); font-weight: 700; }
 .map-wrap { position: relative; min-height: 0; background: var(--wash-2); }
-#map { position: absolute; inset: 0; }
+#map, #map2 { position: absolute; inset: 0; }
 .nomap { position: absolute; inset: 0; display: grid; place-content: center; gap: 6px; padding: 40px; text-align: center; font-size: 15px; background: var(--wash-2); }
 .nomap .sub { font-size: 12px; max-width: 60ch; }
 #tip { position: absolute; z-index: 4; pointer-events: none; background: #fff; border: 1px solid var(--ink); border-radius: 8px; padding: 8px 10px; max-width: min(520px, calc(100% - 8px));
   box-shadow: 0 6px 18px rgba(32, 17, 62, .18); }
-#tip[hidden] { display: none; }
-#tip h3 { font-size: 13px; }
+#tip2 { position: absolute; z-index: 4; pointer-events: none; background: #fff; border: 1px solid var(--ink); border-radius: 8px; padding: 8px 10px; max-width: min(520px, calc(100% - 8px));
+  box-shadow: 0 6px 18px rgba(32, 17, 62, .18); }
+#tip[hidden], #tip2[hidden], .map-wrap[hidden], .cmp[hidden], .cap[hidden] { display: none; }
+.cap { position: absolute; z-index: 3; left: 8px; top: 8px; background: var(--ink); color: #fff; border-radius: 999px; padding: 3px 12px; font-size: 13px; font-weight: 700; pointer-events: none; }
+#tip h3, #tip2 h3 { font-size: 13px; }
+#tip p, #tip2 p { margin-top: 2px; }
 .maplibregl-ctrl-group { border-radius: 8px !important; box-shadow: 0 0 0 1px var(--ink) !important; }
 
 /* ---- the side: the people of the tab, or the card of the selection */
@@ -81,6 +91,21 @@ th:last-child, td:last-child { padding-right: 0; }
 thead th { font-size: 12px; font-weight: 400; color: var(--ink-2); box-shadow: 0 1px 0 var(--ink); }
 tbody tr + tr td { border-top: 1px solid var(--line); }
 tr.shared td { background: var(--wash); }
+.cmp { border-top: 1px solid var(--ink); max-height: 34vh; overflow: auto; padding: 4px 16px 8px; }
+.cmp table { margin-top: 2px; }
+.cmp thead th { position: sticky; top: 0; background: #fff; }
+.cmp th.g { text-align: center; box-shadow: 0 1px 0 var(--line); }
+.cmp tr.on td { background: var(--wash); }
+table.cls { font-size: 12px; }
+table.cls th, table.cls td { white-space: nowrap; padding-left: 4px; padding-right: 4px; }
+table.cls td:last-child { padding-right: 0; }
+tr.total td { border-top: 1px solid var(--ink); font-weight: 700; }
+.neg { color: #B2330A; }
+.pos { color: #00624D; }
+.defs { margin: 8px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; }
+.defs dt { font-weight: 700; white-space: nowrap; }
+.defs dd { margin: 0; color: var(--ink-2); }
+.rule + .rule { margin-top: 8px; }
 .rule { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 8px; }
 .rule summary { cursor: pointer; color: var(--violet); text-decoration: underline; text-underline-offset: 2px; }
 .rule ol { margin: 8px 0 0; padding-left: 20px; }

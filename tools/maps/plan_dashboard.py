@@ -14,12 +14,14 @@ The $ under a choice is never read from 07's CHANNEL (it is fixed to a scenario)
 presence under the choices (a national is assigned there, a WH person owns a ZIP of it, a regional is assigned), as wh_grow.takes_wh does for WH.
 An option ledger gives the owner of its ZIPs; where a state has several people of a channel and no ledger splits it, the ZIP goes to the one assignee
 who holds it today when exactly one does, else it is "shared, not yet split" (the bargaining step, #149, decides those).
-Nothing here adds a name: `names` {key: name} comes from the caller (the owner's run), and without it people are keys R<n>.  No sales are read."""
+Nothing here adds a name: `names` {key: name} comes from the caller (the owner's run), and without it people are keys R<n>; the page shows last names (first initial when two share one).  The choices
+are named area + what changes (GROUPS, with {R<n>} key placeholders the page fills).  Tab All colours each ZIP by its biggest change over the three channels (07's classes, the plan's owner in place of the assignee).  No sales are read."""
 import argparse
 import collections
 import csv
 import gzip
 import os
+import re
 import sys
 
 import numpy as np
@@ -48,20 +50,30 @@ MAX_BYTES = dash.MAX_BYTES
 PLAN_COLOURS = ["#4F00CA", "#42ACF6", "#008368", "#C053EF", "#4CD6BB", "#3562FF", "#D6336C", "#6B8E23", "#0B6E99", "#7A4B2A"]
 OPEN_CHAR, NONE_CHAR = "~", "-"                           # a ledger's OPEN, a ZIP the ledger does not hold
 
-# The choices: id, label, default, then (option id, label, ledger file under RESULTS).  Defaults are the suggested options.
+# The choices (owner, 2026-12-09, #153/#154: "instead of the 'R' codes lets use last names"): id, label, default, then (option id, short name, plain words, the old code, ledger kind).
+# A name is area + what changes.  A person is written {R<n>} (a key placeholder: no name is in this file): the page fills it with the person's last name from the names it carries, else the key.
+# The option id is the ledger's and the URL hash's; the default is the suggested option.
 CA_DIR, NY_DIR, WH_DIR = (os.path.join(RESULTS, d, DATE) for d in ("ca", "ny", "wh"))
 GROUPS = [
-    ("ca", "California", "B", [("B", "B · 4 national + 2 regional, suggested", "ca"), ("Bprime", "B′ · R108 national, R47 regional", "ca"),
-                               ("A", "A · add a fifth national (NEW-N)", "ca"), ("C", "C · R47 and R108 both national, R38 the only regional", "ca")]),
-    ("tx", "Texas, R105", "regional", [("regional", "regional, suggested (R105 stays a TX regional)", None),
-                                       ("national", "national (R105 becomes a TX national; TX has no regional)", None)]),
-    ("wh", "WH", "b12w", [(pid, f"{pid} · {label.replace(', recommended', '')}" + (", suggested" if pid == "b12w" else ""), "wh") for pid, label in dash.WH_PLANS if pid != "a12w"]),
-    ("n", "NY/NJ/PA national", "N2", [("N2", "N2 · R11 and R113 add NJ and split it with NY; R95 keeps PA, suggested", "ny"), ("N0", "N0 · today: NJ has no national", "ny"),
-                                      ("N1", "N1 · R95 adds NJ to PA; R11 and R113 split NY", "ny")]),
-    ("g", "NY/NJ/PA regional", "G1", [("G1", "G1 · R161 takes NJ banks and part of NY; R41 keeps most of NY, suggested", "ny"), ("G0", "G0 · today: NJ banks are open", "ny"),
-                                      ("G2", "G2 · R36 is re-added for NJ; R41 and R161 split NY", "ny"), ("G3", "G3 · R41 adds NJ; R161 keeps the rest of NY", "ny")]),
+    ("ca", "California", "B", [("B", "CA-4N", "4 national + 2 regional, {R47} national", "B", "ca"),
+                               ("Bprime", "CA-4N-SWAP", "4 + 2, {R108} national, {R47} regional", "Bprime", "ca"),
+                               ("A", "CA-5N-ADD", "add a fifth national (NEW-N)", "A", "ca"),
+                               ("C", "CA-5N-CONV", "{R47} and {R108} national, {R38} the only regional", "C", "ca")]),
+    ("tx", "Texas", "regional", [("regional", "TX-{R105}-REG", "{R105} stays a TX regional", "R105R", None),
+                                 ("national", "TX-{R105}-NAT", "{R105} becomes a TX national; TX has no regional", "R105N", None)]),
+    ("wh", "WH", "b12w", [("b12w", "WH12", "Manhattan to {R131}, western PA to {R37}", "b12w", "wh"), ("b12", "WH12-PA", "{R68} keeps western PA", "b12", "wh"),
+                          ("a12", "WH12-NYC", "{R68} keeps Manhattan", "a12", "wh"), ("b10", "WH10", "10 WH", "b10", "wh")]),
+    ("n", "NJ national", "N2", [("N2", "NJN-NY", "{R11} and {R113} add NJ", "N2", "ny"), ("N1", "NJN-PA", "{R95} adds NJ", "N1", "ny"),
+                                ("N0", "NJN-OPEN", "NJ national left open, as today", "N0", "ny")]),
+    ("g", "NJ regional", "G1", [("G1", "NJR-{R161}", "{R161} takes NJ banks and part of NY", "G1", "ny"), ("G3", "NJR-{R41}", "{R41} adds NJ", "G3", "ny"),
+                                ("G2", "NJR-{R36}", "re-add {R36} for NJ", "G2", "ny"), ("G0", "NJR-OPEN", "NJ banks left open, as today", "G0", "ny")]),
 ]
 assert [g[2] for g in GROUPS] == ["B", "regional", "b12w", "N2", "G1"]
+assert {o[0] for g in GROUPS if g[0] == "wh" for o in g[3]} <= {p for p, _ in dash.WH_PLANS}
+SCENARIO_CODES = [("CA1_R105R", "B", "regional"), ("CA1_R105N", "B", "national"), ("CA2_R105N", "Bprime", "national")]     # the run's scenario codes: the California and Texas options they are
+# The areas of Compare: the CONUS states and DC in seven presets that do not overlap.  Oklahoma is in the Midwest and Arkansas and Louisiana in the Southeast so that each of the 49 is in one.
+AREAS = [("Northeast", "NY NJ PA CT MA RI VT NH ME"), ("Mid-Atlantic", "MD DC DE VA WV"), ("California", "CA"), ("Texas", "TX"),
+         ("Southeast", "AL AR FL GA KY LA MS NC SC TN"), ("Midwest", "IL IN IA KS MI MN MO NE ND OH OK SD WI"), ("West", "AZ CO ID MT NV NM OR UT WA WY")]
 TX_STATE, TX_PERSON = "TX", "R105"
 LEDGER_STATES = {"ca": ("CA",), "n": ("NY", "NJ", "PA"), "g": ("NY", "NJ", "PA")}   # the states an option ledger splits (a WH plan's: the states of its rows)
 
@@ -138,6 +150,23 @@ def read_today(folder):
     return out
 
 
+def read_pieces(folder):
+    """({ZIP: 1 | 3}, [(key, ZIP, is_FI)]) of territory_today.csv for BASE_SCENARIO: the ZIPs with any territory piece today, 3 when one is a WH piece (07's has_any and has_wh: anyone's
+    piece, on the sheet or not), and the pieces of the people whose role is one of the three (a piece is WH or FI, as 07's holders need: a WH person holds by WH pieces only)."""
+    path = os.path.join(folder, "territory_today.csv")
+    any_, held = {}, []
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        for r in csv.DictReader(f):
+            if BASE_SCENARIO not in r["SCENARIO"].split():
+                continue
+            if r["TERR_CHANNEL"] not in sm.TODAY_CH:
+                raise SystemExit(f"{path}: TERR_CHANNEL {r['TERR_CHANNEL']!r}; the plan page knows {sm.TODAY_CH}")
+            any_[r["ZIP_CODE"]] = any_.get(r["ZIP_CODE"], 0) | 1 | (2 if r["TERR_CHANNEL"] == "WH" else 0)
+            if r["ROLE"] in ROLE_CH:
+                held.append((r["HOLDER"], r["ZIP_CODE"], r["TERR_CHANNEL"] == "FI"))
+    return any_, held
+
+
 def read_ledger(path, kind):
     """[(ZIP, channel, person or 'OPEN', state or '')] of an option ledger; a WH plan's TERRITORY is its person."""
     rows = []
@@ -169,10 +198,11 @@ def core(folder, state_ids, shaped=None, results=None):
     usd, cstate = read_cells(folder)
     base, firm = read_people(folder)
     today = read_today(folder)
+    any_piece, pieces = read_pieces(folder)
     six = {s: i for i, s in enumerate(state_ids)}
     ledgers = {}                                          # (group, option) -> rows, or None when its file is not there
     for gid, _, _, opts in GROUPS:
-        for oid, _, kind in opts:
+        for oid, _, _, _, kind in opts:
             if kind:
                 ledgers[gid, oid] = read_ledger(path_of(oid, kind), kind) if os.path.exists(path_of(oid, kind)) else None
     shaped = shaped or {}
@@ -201,6 +231,11 @@ def core(folder, state_ids, shaped=None, results=None):
             raise SystemExit(f"territory_today.csv: SOURCE {src!r}; the plan page knows {FIRMS}")
         hold_ch[src][role][zix[z]].add(kix[k])
         held[zix[z]].add(kix[k])                          # everyone who holds it today, whatever the scenario's KEPT says (a re-added person holds a book too)
+    psets, at = {}, collections.defaultdict(set)         # who has a piece on each ZIP, as key index * 2 + (a FI piece): {codes} interned
+    for k, z, fi in pieces:
+        at[zix[z]].add(kix[k] * 2 + fi)
+    pc = [psets.setdefault(tuple(sorted(at[i])), len(psets)) if i in at else -1 for i in range(len(zips))]
+    pm = [any_piece.get(z, 0) for z in zips]
     u = {d: [0] * len(zips) for d in DISTS}
     for z, ds in usd.items():
         for d, v in ds.items():
@@ -208,8 +243,8 @@ def core(folder, state_ids, shaped=None, results=None):
     groups = []
     for gid, label, default, opts in GROUPS:
         out = []
-        for oid, olabel, kind in opts:
-            o = {"id": oid, "label": olabel, "replace": {}, "add": {}}
+        for oid, oname, odesc, oold, kind in opts:
+            o = {"id": oid, "name": oname, "desc": odesc, "old": oold, "replace": {}, "add": {}}
             if gid == "tx" and oid == "national":
                 o["replace"], o["add"] = {"REGIONAL": [six[TX_STATE]]}, {"NATIONAL": [[kix[TX_PERSON], [six[TX_STATE]]]]}
             elif kind:
@@ -242,6 +277,8 @@ def core(folder, state_ids, shaped=None, results=None):
         "base": [[kix[k], role, [six[s] for s in sts if s in six]] for k, role, sts in base],
         "held": [intern(tuple(sorted(held[i]))) if i in held else -1 for i in range(len(zips))],
         "firms": list(FIRMS), "today": {f: {c: [intern(tuple(sorted(hold_ch[f][c][i]))) if i in hold_ch[f][c] else -1 for i in range(len(zips))] for c in CHANNELS} for f in FIRMS},
+        "pc": pc, "psets": [list(t) for t in psets], "pm": pm, "areas": [{"id": n, "states": [s for s in ss.split() if s in six]} for n, ss in AREAS],
+        "oldCodes": [[c, next(o[1] for g in GROUPS if g[0] == "ca" for o in g[3] if o[0] == ca) + " + " + next(o[1] for g in GROUPS if g[0] == "tx" for o in g[3] if o[0] == tx)] for c, ca, tx in SCENARIO_CODES],
         "groups": groups, "sets": [list(t) for t in sets], "rulePanel": {"source": dash.RULE_SOURCE, "statements": dash.RULE}}
 
 
@@ -286,7 +323,8 @@ def payload(geo, folder, names=None, run_label="", results=None):
     for s, p in zip(states, pts):
         s.update(box=[round(v, 3) for v in ll[s["id"]].bounds], pt=[round(p.x, 3), round(p.y, 3)])
     drawn = data["zips"][:data["nShape"]]
-    data.update(run=run_label, names={k: str(names[k]) for k in data["keys"] if names and names.get(k)}, colour=colours(geo, data), q=dash.Q,
+    named = set(data["keys"]) | set(re.findall(r"\{(R\d+)\}", repr(GROUPS)))              # the people on the page, and the ones the choices' names point at
+    data.update(run=run_label, names={k: str(names[k]) for k in sorted(named, key=keynum) if names and names.get(k)}, colour=colours(geo, data), q=dash.Q,
                 geom={"zips": [dash.encode(g) for g in dash.lonlat(geo.zips[z] for z in drawn)], "states": [dash.encode(ll[s["id"]]) for s in states]})
     return data
 
