@@ -1,5 +1,9 @@
 # Who takes a dollar of NEW_DIST in a state, given which roles are assigned there (1 yes, 0 no): the owner-confirmed rule of #155 (2026-12-08).
 # Tested against 07_overlap_gap.sql and tools/maps/wh_grow.py by tests/test_channel_rule.py.
+# ZIP grain for WH (owner, 2026-12-09, #155: "To regional"): read the WH column as "this ZIP is inside a WH territory" (one per ZIP, not one per state), NATIONAL and REGIONAL as
+# assigned in the ZIP's state.  A wirehouse dollar (WH, and WELLS WH where no national is assigned) is WH $ only inside a WH territory, else REGIONAL, else OPEN: the rows with WH 0
+# are the ZIPs outside every WH territory.  The state-grain reading (WH assigned in the state, every ZIP inside) is the same rows.  tools/maps/wh_compact.py applies it;
+# tests/test_channel_rule.py pins it (`wh_zip_taker`).  07_overlap_gap.sql is still state grain.
 NEW_DIST,NATIONAL,WH,REGIONAL,TAKER
 NATIONAL (CHASE),0,0,0,OPEN
 NATIONAL (CHASE),0,0,1,REGIONAL

@@ -1,7 +1,8 @@
 """tools/channel_rule.csv (#155, owner 2026-12-08): the rule for who takes a dollar in a state, and the two places that apply it.
 
 (a) the CSV against a statement of the rule written here; (b) 07_overlap_gap.sql, the whole file run in DuckDB on one state per row, its CHANNEL
-against TAKER; (c) three mutations of 07's attribution, each must fail (b); (d) tools/maps/wh_grow.py's WH $ against the rows whose TAKER is WH.
+against TAKER; (c) three mutations of 07's attribution, each must fail (b); (d) tools/maps/wh_grow.py's WH $ against the rows whose TAKER is WH; (e) the ZIP grain for WH (the WH column read as "the ZIP is inside a WH territory"),
+tools/maps/wh_compact.py's `wh_zip_taker` against the same rows.
 Needs the `duckdb` CLI (as tools/snowflake/07_overlap_gap_test.sh does): missing is an error, not a skip."""
 import csv
 import itertools
@@ -158,3 +159,21 @@ def test_wh_grow_wh_dollars_are_the_taker_wh_rows():
             w.writerow(["CA1_R105R", "CRBG", "R4", "X", "WH", "N0W0"])                   # a WH person in the file does not make the state WH: the plan does
         d = wh_grow.read(str(t), no_wh_states=[s for s, (_, w) in states.items() if not w])
     assert dict(d.usd) == want["CRBG"] and dict(d.eqh) == want["EQH"], (dict(d.usd), want)
+
+
+# ---- (e) the ZIP grain for WH (owner, 2026-12-09): WH only inside a WH territory, else regional, else open
+def test_zip_grain_wh_only_inside_a_wh_territory():
+    sys.path[:0] = [str(ROOT), str(ROOT / "tools" / "maps")]
+    import wh_compact
+    rows = rule_rows()
+    for r in rows:
+        nd, nat, inside, reg = key(r)
+        got = wh_compact.wh_zip_taker(nd, nat, inside, reg)
+        assert got == r["TAKER"], (key(r), r["TAKER"], got)               # the same 40 rows, read at ZIP grain
+        if not inside:
+            assert r["TAKER"] != "WH", key(r)                              # WH only inside a WH territory
+            if nd in ("WH", "WELLS WH") and not (nat and nd == "WELLS WH"):
+                assert r["TAKER"] == ("REGIONAL" if reg else "OPEN"), key(r)    # else regional, else open
+    # one made-up state with a national and a regional: Wells WH is national's in and out of a territory, WH is WH inside and regional outside
+    assert wh_compact.wh_zip_taker("WELLS WH", 1, 1, 1) == wh_compact.wh_zip_taker("WELLS WH", 1, 0, 1) == "NATIONAL"
+    assert (wh_compact.wh_zip_taker("WH", 1, 1, 1), wh_compact.wh_zip_taker("WH", 1, 0, 1), wh_compact.wh_zip_taker("WH", 1, 0, 0)) == ("WH", "REGIONAL", "OPEN")
