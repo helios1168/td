@@ -153,10 +153,10 @@ def main(argv=None):
     for line in res["report"]:
         print(line)
     n = collections.Counter(r["UNIT"] for r in res["ledger"])
-    bad = sorted({r["UNIT"] for r in res["ledger"] if r["M1"] == "FAIL"})
-    unv = sorted({r["UNIT"] for r in res["ledger"] if r["M1"] == "UNVERIFIED"})
+    bad = sorted({r["UNIT"] for r in res["ledger"] if r["M1_TERRITORY"] == "FAIL"})
+    unv = sorted({r["UNIT"] for r in res["ledger"] if r["M1_TERRITORY"] == "UNVERIFIED"})
     nowin = sorted({r["UNIT"] for r in res["ledger"] if not r["WINNER"]})
-    print(f"{len(n)} units, {len(res['ledger'])} contested ZIPs; M1 FAIL: {', '.join(bad) or 'none'}; M1 UNVERIFIED: {', '.join(unv) or 'none'}; no winner (reserves not met): {', '.join(nowin) or 'none'}"
+    print(f"{len(n)} units, {len(res['ledger'])} contested ZIPs; M1_TERRITORY (pieces and necks, coverage excluded) FAIL: {', '.join(bad) or 'none'}; UNVERIFIED: {', '.join(unv) or 'none'}; no winner (reserves not met): {', '.join(nowin) or 'none'}"
           + (f"; ${inp['no_zcta_usd'] / 1e6:,.1f}M of cell $ is in ZIPs with no ZCTA and is not bargained" if inp["no_zcta_usd"] else ""))
     print("masked, safe to send:\n  " + "\n  ".join(paths[:2]))
     print("YOUR SCREEN ONLY (names and numbers made from sales; do not send):\n  " + paths[2])

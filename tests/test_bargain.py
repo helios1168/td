@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from fractions import Fraction
 
 import networkx as nx
 import numpy as np
@@ -283,13 +284,13 @@ def test_toy_run_hand_worked_one_winner_each_total_unchanged_and_the_infeasible_
         a1, a2 = s["AA-REGIONAL-1", "R1"], s["AA-REGIONAL-1", "R2"]
         assert (a1["N_ZIPS_BEFORE"], a2["N_ZIPS_BEFORE"], a1["N_ZIPS_AFTER"], a2["N_ZIPS_AFTER"]) == (1, 1, 2, 2)
         assert (a1["OPP_BEFORE_USD"], a1["OPP_AFTER_USD"], a2["OPP_AFTER_USD"]) == ("100.00", "200.00", "200.00")
-        assert a1["FEASIBLE"] == "YES" and a1["STATUS"] == "OPTIMAL" and a1["M1"] == "PASS" and a1["N_PIECES_AFTER"] == 1
+        assert a1["FEASIBLE"] == "YES" and a1["STATUS"] == "OPTIMAL" and a1["M1_TERRITORY"] == "PASS" and a1["N_PIECES_AFTER"] == 1
         total = sum(float(r["OPP_AFTER_USD"]) for r in res["summary"] if r["UNIT"] == "AA-REGIONAL-1")
         assert total == sum(res["opp"]["REGIONAL"][z] for z in ("10003", "10004", "10005", "10006")) == 400.0     # no $ is made or lost
         c1 = s["CC-REGIONAL-1", "R1"]
-        assert c1["FEASIBLE"] == "NO" and c1["STATUS"] == "INFEASIBLE" and c1["OPP_AFTER_USD"] == "" and c1["M1"] == ""
+        assert c1["FEASIBLE"] == "NO" and c1["STATUS"] == "INFEASIBLE" and c1["OPP_AFTER_USD"] == "" and c1["M1_TERRITORY"] == ""
         assert any(l.startswith("REGIONAL CC: RESERVES NOT MET") for l in res["report"]), res["report"]
-        assert [r["M1"] for r in res["ledger"] if r["UNIT"] == "AA-REGIONAL-1"] == ["PASS"] * 4
+        assert [r["M1_TERRITORY"] for r in res["ledger"] if r["UNIT"] == "AA-REGIONAL-1"] == ["PASS"] * 4
         names = {(r["UNIT"], r["PERSON"]): r for r in res["names"]}
         n1 = names["AA-REGIONAL-1", "R1"]
         assert n1["NAME"] == "Pat Zzq" and n1["SALES_IN_STATE_CONTESTED_ZIPS"] == "1000.00" and n1["D"] == "665.00" and n1["G"] == "1320.00" and n1["G_MINUS_D"] == "655.00"
@@ -302,8 +303,8 @@ def test_a_winner_set_that_breaks_m1_is_reported_never_passed():
         bg.check_ledger(res["ledger"], inp)
         aa = [r for r in res["ledger"] if r["STATE"] == "AA"]
         assert {r["UNIT"] for r in aa} == {"AA-REGIONAL-1", "AA-REGIONAL-2"} and all(r["WINNER"] for r in aa)
-        assert {r["M1"] for r in aa} == {"FAIL"}, aa
-        fail = [r for r in res["summary"] if r["STATE"] == "AA" and r["M1"] == "FAIL"]
+        assert {r["M1_TERRITORY"] for r in aa} == {"FAIL"}, aa
+        fail = [r for r in res["summary"] if r["STATE"] == "AA" and r["M1_TERRITORY"] == "FAIL"]
         assert len(fail) == 2 and all(int(r["N_PIECES_AFTER"]) == 2 and float(r["EXTRA_TAU_SHARE"]) > 0 for r in fail), fail          # the two units each name the person in two pieces
         assert {r["PERSON"] for r in fail} == {next(p for p in ("R1", "R2") if p in {r["WINNER"] for r in aa if r["ZIP"] == "10010"})}, fail
         assert all(r["N_PIECES_BEFORE"] == 1 for r in res["summary"] if r["STATE"] == "AA")
@@ -343,8 +344,8 @@ def test_main_runs_end_to_end_on_the_toy_plan_and_prints_every_path():
             assert os.path.abspath(os.path.join(out, name)) in text, (name, text)
         assert "YOUR SCREEN ONLY" in text and "no winner (reserves not met): CC-REGIONAL-1" in text and "2 units, 5 contested ZIPs" in text, text
         led = list(csv.DictReader(open(os.path.join(out, "bargain_ledger.csv"), newline="")))
-        assert list(led[0]) == ["ZIP", "CHANNEL", "STATE", "WINNER", "UNIT", "M1"] and "choices used: ca=B tx=regional wh=c12w n=N2 g=G1" in text
-        assert all(re.fullmatch(r"\d{5}", r["ZIP"]) and r["CHANNEL"] in bg.CHANNELS and re.fullmatch(r"[A-Z]{2}-[A-Z]+-\d+", r["UNIT"]) and r["M1"] in ("PASS", "FAIL", "") for r in led)
+        assert list(led[0]) == ["ZIP", "CHANNEL", "STATE", "WINNER", "UNIT", "M1_TERRITORY"] and "choices used: ca=B tx=regional wh=c12w n=N2 g=G1" in text
+        assert all(re.fullmatch(r"\d{5}", r["ZIP"]) and r["CHANNEL"] in bg.CHANNELS and re.fullmatch(r"[A-Z]{2}-[A-Z]+-\d+", r["UNIT"]) and r["M1_TERRITORY"] in ("PASS", "FAIL", "") for r in led)
         assert [(r["CHANNEL"], r["STATE"], r["ZIP"]) for r in led] == sorted((r["CHANNEL"], r["STATE"], r["ZIP"]) for r in led)
         assert [r["ZIP"] for r in led if r["WINNER"] == ""] == ["30002"]
 
@@ -535,13 +536,13 @@ def test_a_neck_in_a_bargained_territory_is_m1_fail_in_both_files_with_one_piece
         res = bg.bargain(inp, rb.by_zip(sales), adj, graph=graph)
         s = {(r["UNIT"], r["PERSON"]): r for r in res["summary"]}
         r1, r2 = s["AA-REGIONAL-1", "R1"], s["AA-REGIONAL-1", "R2"]
-        assert (r1["N_PIECES_AFTER"], r2["N_PIECES_AFTER"]) == (1, 1) and r1["M1"] == "PASS" and r1["M1_REASON"] == ""
-        assert r2["M1"] == "FAIL" and "neck" in r2["M1_REASON"] and "R2" not in r2["M1_REASON"].replace("REGIONAL", ""), r2
-        assert {r["M1"] for r in res["ledger"] if r["UNIT"] == "AA-REGIONAL-1"} == {"FAIL"}
-        assert {r["M1"] for r in res["ledger"] if r["UNIT"] == "CC-REGIONAL-1"} == {""}
-        assert any(l.startswith("M1 audit (td.audit.check_m1, the necks included)") for l in res["report"])
+        assert (r1["N_PIECES_AFTER"], r2["N_PIECES_AFTER"]) == (1, 1) and r1["M1_TERRITORY"] == "PASS" and r1["M1_REASON"] == ""
+        assert r2["M1_TERRITORY"] == "FAIL" and "neck" in r2["M1_REASON"] and "R2" not in r2["M1_REASON"].replace("REGIONAL", ""), r2
+        assert {r["M1_TERRITORY"] for r in res["ledger"] if r["UNIT"] == "AA-REGIONAL-1"} == {"FAIL"}
+        assert {r["M1_TERRITORY"] for r in res["ledger"] if r["UNIT"] == "CC-REGIONAL-1"} == {""}
+        assert any(l.startswith("M1_TERRITORY = ") for l in res["report"])
         res = bg.bargain(inp, rb.by_zip(sales), adj, graph=None)                       # no polygon graph: UNVERIFIED, not PASS
-        assert {r["M1"] for r in res["ledger"] if r["UNIT"] == "AA-REGIONAL-1"} == {"UNVERIFIED"}
+        assert {r["M1_TERRITORY"] for r in res["ledger"] if r["UNIT"] == "AA-REGIONAL-1"} == {"UNVERIFIED"}
 
 
 def test_plan_choices_the_per_zip_wh_rule_and_r13_off_the_shortlist():
@@ -634,3 +635,154 @@ def test_local_results_say_no_optimality_proof_everywhere_and_are_counted():
     with tempfile.TemporaryDirectory() as tmp:
         masked = pathlib.Path(rb.write_outputs(tmp, res)[1]).read_text()
     assert "LOCAL: no optimality proof" in masked and "Zzq" not in masked
+
+
+# ------------------------------------------------------------------ the re-review of 2026-12-09: the M1 label, the INFEASIBLE proof, ties, the true objective, tau, -Choices
+def test_m1_is_labelled_territory_geometry_with_the_full_audit_and_coverage_apart():
+    """The reviewer's case: the audit fails the whole map on coverage (ZCTAs nobody owns) while the bargained territories pass pieces and necks.  No file column is a bare "M1": both CSVs say
+    M1_TERRITORY, the summary carries the full audit status and the channel's no-owner count in their own columns, and the run prints the same split."""
+    import contextlib
+    from td import geo
+    with tempfile.TemporaryDirectory() as tmp:
+        inp, res, adj, sales = toy_run(os.path.join(tmp, "t"))
+        assert "M1" not in bg.LEDGER_COLS and "M1" not in bg.SUMMARY_COLS and "M1_TERRITORY" in bg.LEDGER_COLS and "M1_TERRITORY" in bg.SUMMARY_COLS
+        s = {(r["UNIT"], r["PERSON"]): r for r in res["summary"]}
+        a1 = s["AA-REGIONAL-1", "R1"]
+        assert a1["M1_TERRITORY"] == "PASS" and a1["AUDIT_FULL_MAP"] == "FAIL" and int(a1["CHANNEL_ZCTAS_NO_OWNER"]) > 0, a1      # territory PASS, the whole audit FAIL on coverage
+        line = [l for l in res["report"] if l.startswith("M1_TERRITORY = ")]
+        assert len(line) == 1 and "coverage excluded" in line[0] and "NOT a full-map M1 verdict" in line[0] and "Full audit status FAIL" in line[0] and "no owner" in line[0], res["report"]
+        out = os.path.join(tmp, "o")
+        for path in rb.write_outputs(out, res)[:2]:
+            header = pathlib.Path(path).read_text().splitlines()[0].split(",")
+            assert "M1" not in header and "M1_TERRITORY" in header, (path, header)
+        assert "AUDIT_FULL_MAP" in pathlib.Path(os.path.join(out, "bargain_summary.csv")).read_text().splitlines()[0]
+        folder, results, adj2, state, rows = toy_inputs(os.path.join(tmp, "m"))
+        sf = os.path.join(tmp, "sales.csv")
+        with open(sf, "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["HOLDER", "ZIP_CODE", "CHANNEL", "AMT"])
+            w.writerows(rows)
+        real, safe, buf = geo.polygon_graph, rb.SAFE_DIR, io.StringIO()
+        geo.polygon_graph = lambda ref: toy_graph(adj2, state)
+        rb.SAFE_DIR = os.path.join(tmp, "safe")
+        try:
+            with contextlib.redirect_stdout(buf):
+                rb.main(["--run", folder, "--results", results, "--sales-file", sf, "--out", os.path.join(tmp, "safe", "o")])
+        finally:
+            geo.polygon_graph, rb.SAFE_DIR = real, safe
+        text = buf.getvalue()
+        assert "M1_TERRITORY = pieces and necks" in text and "M1_TERRITORY (pieces and necks, coverage excluded) FAIL:" in text and "M1 FAIL" not in text and "M1 UNVERIFIED" not in text, text
+
+
+def three_clusters():
+    """The reviewer's INFEASIBLE counterexample: three connected clusters, each one ZIP with $11m own / $1m next person's sales and a chain of 150 ZIPs with $0.01 of the owner's, no
+    opportunity.  Everyone keeping their cluster clears every reserve by $0.0525 (0.70 x 0.01 x 150 = 1.05 against 0.665 x 1.50 = 0.9975)."""
+    people, zips, sales, adj = ["R1", "R2", "R3"], [], {}, {}
+    for k, p in enumerate(people):
+        a = f"{k + 1}0000"
+        zips.append(a)
+        sales[a] = {p: 11e6, people[(k + 1) % 3]: 1e6}
+        prev = a
+        for j in range(150):
+            z = f"{k + 1}{j + 1:04d}"
+            zips.append(z)
+            sales[z] = {p: 0.01}
+            adj.setdefault(prev, set()).add(z)
+            adj.setdefault(z, set()).add(prev)
+            prev = z
+    return people, sorted(zips), adj, sales
+
+
+def test_infeasible_needs_an_exact_certificate_not_the_lps_word():
+    """HiGHS drops the $0.01 coefficients (8.8e-10 of the largest u) and says t = -0.9975: the old code declared INFEASIBLE although the connected own-cluster allocation clears every reserve by
+    $0.0525.  Now INFEASIBLE needs dual weights that prove it on the original coefficients in exact arithmetic; without them the answer is NUMERICALLY UNCERTAIN.  A real shortfall keeps its proof."""
+    people, zips, adj, sales = three_clusters()
+    M = dict.fromkeys(zips, 0.0)
+    res, owner, d, g, _ = bg.solve_state(people, zips, adj, {}, sales, M)
+    assert res.t < -0.5 and res.status == nash.UNCERTAIN and not res.feasible and owner == {}, (res.status, res.t, res.note)         # the relaxation is wrong here; nothing is called infeasible
+    U, C, _ = bg.utility_matrix(people, zips, sales, M)
+    keep = [people.index(next(iter(sales[z]))) for z in zips]                                           # each ZIP to the person who sold the $11m / $0.01 in its cluster
+    ex = nash.Exact(U, [0, 0, 0], bg.exact_inputs(people, zips, sales, M))
+    slack = ex.slacks(keep)
+    assert all(0.05 < float(x) < 0.06 for x in slack), slack                                          # $0.0525 each, exactly
+    assert not ex.certifies(C, np.array([1.0, 1.0, 1.0])) and not ex.certifies(C, np.zeros(3))
+    # a real shortfall is still proved, on the same exact check: one contested ZIP both sold in, no opportunity (the 'infeasible state' above)
+    res, *_ = solve_toy(["R1", "R2"], ["20001"], {"20001": set()}, {"20001": {"R1": 100.0, "R2": 100.0}}, {"20001": 0.0})
+    assert res.status == "INFEASIBLE"
+    Ux = [[Fraction(49)], [Fraction(49)]]
+    ex = nash.Exact(None, None, (Ux, [Fraction(133, 2)] * 2))
+    assert ex.certifies(np.ones((2, 1), bool), np.array([0.5, 0.5])) and not ex.certifies(np.ones((2, 1), bool), np.array([0.0, 0.0]))
+
+
+def test_a_tie_within_the_rounding_bound_is_uncertain_unless_the_exact_sales_prove_it():
+    """The reviewer's cyclic case: three ZIPs, each person sold $62.37 in their own and $5.67 in the next person's, no opportunity.  Exactly (decimals from the sales, the owner's 0.70 / 0.28 / 0.665)
+    each person's reserve equals what their own ZIP gives, 45.2466: slack 0, not > 0.  In floats it is ~7e-15 either way; the old code called that OPTIMAL.  Now NUMERICALLY UNCERTAIN and nothing is
+    shipped, in the enumeration and in the search; the same ZIPs with $0.01 more of each person's own sales are strictly met and OPTIMAL."""
+    zs = ["30001", "30002", "30003"]
+    adj = {z: set(zs) - {z} for z in zs}
+    sales = {zs[k]: {f"R{k + 1}": 62.37, f"R{(k - 1) % 3 + 1}": 5.67} for k in range(3)}
+    M = dict.fromkeys(zs, 0.0)
+    people = ["R1", "R2", "R3"]
+    Ux, dx = bg.exact_inputs(people, zs, sales, M)
+    assert [Ux[k][k] - dx[k] for k in range(3)] == [0, 0, 0] and all(float(dx[k]) == 45.2466 for k in range(3))
+    for limit in (nash.ENUM_LIMIT, 0):
+        old = nash.ENUM_LIMIT
+        nash.ENUM_LIMIT = limit
+        try:
+            res, owner, d, g, _ = bg.solve_state(people, zs, adj, {}, sales, M)
+        finally:
+            nash.ENUM_LIMIT = old
+        assert res.status == nash.UNCERTAIN and not res.feasible and owner == {}, (limit, res.status, res.note)
+    sales2 = {zs[k]: {f"R{k + 1}": 62.38, f"R{(k - 1) % 3 + 1}": 5.67} for k in range(3)}                  # a cent more of their own: slack 0.007 - 0.00665 > 0
+    res, owner, *_ = bg.solve_state(people, zs, adj, {}, sales2, M)
+    assert res.status == "OPTIMAL" and res.feasible and owner == dict(zip(zs, people)), (res.status, res.note)
+    zero = nash.solve(np.zeros((2, 1)), np.ones((2, 1), bool), [0.0, 0.0], ["20001"], {"20001": set()}, [set(), set()])       # a ZIP with no sales and no opportunity: g = d = 0 exactly, a tie (the rounding bound is 0)
+    assert zero.status == nash.UNCERTAIN and not zero.feasible, zero.status
+    U, C, _ = bg.utility_matrix(people, zs, sales, M)                                                   # the float slacks are noise the size of the rounding bound, not a proof either way
+    slack = np.array([U[k, k] for k in range(3)]) - 0.665 * np.array([62.37 + 5.67] * 3)
+    assert (np.abs(slack) < nash.rounding_bounds(U, 0.665 * np.array([68.04] * 3))).all()
+
+
+def test_feasible_allocations_are_ranked_by_the_true_log_objective():
+    """The reviewer's four-ZIP path, no opportunity: R1 sold $0.20 in z1 and $0.01 in z2, R2 $0.02 in z2 and $0.50 in z3, R3 $1e8 in z4.  The old smoothed objective (a linear piece below 1e-9 of the
+    largest u) ranked R1's slack of $0.00035 as nothing and gave z2 to R2: true objective 3.24746.  Connected, strictly feasible and better: z2 to R1, 5.24894.  Both the enumeration and the search must
+    return it."""
+    Zs = ["10001", "10002", "10003", "10004"]
+    path = {Zs[i]: {Zs[j] for j in (i - 1, i + 1) if 0 <= j < 4} for i in range(4)}
+    sales = {Zs[0]: {"R1": 0.20}, Zs[1]: {"R1": 0.01, "R2": 0.02}, Zs[2]: {"R2": 0.50}, Zs[3]: {"R3": 1e8}}
+    M = dict.fromkeys(Zs, 0.0)
+    for limit in (nash.ENUM_LIMIT, 0):
+        old = nash.ENUM_LIMIT
+        nash.ENUM_LIMIT = limit
+        try:
+            res, owner, d, g, _ = bg.solve_state(["R1", "R2", "R3"], Zs, path, {}, sales, M)
+        finally:
+            nash.ENUM_LIMIT = old
+        assert res.status == ("OPTIMAL" if limit else "LOCAL") and res.feasible, (limit, res.status)
+        assert owner == {Zs[0]: "R1", Zs[1]: "R1", Zs[2]: "R2", Zs[3]: "R3"}, (limit, owner)
+        assert abs(sum(math.log(g[k] - d[k]) for k in g) - 5.24894) < 1e-5, (limit, g, d)
+    assert nash.better(nash.score([2.0, 1.0], [1.0, 0.5]), nash.score([1.0, 0.0], [1.0, 0.5]))         # a met reserve beats a broken one whatever the logs
+    assert abs(nash.score([1.0, 4.0], [0.0, 0.0])[2] - math.log(4.0)) < 1e-15                          # the logs are the true logs, no smoothing, however small the slack
+    assert abs(nash.score([1e-300, 1.0], [0.0, 0.0])[2] - math.log(1e-300)) < 1e-9
+
+
+def test_the_audits_tau_is_the_configured_tau_and_agrees_with_extra_tau_share():
+    """The reviewer's isolated toy: a detached piece of $100 in a channel of $1.25B target.  The old synthetic K = max(1, round($ / tau)) = 1 made the audit's tau the channel's whole $ (0.0714 tau in
+    M1_REASON) while EXTRA_TAU_SHARE said 8e-08.  Now the audit's tau is TAU[c] exactly and the two agree, for every FAIL row."""
+    with tempfile.TemporaryDirectory() as tmp:
+        _, res, _, _ = toy_run(tmp, isolated=True)
+    fail = [r for r in res["summary"] if r["STATE"] == "AA" and r["M1_TERRITORY"] == "FAIL"]
+    assert fail
+    for r in fail:
+        shares = [float(x) for x in re.findall(r"([\d.]+(?:e-?\d+)?) τ", r["M1_REASON"])]
+        assert shares and all(math.isclose(x, float(r["EXTRA_TAU_SHARE"]), rel_tol=5e-3) for x in shares), (r["M1_REASON"], r["EXTRA_TAU_SHARE"])
+        assert float(r["EXTRA_TAU_SHARE"]) == float(f"{100.0 / bg.TAU['REGIONAL']:.6g}") < 1e-6, r["EXTRA_TAU_SHARE"]
+
+
+def test_the_ps1_takes_an_unquoted_choices_list_as_an_array_and_joins_it():
+    """PowerShell reads `-Choices wh=c12w,ca=Bprime` as an array: a [string] parameter fails to bind before Python.  The parameter is [string[]] and its pieces are joined with commas (the Python
+    side's parse_choices reads comma or space separated); the header documents it."""
+    text = (BARGAIN / "run_bargain.ps1").read_text()
+    assert "[string[]]$Choices" in text and "[string]$Choices" not in text and '($Choices -join ",")' in text
+    assert "-Choices wh=c12w,ca=Bprime" in text and "array" in text
+    assert bg.parse_choices(",".join(["wh=c12w", "ca=Bprime"])) == {"wh": "c12w", "ca": "Bprime"}

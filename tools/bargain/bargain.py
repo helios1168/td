@@ -8,7 +8,7 @@ README (what runs where).  The one line the owner types, from the repo root, aft
   territory_today.csv: scenario_maps.ps1 -All wrote them), the plan's option ledgers (results\\), and the 2025 sales, which it asks Snowflake for with
   tools/bargain/bargain_sales.sql (read-only; one connection and so one browser login, as scenario_maps.py: a script cannot take rows out of sql_session.ps1's session).
   The sales rows come back into the program's MEMORY and are never written to a file.
-* LEAVES THE PC (masked, safe to send; keys R<n> only, no sales, no name, nothing made from sales but FEASIBLE and M1): data\\safe\\bargain\\<date>\\bargain_ledger.csv and
+* LEAVES THE PC (masked, safe to send; keys R<n> only, no sales, no name, nothing made from sales but FEASIBLE and M1_TERRITORY): data\\safe\\bargain\\<date>\\bargain_ledger.csv and
   bargain_summary.csv.
 * STAYS ON THE SCREEN: data\\safe\\bargain\\<date>\\SCREEN_ONLY_bargain_names.csv holds names and the numbers made from sales: each person's sales in the state's contested ZIPs,
   d and g (the state's and channel's, repeated on each unit's row).  Everything is under data\\safe (gitignored).  The run prints the absolute path of each file.
@@ -24,9 +24,10 @@ Decided (quoted, each with its issue):
   decides them: a ledger's ZIPs are its owner's, a state with one assignee is theirs whole, with several the one assignee who holds the ZIP today when exactly one does.
 * Each bargaining unit is a connected component (the M1 adjacency) of a state's contested ZIPs in one channel.  Every territory must remain one piece (M1): the search keeps a
   person's pieces from rising (nash.py), then td/audit.py `check_m1` (the settled M1: pieces on the polygon graph AND necks, as tools/mandates runs it) judges the merged channel
-  territories.  M1 in both files is PASS only when that audit passes for the unit's people; FAIL with the reason (M1_REASON in the summary: detached pieces with their tau share,
+  territories.  M1_TERRITORY (the column of both files, never a bare "M1") is PASS only when that audit's pieces and necks pass for the unit's people; FAIL with the reason (M1_REASON in the summary: detached pieces with their tau share,
   necks with their width, opportunity only); UNVERIFIED when the audit cannot run (no polygon graph, or one without border lengths: the necks cannot be checked).  The audit's
-  coverage clauses (every ZCTA owned) are not part of the verdict: the plan leaves ZIPs open (WH is partial) and the bargaining does not own them.  N_PIECES_BEFORE says whether a
+  coverage clauses (every ZCTA owned) are not part of M1_TERRITORY: the plan leaves ZIPs open (WH is partial) and the bargaining does not own them.  They are not hidden: the summary's
+  AUDIT_FULL_MAP (the whole audit's status) and CHANNEL_ZCTAS_NO_OWNER, and the run's printed M1_TERRITORY line, carry them apart, and M1_TERRITORY is never a full-map M1 PASS.  N_PIECES_BEFORE says whether a
   person was already in several pieces; the search lets that stay and never grow.
   A state that cannot meet the reserves gets no winner (blank).
 * The plan frame (owner, 2026-12-09, DATASET_LOG "WH totals with California" and "compact WH territories"): the plan is the chosen options' ledgers, read as plan_dashboard.py reads
@@ -36,7 +37,7 @@ Decided (quoted, each with its issue):
 
 Two readings, flagged.  (1) STATUS: OPTIMAL means every assignment of the state's contested ZIPs was tried (at most nash.ENUM_LIMIT of them); LOCAL means a local optimum of single-ZIP
 moves from a growth along the adjacency and 8 seeded restarts, with NO optimality bound: a large state's split is a good answer, not a proved one (the summary's NOTE and the run's output say "LOCAL: no optimality proof" for each).
-INFEASIBLE is proved (the LP, or every assignment tried); NUMERICALLY UNCERTAIN is a reserve within float noise of g = d, which nothing ships.  (2) d is the state's (S_i(Z) over ALL its contested ZIPs) and the feasibility check is the state's, so the units of one state in one channel are solved together
+INFEASIBLE is proved (the LP's dual weights checked in exact arithmetic on the original coefficients, or every assignment tried with its float error bounded); NUMERICALLY UNCERTAIN is a reserve within float noise of g = d, which nothing ships.  (2) d is the state's (S_i(Z) over ALL its contested ZIPs) and the feasibility check is the state's, so the units of one state in one channel are solved together
 (g_i adds up over them).  A state with one unit, the usual case, is the same as solving the unit.  UNIT is the ledger's and the summary's label for the connected piece.
 
 LEDGER FORMAT (for plan_dashboard to read later as a "Bargained" choice; nothing here wires it).  bargain_ledger.csv, UTF-8, header, one row per contested ZIP and channel:
@@ -46,13 +47,14 @@ LEDGER FORMAT (for plan_dashboard to read later as a "Bargained" choice; nothing
     STATE   two letters, the state the plan puts the ZIP in
     WINNER  person key R<n>; blank when the state's reserves cannot be met (the ZIP stays "shared, not yet split")
     UNIT    <STATE>-<CHANNEL>-<n>, n counting the state's units of the channel from 1 in order of their smallest ZIP
-    M1      PASS | FAIL (a person of the unit fails the M1 audit) | UNVERIFIED (the audit cannot run) | blank when there is no winner
+    M1_TERRITORY  PASS | FAIL (a person of the unit fails the audit's pieces or necks) | UNVERIFIED (the audit cannot run) | blank when there is no winner
 
 A reader takes (ZIP, CHANNEL) -> WINNER for the ZIPs whose plan owner is SHARED and leaves every other ZIP as the plan has it.  The file is sorted by CHANNEL, STATE, ZIP and a rerun
 on the same inputs writes it byte for byte the same.  bargain_summary.csv, per UNIT and PERSON: UNIT, CHANNEL, STATE, PERSON, N_ZIPS_BEFORE (the unit's ZIPs the person holds today),
 N_ZIPS_AFTER, OPP_BEFORE_USD, OPP_AFTER_USD (the channel's opportunity $ of those ZIPs, no sales; the holders' $ before overlap, so they do not add up, the after $ do), FEASIBLE
 (YES/NO, the state's), STATUS (OPTIMAL | LOCAL | INFEASIBLE | NUMERICALLY UNCERTAIN | NOT FOUND, see nash.py), NOTE (a fixed text of the status, "LOCAL: no optimality proof" for LOCAL),
-M1 (PASS | FAIL | UNVERIFIED of the person's whole territory in the channel), M1_REASON (why, opportunity only), N_PIECES_BEFORE, N_PIECES_AFTER,
+M1_TERRITORY (PASS | FAIL | UNVERIFIED: territory geometry of the person's whole territory in the channel, coverage excluded; NOT a full-map M1), M1_REASON (why, opportunity only),
+AUDIT_FULL_MAP (the status of the whole check_m1, coverage included: it can be FAIL where every M1_TERRITORY passes), CHANNEL_ZCTAS_NO_OWNER (the audit's coverage count for the channel), N_PIECES_BEFORE, N_PIECES_AFTER,
 EXTRA_TAU_SHARE (the $ outside their main piece over the channel's target tau: NATIONAL and REGIONAL $1.25B, WH $1.0B).
 """
 import collections
@@ -61,6 +63,7 @@ import gzip
 import os
 import re
 import sys
+from fractions import Fraction
 
 import networkx as nx
 import numpy as np
@@ -77,6 +80,7 @@ from nway import model  # noqa: E402
 THETA, LAM = 0.40, 0.30
 C1, C2 = 1.0 - LAM, THETA * (1.0 - LAM)                        # 0.70, 0.28
 ALPHA = 0.665                                                  # c1 x (1 - 0.05), #149 2026-11-19
+EXACT = dict(c1=Fraction(70, 100), c2=Fraction(28, 100), lam=Fraction(30, 100), alpha=Fraction(665, 1000))      # the same four, as the decimals the owner wrote (nash.py's exact checks)
 
 # ---- the plan, as plan_dashboard.py has it (tests/test_bargain.py checks these against it)
 BASE_SCENARIO, EST, DATE = "CA1_R105R", "CRBG", "2026-12-08"
@@ -95,9 +99,9 @@ TX_STATE, TX_PERSON = "TX", "R105"
 OPEN, SHARED = "OPEN", "SHARED"                              # an owner that is not a person: no one can cover it, several assigned and not yet split
 RULE_CSV = os.path.join(ROOT, "tools", "channel_rule.csv")
 
-LEDGER_COLS = ["ZIP", "CHANNEL", "STATE", "WINNER", "UNIT", "M1"]
-SUMMARY_COLS = ["UNIT", "CHANNEL", "STATE", "PERSON", "N_ZIPS_BEFORE", "N_ZIPS_AFTER", "OPP_BEFORE_USD", "OPP_AFTER_USD", "FEASIBLE", "STATUS", "NOTE", "M1", "M1_REASON",
-                "N_PIECES_BEFORE", "N_PIECES_AFTER", "EXTRA_TAU_SHARE"]
+LEDGER_COLS = ["ZIP", "CHANNEL", "STATE", "WINNER", "UNIT", "M1_TERRITORY"]
+SUMMARY_COLS = ["UNIT", "CHANNEL", "STATE", "PERSON", "N_ZIPS_BEFORE", "N_ZIPS_AFTER", "OPP_BEFORE_USD", "OPP_AFTER_USD", "FEASIBLE", "STATUS", "NOTE", "M1_TERRITORY", "M1_REASON",
+                "AUDIT_FULL_MAP", "CHANNEL_ZCTAS_NO_OWNER", "N_PIECES_BEFORE", "N_PIECES_AFTER", "EXTRA_TAU_SHARE"]
 NAMES_COLS = ["UNIT", "CHANNEL", "STATE", "PERSON", "NAME", "SALES_IN_STATE_CONTESTED_ZIPS", "D", "G", "G_MINUS_D", "NOTE"]
 
 
@@ -364,13 +368,30 @@ def utility_matrix(people, zips, sales, M):
     return U, model.candidate_matrix(G, zips, people), S
 
 
+def exact_inputs(people, zips, sales, M):
+    """(U, d) of utility_matrix as Fractions, from the sales and opportunity as given (each float read as its shortest decimal, 62.37 is 6237/100) and the owner's decimals: u_k(z) = c1 S_k +
+    c2 (T - S_k) + lam M, T the ZIP's whole book (the unowned part is captured at c2, as utility_matrix has it), d_k = alpha S_k(Z).  nash.py checks strict g > d on these, not on the floats."""
+    q = lambda x: Fraction(repr(float(x)))
+    ex = EXACT
+    U, S = [[] for _ in people], [Fraction(0)] * len(people)
+    for z in zips:
+        book = sales.get(z, {})
+        T = sum((q(v) for v in book.values()), Fraction(0))
+        m = q(M.get(z, 0.0))
+        for k, p in enumerate(people):
+            s = q(book.get(p, 0.0))
+            U[k].append(ex["c1"] * s + ex["c2"] * (T - s) + ex["lam"] * m)
+            S[k] += s
+    return U, [ex["alpha"] * s for s in S]
+
+
 def solve_state(people, zips, adj, base, sales, M):
     """The bargaining of one state in one channel: `zips` its contested ZIPs (all its units), `base` {person: set of ZIPs they own in the channel already}.
     Returns (nash.Result, owner {ZIP: person key}, d {person: D}, g {person: G}, sales {person: S_i(Z)}); owner is empty when the reserves cannot be met."""
     U, C, S = utility_matrix(people, zips, sales, M)
     s_z = S.sum(1)
     d = ALPHA * s_z
-    res = nash.solve(U, C, d, zips, adj, [set(base.get(p, ())) for p in people])
+    res = nash.solve(U, C, d, zips, adj, [set(base.get(p, ())) for p in people], exact=lambda: exact_inputs(people, zips, sales, M))
     owner = {z: people[i] for z, i in (res.owner or {}).items()}
     g = dict(zip(people, res.g)) if res.g is not None else {}
     return res, owner, dict(zip(people, d)), g, dict(zip(people, s_z))
@@ -386,21 +407,27 @@ def pieces_of(owner, adj, mass, tau):
 
 
 M1_COVERAGE = re.compile(r"^(NATIONAL|WH|REGIONAL): (\d+ of \d+ ZCTAs have no owner|\d+ ZCTAs of \w+ have no owner)$")      # check_m1's "every ZCTA is owned" items: the plan leaves ZIPs open
+NO_OWNER = re.compile(r"^(NATIONAL|WH|REGIONAL): (\d+) of \d+ ZCTAs have no owner$")
 
 
 def audit_m1(channel_owner, M, graph):
     """The settled M1 (td.audit.check_m1: pieces on the polygon graph and the necks, as tools/mandates runs it) on the merged channel territories: one Cell per vertex of `graph` and
-    channel (a blank district where no one owns it, its opportunity M[c][ZIP] as the mass), k = the channel's $ / TAU[c] so the audit's tau is the plan's.  Returns {"by": {(channel, person): [item]},
-    "verified": the necks could be checked, "summary": the audit's own line, "status": its status}; `graph` None (no polygon graph) is not verified and has no items.
-    The audit's coverage items (a ZCTA nobody owns) are not M1 of the bargained people and are dropped, and so are its mass necks ("diagnostic, not M1"); any other item that names no person stops the run."""
+    channel (a blank district where no one owns it, its opportunity M[c][ZIP] as the mass), k = the channel's $ over the graph / TAU[c] so the audit's tau is exactly the configured TAU[c]
+    (the audit divides the channel's $ by k; a rounded K would change every piece's tau share).  Returns {"by": {(channel, person): [item]}, "verified": the necks could be checked,
+    "summary": the audit's own line, "status": the audit's FULL status (coverage included), "no_owner": {channel: ZCTAs of the channel nobody owns}, "counts": the audit's counts};
+    `graph` None (no polygon graph) is not verified and has no items.  The by-person items are the territory geometry (pieces and necks) and nothing else: the audit's coverage items
+    (a ZCTA nobody owns) are not M1 of the bargained people and are kept apart (`no_owner`, `status`), and so are its mass necks ("diagnostic, not M1"); any other item that names no person stops the run."""
     from td import audit
     if graph is None:
-        return dict(by={}, verified=False, summary="no polygon graph: M1 is not checked", status="unverified")
+        return dict(by={}, verified=False, summary="no polygon graph: M1 is not checked", status="unverified", no_owner={}, counts={})
     cells = [audit.Cell(z, c, c, channel_owner[c].get(z, ""), float(M[c].get(z, 0.0))) for c in CHANNELS for z in graph["vertices"]]
-    chans = {c: audit.Channel(max(1, round(sum(M[c].values()) / TAU[c]))) for c in CHANNELS}
+    vertices = set(graph["vertices"])
+    chans = {c: audit.Channel(sum(v for z, v in M[c].items() if z in vertices) / TAU[c] or 1) for c in CHANNELS}      # k = the channel's $ / tau: the audit's tau is TAU[c]
     chk = audit.check_m1(audit.Run(cells=cells, channels=chans, polygon=graph))
-    by = collections.defaultdict(list)
+    by, no_owner = collections.defaultdict(list), dict.fromkeys(CHANNELS, 0)
     for it in chk.items:
+        if (m := NO_OWNER.match(it)):
+            no_owner[m.group(1)] = int(m.group(2))
         if audit.MASS_NECK in it or M1_COVERAGE.match(it):
             continue
         head, _, rest = it.partition(": ")
@@ -408,7 +435,7 @@ def audit_m1(channel_owner, M, graph):
         if ch not in CHANNELS or not person:
             raise RuntimeError(f"td.audit.check_m1 returned an item the bargaining cannot attribute to a person: {it!r}")
         by[ch, person].append(rest)
-    return dict(by=dict(by), verified=chk.counts.get("necks") is not None, summary=chk.summary, status=chk.status)
+    return dict(by=dict(by), verified=chk.counts.get("necks") is not None, summary=chk.summary, status=chk.status, no_owner=no_owner, counts=dict(chk.counts))
 
 
 def m1_of(m1, c, p, n_pieces):
@@ -459,7 +486,9 @@ def bargain(inp, sales, adj, only=None, graph=None):
         channel_owner[c] = won
         solved_all[c] = (solved, after, before_pieces)
     m1 = audit_m1(channel_owner, M, graph)
-    report.append(f"M1 audit (td.audit.check_m1, the necks included): {m1['summary']}")
+    report.append(f"M1_TERRITORY = pieces and necks of the bargained people (td.audit.check_m1 geometry, coverage excluded: the plan leaves ZIPs open); NOT a full-map M1 verdict.  "
+                  f"Full audit status {m1['status'].upper()}, coverage apart: {sum(m1['no_owner'].values())} channel ZCTAs with no owner ({', '.join(f'{c} {n}' for c, n in m1['no_owner'].items())}), "
+                  f"{m1['counts'].get('no_row', 0)} (ZCTA, fine channel) cells with no row.  The audit's line: {m1['summary']}")
     local = [f"{c} {s}" for c in CHANNELS for s, (res, *_) in solved_all[c][0].items() if res.status == "LOCAL"]
     if local:
         report.append(f"{len(local)} state-channels {nash.LOCAL_NOTE} (a good split, not a proved best): {', '.join(local)}")
@@ -472,7 +501,7 @@ def bargain(inp, sales, adj, only=None, graph=None):
                 v = {p: m1_of(m1, c, p, after.get(p, (0, 0.0))[0]) for p in people} if res.feasible else {}
                 unit_m1 = "" if not res.feasible else "FAIL" if any(x == "FAIL" for x, _ in v.values()) else "UNVERIFIED" if any(x == "UNVERIFIED" for x, _ in v.values()) else "PASS"
                 for z in unit:
-                    ledger.append({"ZIP": z, "CHANNEL": c, "STATE": s, "WINNER": owner.get(z, ""), "UNIT": uid, "M1": unit_m1})
+                    ledger.append({"ZIP": z, "CHANNEL": c, "STATE": s, "WINNER": owner.get(z, ""), "UNIT": uid, "M1_TERRITORY": unit_m1})
                 for p in people:
                     held = [z for z in unit if p in inp["held"].get(z, ())]
                     gets = [z for z in unit if owner.get(z) == p]
@@ -481,7 +510,8 @@ def bargain(inp, sales, adj, only=None, graph=None):
                                     "OPP_BEFORE_USD": f"{sum(M[c].get(z, 0.0) for z in held):.2f}",
                                     "OPP_AFTER_USD": f"{sum(M[c].get(z, 0.0) for z in gets):.2f}" if res.feasible else "",
                                     "FEASIBLE": "YES" if res.feasible else "NO", "STATUS": res.status, "NOTE": res.note,
-                                    "M1": v[p][0] if res.feasible else "", "M1_REASON": v[p][1] if res.feasible else "",
+                                    "M1_TERRITORY": v[p][0] if res.feasible else "", "M1_REASON": v[p][1] if res.feasible else "",
+                                    "AUDIT_FULL_MAP": m1["status"].upper(), "CHANNEL_ZCTAS_NO_OWNER": m1["no_owner"].get(c, ""),
                                     "N_PIECES_BEFORE": before_pieces.get(p, (0, 0.0))[0], "N_PIECES_AFTER": pa[0] if res.feasible else "",
                                     "EXTRA_TAU_SHARE": f"{pa[1]:.6g}" if res.feasible else ""})
                     names.append({"UNIT": uid, "CHANNEL": c, "STATE": s, "PERSON": p, "NAME": inp.get("names", {}).get(p, ""),
