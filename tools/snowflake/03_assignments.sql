@@ -159,6 +159,8 @@ INSERT INTO ssdb_integration.lr_strategy.tmp_m_edit (holder, kept, role, assigne
 INSERT INTO ssdb_integration.lr_strategy.tmp_m_edit (holder, kept, role, assigned_states, scenario) VALUES ('R47', NULL, 'NATIONAL', NULL, 'CA1_R105R');
 INSERT INTO ssdb_integration.lr_strategy.tmp_m_edit (holder, kept, role, assigned_states, scenario) VALUES ('R108', NULL, 'WIFI', NULL, 'CA1_R105R');
 INSERT INTO ssdb_integration.lr_strategy.tmp_m_edit (holder, kept, role, assigned_states, scenario) VALUES ('R105', NULL, 'WIFI', NULL, 'CA1_R105R');
+--owner, 2026-12-09, issue 154: R13 off the shortlist, in every scenario (SCENARIO NULL); KEPT N beats the sheet's Y (key edits are the later block)
+INSERT INTO ssdb_integration.lr_strategy.tmp_m_edit (holder, kept, role, assigned_states, scenario) VALUES ('R13', 'N', NULL, NULL, NULL);
 --key edits: end
 --every edit so far that is not the sheet's came from the key edits block: mark it, so the owner edits below win over it
 UPDATE ssdb_integration.lr_strategy.tmp_m_edit SET note = 'KEY' WHERE note IS NULL;

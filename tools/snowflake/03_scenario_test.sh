@@ -23,15 +23,15 @@ CREATE TABLE ssdb_integration.lr_strategy.terr_t (source TEXT, name TEXT, zip_co
   clean_name TEXT, clean_id TEXT);
 INSERT INTO ssdb_integration.lr_strategy.terr_t (source, name, zip_code, state, channel, clean_name) VALUES
   ('CRBG','Lee, Ann','90001','CA','WH',NULL), ('EQH','Bo Ray','90002','CA','FI',NULL), ('EQH','Cy Day','75001','TX','WH',NULL),
-  ('EQH','Dee Fox','10001','NY','WH',NULL), ('CRBG','Eve Ng','10002','NY','FI',NULL);
+  ('EQH','Dee Fox','10001','NY','WH',NULL), ('CRBG','Eve Ng','10002','NY','FI',NULL), ('EQH','Fay Gu','77001','TX','WH',NULL);
 CREATE TABLE ssdb_integration.lr_strategy.sheet_t (name TEXT, state TEXT, comment TEXT, channel TEXT);
 INSERT INTO ssdb_integration.lr_strategy.sheet_t VALUES
   ('Ann Lee or Bo Ray','California',NULL,'NATIONAL'), ('Bo Ray or Ann Lee','California',NULL,'REGIONAL'),
-  ('Cy Day','Texas',NULL,'NATIONAL'), ('Cy Day','Texas',NULL,'REGIONAL'), ('Dee Fox','New York',NULL,'REGIONAL');
+  ('Cy Day','Texas',NULL,'NATIONAL'), ('Cy Day','Texas',NULL,'REGIONAL'), ('Dee Fox','New York',NULL,'REGIONAL'), ('Fay Gu','Texas',NULL,'WH');
 CREATE MACRO UUID_STRING(ns, nm) AS md5(ns || nm);
 CREATE TABLE ssdb_integration.lr_strategy.hk_t (source TEXT, holder_id TEXT, holder_n INTEGER, first_seen TIMESTAMP);
 INSERT INTO ssdb_integration.lr_strategy.hk_t SELECT source, UUID_STRING('6ba7b810-9dad-11d1-80b4-00c04fd430c8', nm), n, now()
-FROM (VALUES ('CRBG','LEE, ANN',47), ('EQH','BO RAY',108), ('EQH','CY DAY',105), ('EQH','DEE FOX',7), ('CRBG','EVE NG',3)) v(source, nm, n);
+FROM (VALUES ('CRBG','LEE, ANN',47), ('EQH','BO RAY',108), ('EQH','CY DAY',105), ('EQH','DEE FOX',7), ('CRBG','EVE NG',3), ('EQH','FAY GU',13)) v(source, nm, n);
 SQL
 sed -e "s/LISTAGG(\([a-z]*\), ' ') WITHIN GROUP (ORDER BY [a-z]*)/string_agg(\1, ' ' ORDER BY \1)/" \
     -e "s/\\\\\\\\s+', ' ')/\\\\s+', ' ', 'g')/g" -e "s/\\\\\\\\s/\\\\s/g" -e "s/', '|')/', '|', 'g')/" \
@@ -46,7 +46,7 @@ $3/" -e "s/^--key edits: end\$/$4/" \
     -e 's/IDENTIFIER(\$sheet_tbl)/ssdb_integration.lr_strategy.sheet_t/g' \
     -e 's/IDENTIFIER(\$holder_tbl)/ssdb_integration.lr_strategy.hk_t/' \
     -e 's/IDENTIFIER(\$terr_tbl)/ssdb_integration.lr_strategy.terr_t/' \
-    -e 's/IDENTIFIER(\$assign_tbl)/ssdb_integration.lr_strategy.assign_t/' "$here/03_assignments.sql"
+    -e 's/IDENTIFIER(\$assign_tbl)/ssdb_integration.lr_strategy.assign_t/' "${src:-$here/03_assignments.sql}"
 cat <<SQL
 CREATE MACRO chk(name, got, want) AS CASE WHEN got IS NOT DISTINCT FROM want THEN 'ok'
   ELSE error(name || ': got ' || COALESCE(CAST(got AS VARCHAR), 'NULL') || ', want ' || CAST(want AS VARCHAR)) END;
@@ -64,13 +64,14 @@ SQL
 ins='INSERT INTO ssdb_integration.lr_strategy.tmp_m_edit (holder, kept, role, assigned_states, scenario) VALUES'
 none=''
 # Hand-worked rosters.  Eve Ng holds FI only, is not on the sheet: KEPT N, default role WIFI.  Dee Fox: one REGIONAL row, EDITED.
+# Fay Gu (R13) is on the sheet as WH in TX: the file's key edit R13 KEPT N, SCENARIO NULL, makes her N, role WH and state TX from the sheet, in every case below.
 # Ann/Bo/Cy have two sheet rows with two roles: TWO ANSWERS, and the table shows MAX of the two roles, WIFI.
 tail_='CRBG|Eve Ng|N|WIFI||EDITED'
-T_NONE="$tail_ / CRBG|Lee, Ann|Y|WIFI|CA|TWO ANSWERS IN ONE EDIT STATEMENT / EQH|Bo Ray|Y|WIFI|CA|TWO ANSWERS IN ONE EDIT STATEMENT / EQH|Cy Day|Y|WIFI|TX|TWO ANSWERS IN ONE EDIT STATEMENT / EQH|Dee Fox|Y|WIFI|NY|EDITED"
+T_NONE="$tail_ / CRBG|Lee, Ann|Y|WIFI|CA|TWO ANSWERS IN ONE EDIT STATEMENT / EQH|Bo Ray|Y|WIFI|CA|TWO ANSWERS IN ONE EDIT STATEMENT / EQH|Cy Day|Y|WIFI|TX|TWO ANSWERS IN ONE EDIT STATEMENT / EQH|Dee Fox|Y|WIFI|NY|EDITED / EQH|Fay Gu|N|WH|TX|EDITED"
 # Ann, Bo are in or-cells: EDITED (EITHER); Cy has plain rows: EDITED.
-T_CA1N="$tail_ / CRBG|Lee, Ann|Y|NATIONAL|CA|EDITED (EITHER) / EQH|Bo Ray|Y|WIFI|CA|EDITED (EITHER) / EQH|Cy Day|Y|NATIONAL|TX|EDITED / EQH|Dee Fox|Y|WIFI|NY|EDITED"
-T_CA2N="$tail_ / CRBG|Lee, Ann|Y|WIFI|CA|EDITED (EITHER) / EQH|Bo Ray|Y|NATIONAL|CA|EDITED (EITHER) / EQH|Cy Day|Y|NATIONAL|TX|EDITED / EQH|Dee Fox|Y|WIFI|NY|EDITED"
-T_CA1R="$tail_ / CRBG|Lee, Ann|Y|NATIONAL|CA|EDITED (EITHER) / EQH|Bo Ray|Y|WIFI|CA|EDITED (EITHER) / EQH|Cy Day|Y|WIFI|TX|EDITED / EQH|Dee Fox|Y|WIFI|NY|EDITED"
+T_CA1N="$tail_ / CRBG|Lee, Ann|Y|NATIONAL|CA|EDITED (EITHER) / EQH|Bo Ray|Y|WIFI|CA|EDITED (EITHER) / EQH|Cy Day|Y|NATIONAL|TX|EDITED / EQH|Dee Fox|Y|WIFI|NY|EDITED / EQH|Fay Gu|N|WH|TX|EDITED"
+T_CA2N="$tail_ / CRBG|Lee, Ann|Y|WIFI|CA|EDITED (EITHER) / EQH|Bo Ray|Y|NATIONAL|CA|EDITED (EITHER) / EQH|Cy Day|Y|NATIONAL|TX|EDITED / EQH|Dee Fox|Y|WIFI|NY|EDITED / EQH|Fay Gu|N|WH|TX|EDITED"
+T_CA1R="$tail_ / CRBG|Lee, Ann|Y|NATIONAL|CA|EDITED (EITHER) / EQH|Bo Ray|Y|WIFI|CA|EDITED (EITHER) / EQH|Cy Day|Y|WIFI|TX|EDITED / EQH|Dee Fox|Y|WIFI|NY|EDITED / EQH|Fay Gu|N|WH|TX|EDITED"
 # the result's rows to fix and flags: none for a defined scenario; the undefined one first
 case_ none '' "$none" "$none" "$T_NONE" '' 'TWO ANSWERS IN ONE EDIT STATEMENT'
 case_ ca1_r105n 'CA1_R105N' "$none" "$none" "$T_CA1N" '' 'EDITED'
@@ -98,4 +99,8 @@ un="$ins ('R999', 'Y', 'WH', NULL, NULL); $ins ('R998', 'Y', 'WH', NULL, 'CA2_R1
 case_ unmatched_ca1 'CA1_R105N' "$none" "$un" "$T_CA1N" 'EDIT NOT MATCHED: NO SUCH WHOLESALER|KEY|R999' 'EDIT NOT MATCHED: NO SUCH WHOLESALER'
 case_ unmatched_ca2 'CA2_R105N' "$none" "$un" "$T_CA2N" 'EDIT NOT MATCHED: NO SUCH WHOLESALER|KEY|R998 / EDIT NOT MATCHED: NO SUCH WHOLESALER|KEY|R999' 'EDIT NOT MATCHED: NO SUCH WHOLESALER'
 case_ unmatched_none '' "$none" "$un" "$T_NONE" 'EDIT NOT MATCHED: NO SUCH WHOLESALER|KEY|R999' 'EDIT NOT MATCHED: NO SUCH WHOLESALER'
+# mutation: without the R13 key edit Fay Gu is Y (the sheet's), so the first check must fail
+src=$(mktemp); grep -v "VALUES ('R13'," "$here/03_assignments.sql" > "$src"
+if (case_ mutated none "$none" "$none" "$T_NONE" '' 'TWO ANSWERS IN ONE EDIT STATEMENT') 2>/dev/null; then echo "03_scenario_test: mutation (R13 edit removed) not caught"; rm -f "$src"; exit 1; fi
+rm -f "$src"; src=
 echo "03_scenario_test: ok"
