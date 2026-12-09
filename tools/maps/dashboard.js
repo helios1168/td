@@ -1,7 +1,8 @@
 // tools/maps/dashboard.js (issue #153): the dashboard's page.  It reads the data dashboard.py embedded (P), keeps its state in the
 // URL hash (S), and computes every number on screen from the cells of the chosen view, scenario and estimate (compute), so the map,
-// the totals and the tables cannot disagree.  Three views (S.of): the preliminary assignment ("new": 07's classes as the page's four,
-// P.classes), and each firm's territories today (a ZIP's holder is the holder of firm x ZIP x channel, by status or by person).
+// the totals and the tables cannot disagree.  Four views (S.of): the preliminary assignment ("new": 07's classes as the page's four,
+// P.classes), each firm's territories today (a ZIP's holder is the holder of firm x ZIP x channel, by status or by person) and the WH plans
+// ("wh", #154: each ZIP in its WH territory, the territory's WH $ worked out here from the run's cells under the channel rule of #155).
 // A person is an index into P.keys; names, when the run gave any, are shown next to keys.
 const $ = (id) => document.getElementById(id);
 const P = JSON.parse($('data').textContent);
@@ -18,10 +19,12 @@ const CH_OF_ROLE = Object.fromEntries(Object.entries(P.roleOf).map(([c, r]) => [
 const ROLE_WORD = {NATIONAL: 'national', WIFI: 'regional', WH: 'WH', FI: 'FI'};
 const VIEWS = {fill: 'What changes', gap: 'Largest class', terr: 'Person'};
 const TBY = {status: 'Status', person: 'Person'};
-const TABS = {people: 'Wholesalers', pairs: 'Contested pairs', states: 'By state'};
+const TABS = {people: 'Wholesalers', pairs: 'Contested pairs', states: 'By state', wh: 'WH territories', gives: 'What regional gives up'};
+const WH_TABS = ['wh', 'gives'];
 const SHARED = '#E0E0FB', CONTESTED = '#20113E', NOBODY = '#F2F2F2';                            // by person: a split not held by one assignee, two or more holders, no holder
 const ST = P.states, SIX = new Map(ST.map((s, i) => [s.id, i]));
 const HAS_SALES = P.sales.k.length > 0;
+const WHP = P.wh || null;                                                                        // the WH plans, when the build had them
 
 // ---- the places a focus can be: CONUS, the census regions and divisions, the states
 const AREAS = new Map([['CONUS', {label: 'CONUS', kind: 'the 48 states and DC', states: new Set(ST.keys()), up: null}]]);
@@ -36,17 +39,24 @@ for (const [i, s] of ST.entries()) if (!AREAS.has(s.id)) AREAS.set(s.id, {label:
 const boxOf = (states) => [...states].reduce((b, i) => [Math.min(b[0], ST[i].box[0]), Math.min(b[1], ST[i].box[1]), Math.max(b[2], ST[i].box[2]), Math.max(b[3], ST[i].box[3])], [180, 90, -180, -90]);
 
 // ---- state: the URL hash, only what differs from the default (the estimate's default is the view's own firm)
-const DEF = {of: 'new', sc: P.scenarios[0], est: P.ests[0], view: 'fill', ch: 'ALL', tch: TCH[0] || '', tby: 'status', focus: 'CONUS', sel: '', by: 'assigned', cls: '', diff: '', sold: '', tab: 'people'};
+const DEF = {of: 'new', sc: P.scenarios[0], est: P.ests[0], view: 'fill', ch: 'ALL', tch: TCH[0] || '', tby: 'status', focus: 'CONUS', sel: '', by: 'assigned', cls: '', diff: '', sold: '', tab: 'people', plan: WHP ? WHP.plans[0].id : '', wt: ''};
 const S = {...DEF};
 const defEst = (of) => P.ests.includes(of) ? of : P.ests[0];
-const VALID = {of: (v) => v === 'new' || FIRMS.includes(v), sc: (v) => P.scenarios.includes(v), est: (v) => P.ests.includes(v), view: (v) => v in VIEWS,
+const VALID = {of: (v) => v === 'new' || v === 'wh' && !!WHP || FIRMS.includes(v), sc: (v) => P.scenarios.includes(v), est: (v) => P.ests.includes(v), view: (v) => v in VIEWS,
   ch: (v) => v === 'ALL' || CH_SHOW.includes(v), tch: (v) => TCH.includes(v), tby: (v) => v in TBY, focus: (v) => AREAS.has(v), by: (v) => v === 'assigned' || v === 'held',
   cls: (v) => v === '' || CLS[+v] !== undefined, diff: (v) => v === '' || v === '1', sold: (v) => v === '' || v === '1' && HAS_SALES, tab: (v) => v in TABS,
+  plan: (v) => !!WHP && WHP.plans.some((p) => p.id === v), wt: (v) => v === '' || !!WHP && WHP.terr.includes(v),
   sel: (v) => v === '' || /^\d{5}$/.test(v) || v.split('-').every((k) => P.keys.includes(k)) && v.split('-').length <= 2};
-const today = () => S.of !== 'new';
+const isWh = () => S.of === 'wh';
+const today = () => S.of !== 'new' && !isWh();
 function setState(patch) {
   for (const [k, v] of Object.entries(patch)) if (k in DEF) S[k] = VALID[k](v) ? v : DEF[k];
-  if (today()) {                                // a firm's territories today: no pairs, no scenario differences
+  if (!isWh()) { if (WH_TABS.includes(S.tab)) S.tab = 'people'; S.wt = ''; }
+  if (isWh()) {                                 // the WH plans: a ZIP or a territory can be picked; no person, class, difference or sales
+    if (!WH_TABS.includes(S.tab)) S.tab = 'wh';
+    if (!/^\d{5}$/.test(S.sel)) S.sel = '';
+    S.cls = ''; S.diff = ''; S.sold = '';
+  } else if (today()) {                                // a firm's territories today: no pairs, no scenario differences
     if (S.tab === 'pairs') S.tab = 'people';
     if (S.sel.includes('-')) S.sel = '';
     S.diff = '';
@@ -62,14 +72,17 @@ function readHash() {
   if (!('est' in q)) S.est = defEst(S.of);
 }
 function writeHash() {
-  const q = new URLSearchParams(Object.entries(S).filter(([k, v]) => v !== (k === 'est' ? defEst(S.of) : DEF[k])));
+  const q = new URLSearchParams(Object.entries(S).filter(([k, v]) => v !== (k === 'est' ? defEst(S.of) : k === 'tab' && isWh() ? 'wh' : DEF[k])));
   const h = q.toString();
   if (location.hash.slice(1) !== h) history.replaceState(null, '', h ? '#' + h : location.pathname + location.search);
 }
 function go(patch) {                             // one door for every control: change the state, redraw
   const before = {...S};
-  for (const k of ['sel', 'cls', 'diff', 'sold']) if (k in patch && patch[k] === S[k] && Object.keys(patch).length === 1) patch[k] = '';      // a second press lets go
-  if ('of' in patch && patch.of !== S.of) patch = {est: defEst(patch.of), cls: '', ...patch};       // another view: its own firm's estimate, no class kept
+  for (const k of ['sel', 'cls', 'diff', 'sold', 'wt']) if (k in patch && patch[k] === S[k] && Object.keys(patch).length === 1) patch[k] = '';      // a second press lets go
+  if ('of' in patch && patch.of !== S.of) {       // another view: its own firm's estimate, no class kept; the WH plans on the scenario they were made on
+    patch = {est: defEst(patch.of), cls: '', ...patch};
+    if (patch.of === 'wh' && WHP && !('sc' in patch) && P.scenarios.includes(WHP.scenario)) patch.sc = WHP.scenario;
+  }
   setState(patch);
   writeHash();
   render(before);
@@ -229,6 +242,85 @@ function computeToday() {                         // a firm's territories today:
   return D;
 }
 
+// ---- the WH plans (#154, #155): each ZIP in its WH territory (the plans' ledgers: P.wh), the territory's WH $ worked out here from the cells of
+// the chosen scenario and estimate under the channel rule (tools/channel_rule.csv, wh_grow.takes_wh): a wirehouse dollar (NEW_DIST WH, or Wells WH
+// where no national is assigned in the state) is WH $ in every state with a WH person in the plan (all but P.wh.noWh).  The ledgers are fixed to the
+// data they were made on (P.wh.data): a ZIP of this run that is not in them is "not in the plan", never dropped.
+const WH_OUT = '#EC602F', WH_NONE = '#C9C9C9';        // a ZIP with WH $ that is in no territory; a state with no WH person
+const NOWH = new Set(WHP ? WHP.noWh.map((st) => SIX.get(st)).filter((i) => i !== undefined) : []);
+const takesWh = (dist, national, has) => has && (dist === 'WH' || dist === 'WELLS WH' && !national);
+const natStates = memo((sc) => {                 // the states with a national assigned in the scenario (either estimate), as wh_grow.national_states
+  const bit = bitOf(sc), m = new Set();
+  for (const r of P.people) if (r[0] & bit && r[4] === 'NATIONAL') for (const st of String(r[5] || '').split(' ')) if (SIX.has(st)) m.add(SIX.get(st));
+  return m;
+});
+const whRun = memo((sc, est) => {                // WH $ per ZIP and by the cell's channel in the scenario; per regional person their $ and what moves to WH
+  const nat = natStates(sc), reg = P.channels.indexOf('REGIONAL'), usd = new Float64Array(NZ), by = new Float64Array(P.channels.length), per = new Map();
+  for (const i of rowsOf(sc, est)) {
+    const s = C.s[i], u = C.u[i], c = C.c[i], take = takesWh(P.dists[C.d[i]], nat.has(s), !NOWH.has(s));
+    if (take) { usd[C.z[i]] += u; by[c] += u; }
+    if (c !== reg) continue;                      // a regional cell's $ goes to the person assigned who covers it alone, else shared equally (as the people table)
+    const a = P.sets[C.a[i]], h = P.sets[C.h[i]], alone = C.j[i] === J.COVERED && h.length === 1 && a.includes(h[0]);
+    for (const k of alone ? [h[0]] : a) { const r = per.get(k) || per.set(k, {all: 0, moved: 0}).get(k), v = alone ? u : u / a.length; r.all += v; if (take) r.moved += v; }
+  }
+  return {usd, by, per};
+});
+const planT = memo((id) => Int8Array.from(WHP.plans.find((p) => p.id === id).t, (ch) => ch === '-' ? -1 : parseInt(ch, 36)));     // ZIP -> territory index, -1 none
+const whName = (t) => WHP.terr[t] + (P.names[WHP.terr[t]] ? ' ' + P.names[WHP.terr[t]] : '');
+function computeWh() {
+  const plan = WHP.plans.find((p) => p.id === S.plan), W = whRun(S.sc, S.est), T = planT(plan.id), nT = WHP.terr.length, K = plan.k;
+  const usdT = new Float64Array(nT), nz = new Int32Array(nT), st = Array.from({length: nT}, () => new Map()), outside = [], inState = new Map();
+  let all = 0;
+  for (let z = 0; z < NZ; z++) {
+    const u = W.usd[z], t = T[z];
+    all += u;
+    if (t < 0) { if (u > 0) outside.push([z, u]); continue; }
+    usdT[t] += u; nz[t]++;
+    if (WHP.s[z] >= 0) { add(st[t], WHP.s[z], u); add(inState.get(WHP.s[z]) || inState.set(WHP.s[z], new Map()).get(WHP.s[z]), t, u); }
+  }
+  const tau = all / K, lo = 0.85 * tau, hi = 1.15 * tau, owners = new Map(), planned = plan.planned[S.est] || null, rows = [];
+  for (let t = 0; t < nT; t++) for (const s of st[t].keys()) (owners.get(s) || owners.set(s, new Set()).get(s)).add(t);
+  for (let t = 0; t < nT; t++) if (nz[t]) rows.push({t, ord: t, name: WHP.terr[t], label: whName(t), usd: usdT[t], nz: nz[t], load: usdT[t] / tau, ok: usdT[t] >= lo && usdT[t] <= hi,
+    planned: planned ? planned[t] : null, states: [...st[t]].sort((a, b) => b[1] - a[1]).map(([s]) => ST[s].id + (owners.get(s).size > 1 ? ' (split)' : '')).join(', ')});
+  outside.sort((a, b) => b[1] - a[1]);
+  return {wh: true, plan, K, T, W, usd: W.usd, all, tau, lo, hi, rows, outside, inState, planTotal: sum(rows.map((r) => r.usd)), planned: planned ? sum(planned) : null};
+}
+const whPoints = memo((id) => {                  // a label point per territory: the ZIP nearest the mean of its ZIPs (so it is inside it)
+  const T = planT(id), acc = new Map(), best = new Map(), mid = (z) => [(ZBOX[z][0] + ZBOX[z][2]) / 2, (ZBOX[z][1] + ZBOX[z][3]) / 2];
+  for (let z = 0; z < NSHAPE; z++) if (T[z] >= 0) { const [x, y] = mid(z), a = acc.get(T[z]) || acc.set(T[z], [0, 0, 0]).get(T[z]); a[0] += x; a[1] += y; a[2]++; }
+  for (let z = 0; z < NSHAPE; z++) if (T[z] >= 0) {
+    const [x, y] = mid(z), a = acc.get(T[z]), d = ((x - a[0] / a[2]) * 0.75) ** 2 + (y - a[1] / a[2]) ** 2;
+    if (!best.has(T[z]) || d < best.get(T[z])[0]) best.set(T[z], [d, [x, y]]);
+  }
+  return best;
+});
+function whLabels(D) {
+  const feature = (t, pt) => ({type: 'Feature', properties: {t}, geometry: {type: 'Point', coordinates: pt}});
+  return [...whPoints(D.plan.id)].map(([t, [, pt]]) => feature(WHP.terr[t] + (P.names[WHP.terr[t]] ? '\n' + P.names[WHP.terr[t]] : ''), pt))
+    .concat([...NOWH].map((s) => feature(ST[s].id + '\nno WH territory', ST[s].pt)));
+}
+function whZip(z, card) {                        // a ZIP of the WH plan: its territory, and how each of its cells goes under the rule
+  const D = NOW, t = D.T[z], s = P.zst[z] >= 0 ? P.zst[z] : WHP.s[z], st = s >= 0 ? ST[s] : null, nat = natStates(S.sc), lines = new Map();
+  for (const i of zipRows(S.sc, S.est).get(z) || []) {
+    const dist = P.dists[C.d[i]], take = takesWh(dist, nat.has(C.s[i]), !NOWH.has(C.s[i])), key = dist + '|' + C.c[i] + '|' + take;
+    (lines.get(key) || lines.set(key, {dist, c: C.c[i], take, usd: 0}).get(key)).usd += C.u[i];
+  }
+  const all = [...lines.values()].sort((a, b) => b.usd - a.usd);
+  const where = t >= 0 ? `${sw(WHP.colour[t])}${esc(whName(t))}` : NOWH.has(s) ? `no WH territory: ${esc(st.name)} has no WH person in the plan` : D.usd[z] > 0 ? 'not in the plan' : 'in no territory, no WH $ here';
+  const head = `ZIP ${P.zips[z]}${st ? ', ' + esc(st.name) : ''}`, sub = `${usd(D.usd[z])} of WH $, ${S.est} estimate, ${esc(S.sc)}`;
+  const table = all.length ? `<table class="mini"><thead><tr><th class="l">Firm type</th><th class="l">Scenario gives it to</th><th class="l">WH plan</th><th>$MM</th></tr></thead><tbody>${
+    all.map((l) => `<tr><td class="l">${esc(l.dist)}</td><td class="l">${CH_LABEL[P.channels[l.c]]}</td><td class="l">${l.take ? '<b>WH</b>' : CH_LABEL[P.channels[l.c]]}</td><td>${mm(l.usd)}</td></tr>`).join('')}</tbody></table>`
+    : `<p class="small">No opportunity in this ZIP in ${esc(S.sc)}.</p>`;
+  if (!card) return `<h3>${head} <span class="sub">${sub}</span></h3><p>${where}</p>${table}`;
+  return `<header><div><h2>${head}</h2><p class="sub">${sub}</p></div>${closeBtn}</header><p>${where}</p>${table}
+    ${st ? `<p class="small"><button class="link" data-go="focus=${st.id}&sel=">Focus on ${esc(st.name)}</button></p>` : ''}`;
+}
+function whState(s) {
+  const per = [...(NOW.inState.get(s) || [])].sort((a, b) => b[1] - a[1]);
+  return `<h3>${esc(ST[s].name)}</h3>` + (per.length ? `<table class="mini"><tbody>${per.map(([t, v]) => `<tr><td class="l">${sw(WHP.colour[t])}${esc(whName(t))}</td><td>${usd(v)}</td></tr>`).join('')}</tbody></table>`
+    : `<p class="small">${NOWH.has(s) ? 'No WH person in the plan: no WH territory.' : 'No WH territory here.'}</p>`);
+}
+
 // The run's own totals (07's summary and pairs) against the cells, and today's cells against the same estimate: the tie-out the page shows.
 const check = memo((sc, est) => {
   const bit = bitOf(sc), e = P.ests.indexOf(est), rows = rowsOf(sc, est);
@@ -259,6 +351,10 @@ const check = memo((sc, est) => {
 // ---- the map's colours: one per ZIP, by the view
 function zipColours(D) {
   const col = new Array(NSHAPE).fill(null);
+  if (D.wh) {                                     // every ZIP in its territory's colour; a state with no WH person grey; WH $ in no territory orange
+    for (let z = 0; z < NSHAPE; z++) col[z] = D.T[z] >= 0 ? WHP.colour[D.T[z]] : D.usd[z] > 0 ? WH_OUT : NOWH.has(P.zst[z]) ? WH_NONE : null;
+    return col;
+  }
   if (D.today) {                                  // every ZIP on the map: its holder's status, or its holder
     for (let z = 0; z < NSHAPE; z++) { const k = D.zs[z], h = holders(D.H, z); col[z] = k < 0 ? null : S.tby === 'status' || k === NOONE ? STATUS[k].color : h.length > 1 ? CONTESTED : P.tcolour[h[0]]; }
     return col;
@@ -287,6 +383,10 @@ function terrWho(D) {                             // by person: the colour of a 
 }
 const SEL = () => { const v = S.sel; return /^\d{5}$/.test(v) ? {zip: P.zips.indexOf(v), code: v} : v ? {people: v.split('-').map((k) => P.keys.indexOf(k))} : {}; };
 function highlight(D) {                           // the ZIPs kept bright, or null for all: the selection, the isolated class, the scenario differences, the ZIPs with sales
+  if (D.wh) {                                     // a picked territory's ZIPs
+    const t = WHP.terr.indexOf(S.wt);
+    return t < 0 ? null : new Set(Array.from({length: NZ}, (_, z) => z).filter((z) => D.T[z] === t));
+  }
   const sets = [], sel = SEL(), inCh = (i) => C.s[i] >= 0 && (D.ch < 0 || C.c[i] === D.ch), one = sel.people && sel.people.length === 1 ? sel.people[0] : -1;
   if (sel.people) {
     const [a, b] = sel.people, s = new Set();
@@ -317,7 +417,7 @@ function highlight(D) {                           // the ZIPs kept bright, or nu
 }
 
 // ---- the map (MapLibre GL JS, vendored and embedded: no tiles, our own state and ZIP shapes)
-let map = null, painted = {col: [], dim: [], lit: false, tint: [], hover: -1, sel: -1, fit: ''};
+let map = null, painted = {col: [], dim: [], lit: false, tint: [], land: [], hover: -1, sel: -1, fit: ''};
 const ring = (a) => { const r = []; let x = 0, y = 0; for (let i = 0; i < a.length; i += 2) { x += a[i]; y += a[i + 1]; r.push([x / P.q, y / P.q]); } r.push(r[0]); return r; };
 const shape = (g) => ({type: 'MultiPolygon', coordinates: g.map((poly) => poly.map(ring))});
 const ZBOX = [];
@@ -347,7 +447,7 @@ async function startMap() {
       labels: {type: 'geojson', data: fc([])}},
     layers: [
       {id: 'sea', type: 'background', paint: {'background-color': '#F3F3FD'}},
-      {id: 'land', type: 'fill', source: 'states', paint: {'fill-color': '#FFFFFF'}},
+      {id: 'land', type: 'fill', source: 'states', paint: {'fill-color': state('land', '#FFFFFF')}},      // white; the WH plan greys a state with no WH person
       {id: 'tint', type: 'fill', source: 'states', paint: {'fill-color': state('c', 'rgba(0,0,0,0)'), 'fill-opacity': 0.2}},
       {id: 'zips', type: 'fill', source: 'zips', paint: {'fill-color': state('c', 'rgba(0,0,0,0)'), 'fill-opacity': ['case', ['boolean', ['feature-state', 'dim'], false], 0.1, 1]}},
       {id: 'veil', type: 'fill', source: 'states', filter: ['==', ['id'], -1], paint: {'fill-color': '#FFFFFF', 'fill-opacity': 0.75}},
@@ -410,14 +510,17 @@ function paint(before) {
     if (zsel >= 0) map.setFeatureState({source: 'zips', id: zsel}, {sel: true});
     painted.sel = zsel;
   }
-  const asg = assignedOf(S.sc, S.est), terr = !D.today && S.view === 'terr', F = area().states;
+  const asg = assignedOf(S.sc, S.est), terr = !D.today && !D.wh && S.view === 'terr', F = area().states;
   ST.forEach((s, i) => {                       // Territories: a state with one assignee wears their colour lightly, and every state names its people
     const a = terr ? asg.get(D.ch + '|' + i) || [] : [];
     const tint = terr && S.by === 'assigned' && a.length === 1 ? P.colour[a[0]] : null;
     if (tint !== painted.tint[i]) map.setFeatureState({source: 'states', id: i}, {c: tint});
     painted.tint[i] = tint;
+    const land = D.wh && NOWH.has(i) ? WH_NONE : null;
+    if (land !== painted.land[i]) map.setFeatureState({source: 'states', id: i}, {land});
+    painted.land[i] = land;
   });
-  map.getSource('labels').setData({type: 'FeatureCollection', features: ST.map((s, i) => {
+  map.getSource('labels').setData({type: 'FeatureCollection', features: D.wh ? whLabels(D) : ST.map((s, i) => {
     const a = terr ? asg.get(D.ch + '|' + i) || [] : [];
     return {type: 'Feature', properties: {t: s.id + (a.length ? '\n' + a.map((k) => name(k) || P.keys[k]).join(' / ') : '')}, geometry: {type: 'Point', coordinates: s.pt}};
   })});
@@ -429,7 +532,7 @@ function paint(before) {
     const b = ZBOX[sel.zip], nw = map.project([b[0], b[3]]), se = map.project([b[2], b[1]]), box = $('map').getBoundingClientRect();
     const seen = se.x > 0 && nw.x < box.width - cardW && se.y > 0 && nw.y < box.height && Math.max(se.x - nw.x, se.y - nw.y) >= 12 && (!before || before.focus === S.focus);
     fit = seen ? 'stay' : pad(b, Math.max(0.08, 3 * Math.max(b[2] - b[0], b[3] - b[1])));
-  }
+  } else if (D.wh && keep && keep.size) fit = boxOfZips([...keep].filter((z) => z < NSHAPE));
   const target = fit === 'stay' ? painted.fit : JSON.stringify([fit || boxOf(F), cardW]);
   if (target !== painted.fit) {
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -463,6 +566,7 @@ function soldHere(z, card) {
   return `<p class="small">${s.length ? `Sold here in 2025: ${s.slice(0, 4).map(([k, v]) => `${card ? who(k) : esc(label(k))} ${usd(v)}`).join(', ')}${s.length > 4 ? `, and ${s.length - 4} more` : ''}.` : 'No one with a key sold here in 2025.'}</p>`;
 }
 function zipDetail(z, card) {
+  if (isWh()) return whZip(z, card);
   if (today()) return zipToday(z, card);
   const rows = (zipRows(S.sc, S.est).get(z) || []).filter((i) => C.s[i] >= 0), lines = new Map();
   for (const i of rows) {
@@ -497,6 +601,7 @@ function zipToday(z, card) {                      // today: who holds the ZIP in
     ${table}${rest}${soldHere(z, true)}${st ? `<p class="small"><button class="link" data-go="focus=${st.id}&sel=">Focus on ${esc(st.name)}</button></p>` : ''}`;
 }
 function stateTip(s) {
+  if (isWh()) return whState(s);
   if (today()) {
     const per = [...(byState(S.of, S.tch).get(s) || [])].sort((a, b) => b[1] - a[1]);
     return `<h3>${esc(ST[s].name)} <span class="sub">${S.of} ${S.tch} today</span></h3><table class="mini"><tbody>${per.slice(0, 6).map(([k, n]) => `<tr><td class="l">${esc(label(k))}</td><td class="l">${statusWord(k)}</td><td>${int(n)} ZIPs</td></tr>`).join('') || '<tr><td class="l">No territory here</td></tr>'}</tbody></table>`;
@@ -515,14 +620,18 @@ function renderBar() {
   $('made').hidden = !P.madeUp.length;
   $('made').textContent = P.madeUp.length ? `Made-up, not the run’s: ${P.madeUp.join(', ')}` : '';
   $('c-products').textContent = P.products;
-  seg('c-of', 'of', [['new', 'NewCo: preliminary assignment', 'Who is assigned where, against who covers it today'], ...FIRMS.map((f) => [f, `${f} today`, `${f}’s territories as they are today`])]);
+  seg('c-of', 'of', [['new', 'NewCo: preliminary assignment', 'Who is assigned where, against who covers it today'], ...FIRMS.map((f) => [f, `${f} today`, `${f}’s territories as they are today`]),
+    ...(WHP ? [['wh', 'WH plan', 'The WH territory plans of 2026-12-08: each ZIP in its territory, the WH $ under the channel rule']] : [])]);
   $('l-sc').textContent = today() ? 'Roster and seat plan of' : 'Scenario';
   $('sc-id').textContent = S.sc;
   $('c-sc').innerHTML = P.scenarios.map((s) => `<option value="${esc(s)}"${S.sc === s ? ' selected' : ''}>${esc(scName(s))}</option>`).join('');
   $('c-sc').title = scName();
   seg('c-est', 'est', P.ests.map((e) => [e, e, `The ${e} estimate of the same market. The estimates are never added.`]));
   $('l-ch').textContent = today() ? 'Territory channel' : 'Channel';
-  if (today()) { seg('c-view', 'tby', Object.entries(TBY)); seg('c-ch', 'tch', TCH.map((c) => [c, c])); }
+  $('ctl-view').hidden = $('ctl-ch').hidden = isWh();
+  $('ctl-plan').hidden = !isWh();
+  if (isWh()) $('c-plan').innerHTML = WHP.plans.map((p) => `<option value="${esc(p.id)}"${S.plan === p.id ? ' selected' : ''}>${esc(p.label)}</option>`).join('');
+  else if (today()) { seg('c-view', 'tby', Object.entries(TBY)); seg('c-ch', 'tch', TCH.map((c) => [c, c])); }
   else { seg('c-view', 'view', Object.entries(VIEWS)); seg('c-ch', 'ch', [['ALL', CH_LABEL.ALL], ...CH_SHOW.map((c) => [c, CH_LABEL[c]])], (v) => S.view === 'terr' && v === 'ALL'); }
   const opt = (v, text) => `<option value="${esc(v)}"${S.focus === v ? ' selected' : ''}>${esc(text)}</option>`;
   const inDiv = new Set(P.regions.flatMap(([, divs]) => divs.flatMap(([, codes]) => codes)));
@@ -602,7 +711,7 @@ function wholesalers(D) {
 function renderStrip(all) {                       // the counts: the wholesalers of the view and focus, by channel and by status; each line adds up to the total
   const a = area(), n = (key, v, text) => `<span><b data-n="${key}">${int(v)}</b> ${text}</span>`, count = (f) => all.filter(f).length;
   const parts = today() ? [...TCH.map((c) => [c + ' only', `${c} only`]), ['both', TCH.join(' and ')]] : [['NATIONAL', 'national'], ['WH', 'WH'], ['REGIONAL', 'regional'], ['OPEN', 'for an open seat'], ['', 'no channel']];
-  const tabs = Object.entries(TABS).filter(([v]) => !(today() && v === 'pairs'));
+  const tabs = Object.entries(TABS).filter(([v]) => !WH_TABS.includes(v) && !(today() && v === 'pairs'));
   $('strip').innerHTML = `<p class="counts"><span class="lead"><b data-n="total">${int(all.length)}</b> ${today() ? `${S.of} wholesalers with a ${TCH.join(' or ')} territory` : 'wholesalers'} in ${esc(a.label)}</span>
     <span class="grp">${parts.map(([v, text]) => [v, text, count((p) => p.part === v)]).filter(([v, , c]) => c || v).map(([v, text, c]) => n('ch', c, text)).join('')}</span>
     <span class="grp">${STATUS.slice(0, NOONE).map((s, i) => n('st', count((p) => p.status === i), s.label.toLowerCase() + (i === 1 ? ' (seat plan 1)' : ''))).join('')}</span></p>
@@ -610,7 +719,7 @@ function renderStrip(all) {                       // the counts: the wholesalers
 }
 
 // ---- tables: sortable, a row drives the map
-const SORT = {pairs: ['usd', -1], states: ['chg', -1], people: ['opp', -1]};
+const SORT = {pairs: ['usd', -1], states: ['chg', -1], people: ['opp', -1], wh: ['ord', 1], gives: ['moved', -1]};
 function sorted(id, rows) { const [key, dir] = SORT[id]; return rows.sort((a, b) => (typeof a[key] === 'string' ? a[key].localeCompare(b[key], 'en', {numeric: true}) : (a[key] ?? -Infinity) - (b[key] ?? -Infinity)) * dir); }
 function th(id, key, text, left, title) { const [k, dir] = SORT[id]; return `<th${left ? ' class="l"' : ''}${k === key ? ` aria-sort="${dir < 0 ? 'descending' : 'ascending'}"` : ''}><button type="button" data-sort="${id}:${key}"${title ? ` title="${esc(title)}"` : ''}>${text}</button></th>`; }
 const gauge = (ratio) => `<span class="gauge" aria-hidden="true"><i style="left:${Math.max(0, Math.min(100, 50 + 50 * Math.log2(ratio) / 3))}%"></i></span>`;   // a ratio: log scale, 1/8 to 8, 1 in the middle
@@ -725,7 +834,7 @@ function renderCard(D) {                         // the selection's card floats 
     : sel.people ? (sel.people.length === 2 ? renderPair(sel.people[0], sel.people[1], D) : renderPerson(sel.people[0], D)) : '';
   $('card').hidden = !html;
   $('card').innerHTML = html;
-  $('detail').innerHTML = (!D.today && area().kind === 'state' ? renderState([...area().states][0], D) : '')
+  $('detail').innerHTML = (!D.today && !D.wh && area().kind === 'state' ? renderState([...area().states][0], D) : '')
     + `<p class="about">Map drawn with MapLibre GL JS 6.19.0, embedded. <button class="link" id="licence-open">Its licence</button></p>`;
 }
 function renderChips(D) {
@@ -746,26 +855,96 @@ function renderChips(D) {
     : `${CH_LABEL[S.ch]}: each ZIP in the colour of the person on the roster who covers it today. Dark: two or more do. Grey: none does.`) + soldNote;
 }
 
+// ---- the WH plan view: totals beside the map, the territories (and what regional gives up) under it
+function renderWhTotals(D) {
+  const inBand = D.rows.filter((r) => r.ok).length, outTotal = sum(D.outside.map(([, u]) => u)), by = CH_SHOW.map((c) => [c, D.W.by[P.channels.indexOf(c)]]).filter(([, v]) => v > 0.5);
+  const planned = D.planned === null ? '' : Math.abs(D.planned - D.all) < 1 ? `<p class="small">The plans were made on the ${esc(WHP.data)} run: the same ${usd(D.planned)} of ${S.est} WH $ as here.</p>`
+    : `<p class="small">The plans were made on the ${esc(WHP.data)} run: ${usd(D.planned)} of ${S.est} WH $. This run has ${usd(D.all)}, ${usd(Math.abs(D.all - D.planned))} ${D.all > D.planned ? 'more' : 'less'}; the territories’ $ below are this run’s.</p>`;
+  const out = D.outside.length ? `<div class="foot"><p class="small" style="margin:0">* ${int(D.outside.length)} ZIPs of this run are not in the plans (made on the ${esc(WHP.data)} data): <b>${usd(outTotal)}</b> of WH $ is in no territory. They are orange on the map.</p>
+      <details><summary>The ${int(D.outside.length)} ZIPs and their WH $</summary><div style="max-height:200px;overflow:auto"><table><tbody>${D.outside.map(([z, u]) => `<tr><td class="l">${P.zips[z]}</td><td class="l">${P.zst[z] >= 0 ? ST[P.zst[z]].id : ''}</td><td>${usd(u)}</td></tr>`).join('')}</tbody></table></div></details></div>`
+    : `<p class="small foot">Every ZIP of this run with WH $ is in the plan.</p>`;
+  $('totals').innerHTML = `<p class="where">${esc(D.plan.label)}</p>
+    <p class="big"><span class="capsule">${usd(D.planTotal)}</span><span class="of">of WH opportunity in the plan’s ${D.K} territories, ${S.est} estimate</span></p>
+    <p class="scn">${esc(scName())}${scName() === S.sc ? '' : ` <small>${esc(S.sc)}</small>`}</p>
+    ${S.sc !== WHP.scenario ? `<p class="small">The plans were made on ${esc(WHP.scenario)}; the $ here are ${esc(S.sc)}’s.</p>` : ''}
+    <div class="rung"><p><span><b>${usd(D.tau)}</b> per territory (τ)</span><span>${usd(D.all)} ÷ ${D.K}</span></p></div>
+    <p class="small">In band is τ ± 15%: ${usd(D.lo)} to ${usd(D.hi)}. <b>${inBand} of ${D.K}</b> territories are in band.</p>
+    <div class="classes"><h3>Where that WH $ sits in the scenario’s assignment</h3>
+      <div class="kv">${by.map(([c, v]) => `<span>${CH_LABEL[c]}</span><span>${usd(v)}</span><span>${pct(v, D.all)}</span>`).join('')}</div>
+      <p class="small">Under the rule of #155: a wirehouse dollar is WH $ where a WH person is assigned, in the plan every state but ${[...NOWH].map((s) => ST[s].id).join(', ')}.</p></div>
+    ${planned}${out}`;
+}
+function renderWhStrip(D) {
+  const inBand = D.rows.filter((r) => r.ok).length;
+  $('strip').innerHTML = `<p class="counts"><span class="lead"><b data-n="total">${D.K}</b> WH territories</span>
+    <span class="grp"><span><b data-n="band">${inBand}</b> in band</span><span><b data-n="out">${D.K - inBand}</b> outside it</span></span></p>
+    <div class="seg light" role="group" aria-label="Table">${WH_TABS.map((v) => `<button type="button" data-go="tab=${v}" aria-pressed="${S.tab === v}">${TABS[v]}</button>`).join('')}</div>`;
+}
+function renderWhTable(D) {
+  const rows = sorted('wh', D.rows.map((r) => ({...r}))), when = D.planned !== null;
+  const body = rows.map((r) => `<tr tabindex="0" data-go="wt=${esc(r.name)}" data-t="${esc(r.name)}" data-usd="${r.usd.toFixed(2)}" aria-selected="${S.wt === r.name}"><td class="l nm" title="${esc(r.label)}">${sw(WHP.colour[r.t])}${esc(r.label)}</td><td>${mm(r.usd)}</td><td>${r.load.toFixed(2)}</td>
+    <td class="${r.ok ? 'yes' : 'no'}">${r.ok ? 'Yes' : 'No'}</td><td class="l wrap">${esc(r.states)}</td><td>${int(r.nz)}</td>${when ? `<td class="planned">${mm(r.planned)}</td>` : ''}</tr>`).join('');
+  const head = `<tr>${th('wh', 'label', 'Territory', 1)}${th('wh', 'usd', 'WH $MM', 0, `The ${S.est} opportunity of the cells the channel rule gives to WH, in the ZIPs of the territory`)}${th('wh', 'load', 'Load', 0, 'WH $ over τ, the plan’s WH $ divided by its number of territories')}
+    ${th('wh', 'ok', 'In band', 0, 'Within 15% of τ')}${th('wh', 'states', 'States', 1, 'By WH $; a state shared with another territory says so')}${th('wh', 'nz', 'ZIPs')}
+    ${when ? th('wh', 'planned', 'When planned<br>$MM', 0, `The same territory's ${S.est} WH $ in the data the plan was made on (${WHP.data})`) : ''}</tr>`;
+  const foot = `<tr><td class="l">${int(rows.length)} territories in the plan</td><td>${mm(D.planTotal)}</td><td></td><td></td><td class="l">${D.outside.length ? `* ${usd(sum(D.outside.map(([, u]) => u)))} in ${int(D.outside.length)} ZIPs not in the plan` : ''}</td><td>${int(sum(rows.map((r) => r.nz)))}</td>${when ? `<td>${mm(D.planned)}</td>` : ''}</tr>`;
+  $('t-main').innerHTML = `<header><h2>The WH territories</h2><p class="note">${esc(D.plan.label)}, ${esc(scName())}, ${S.est} estimate. WH $ is worked out from this run’s cells under the rule of #155; load is WH $ over τ = all WH $ ÷ ${D.K} = ${usd(D.tau)}. Pick a row to show the territory.</p></header>
+    <div class="scroll"><table class="people"><thead>${head}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>`;
+}
+function renderWhGives(D) {                       // per regional person of the scenario: the wirehouse $ in their states the WH plan moves to WH
+  const bit = bitOf(S.sc), e = P.ests.indexOf(S.est), rows = [];
+  for (const r of P.people) {
+    if (!(r[0] & bit) || r[1] !== e || r[4] !== 'WIFI') continue;
+    const v = D.W.per.get(r[2]) || {all: 0, moved: 0};
+    rows.push({key: P.keys[r[2]], who: label(r[2]), firm: r[3], states: r[5] || 'no state', all: v.all, moved: v.moved, left: v.all - v.moved, share: v.all > 0 ? v.moved / v.all : 0});
+  }
+  sorted('gives', rows);
+  const tot = (k) => sum(rows.map((r) => r[k])), reg = D.W.by[P.channels.indexOf('REGIONAL')];
+  const body = rows.map((r) => `<tr data-k="${esc(r.key)}" data-usd="${r.all.toFixed(2)}" data-moved="${r.moved.toFixed(2)}"><td class="l nm" title="${esc(r.who)}">${esc(r.who)}</td><td class="l">${esc(r.firm)}</td><td class="l wrap">${esc(r.states)}</td><td>${mm(r.all)}</td><td>${mm(r.moved)}</td><td>${pct(r.moved, r.all)}</td><td>${mm(r.left)}</td></tr>`).join('');
+  const head = `<tr>${th('gives', 'who', 'Regional wholesaler', 1)}${th('gives', 'firm', 'Firm', 1)}${th('gives', 'states', 'Assigned states', 1)}${th('gives', 'all', 'Regional $MM', 0, 'The opportunity the scenario gives to them as regional')}
+    ${th('gives', 'moved', 'Moves to WH<br>$MM', 0, 'Wirehouse $ in their states that the WH plan gives to WH')}${th('gives', 'share', 'of theirs', 0, 'Moves to WH over their regional $')}${th('gives', 'left', 'Stays regional<br>$MM')}</tr>`;
+  const foot = `<tr><td class="l" colspan="3">${int(rows.length)} regional wholesalers</td><td>${mm(tot('all'))}</td><td>${mm(tot('moved'))}</td><td>${pct(tot('moved'), tot('all'))}</td><td>${mm(tot('left'))}</td></tr>`;
+  const tie = Math.abs(tot('moved') - reg) < 1 ? `Adds up to the ${usd(reg)} of WH $ the scenario gives to regional.` : `Does not add up to the ${usd(reg)} the scenario gives to regional.`;
+  $('t-main').innerHTML = `<header><h2>What regional gives up</h2><p class="note">${esc(scName())}, ${S.est} estimate. The wirehouse $ (WH, and Wells WH where no national is assigned) in states where the scenario gives it to regional and the plan has a WH person: it moves to WH. A cell’s $ is the assigned person’s who covers it alone, else shared equally. ${tie}</p></header>
+    <div class="scroll">${rows.length ? `<table class="people"><thead>${head}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table>` : '<p class="empty">No regional wholesaler in this scenario.</p>'}</div>`;
+}
+function renderWhChips() {
+  const sel = SEL(), chips = [];
+  if (sel.zip !== undefined) chips.push(['sel=', `ZIP ${sel.code}`]);
+  if (S.wt) chips.push(['wt=', `Only ${whName(WHP.terr.indexOf(S.wt))}`]);
+  $('chips').innerHTML = chips.map(([goTo, text]) => `<button class="chip" data-go="${goTo}" title="Clear">${esc(text)}<span aria-hidden="true">×</span></button>`).join('');
+  $('caption').textContent = `Each ZIP in the colour of its WH territory, named by its key (NEW-k: a new territory). Grey: ${[...NOWH].map((s) => ST[s].name).join(', ')}, no WH territory. Orange: a ZIP of this run with WH $ that is not in the plan. White: no WH $.`;
+}
+
 // ---- drawing it all
 let NOW = null;
 function render(before) {
   const at = document.activeElement, home = at && at.closest('[id]'), mark = at && (at.dataset.go !== undefined ? `[data-go="${CSS.escape(at.dataset.go)}"]` : at.dataset.sort ? `[data-sort="${at.dataset.sort}"]` : null);
-  NOW = today() ? computeToday() : compute();
-  const all = wholesalers(NOW);
-  renderBar(); renderTotals(NOW); renderStrip(all);
-  if (S.tab === 'pairs') renderPairs(NOW); else if (S.tab === 'states') renderStates(NOW); else renderPeople(NOW, all);
-  renderCard(NOW); renderChips(NOW);
+  NOW = isWh() ? computeWh() : today() ? computeToday() : compute();
+  if (isWh()) {
+    renderBar(); renderWhTotals(NOW); renderWhStrip(NOW);
+    if (S.tab === 'gives') renderWhGives(NOW); else renderWhTable(NOW);
+    renderCard(NOW); renderWhChips();
+  } else {
+    const all = wholesalers(NOW);
+    renderBar(); renderTotals(NOW); renderStrip(all);
+    if (S.tab === 'pairs') renderPairs(NOW); else if (S.tab === 'states') renderStates(NOW); else renderPeople(NOW, all);
+    renderCard(NOW); renderChips(NOW);
+  }
   if (mark && home && home.id && !at.isConnected) $(home.id)?.querySelector(mark)?.focus();       // the panels were redrawn: keep the keyboard's place
   paint(before || null);
-  document.title = `Territory coverage: ${area().label}, ${today() ? S.of + ' today' : S.sc}`;
+  document.title = `Territory coverage: ${area().label}, ${isWh() ? 'WH plan ' + S.plan : today() ? S.of + ' today' : S.sc}`;
 }
 function find(q) {
   q = q.trim();
   const say = (t) => { $('found').textContent = t; clearTimeout(find.t); find.t = setTimeout(() => { $('found').textContent = ''; }, 5000); };
   if (!q) return;
+  const terr = isWh() ? WHP.terr.find((t) => t.toLowerCase() === q.toLowerCase().split(' ')[0]) : null;
+  if (terr) { go({wt: terr}); $('c-find').value = ''; return say(''); }
   const key = P.keys.find((k) => k.toLowerCase() === q.toLowerCase().split(' ')[0]) || P.keys.find((k) => (P.names[k] || '').toLowerCase().includes(q.toLowerCase()));
   const st = ST.find((s) => s.id.toLowerCase() === q.toLowerCase() || s.name.toLowerCase() === q.toLowerCase());
   if (/^\d{5}$/.test(q)) { if (P.zips.includes(q)) go({sel: q}); else return say(`ZIP ${q} is not in this run.`); }
+  else if (key && isWh()) return say(`${key} is not a territory of this WH plan. Type a territory key such as ${WHP.terr[0]}, a ZIP or a state.`);
   else if (key) go({sel: key});
   else if (st) go({focus: st.id, sel: ''});
   else return say(`Nothing matches “${q}”. Type a 5-digit ZIP, a key such as ${P.keys[0] || 'R1'}${Object.keys(P.names).length ? ', a name' : ''} or a state.`);
@@ -780,15 +959,19 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[tabindex][data-go]')) { e.preventDefault(); e.target.click(); }
-  if (e.key === 'Escape' && (S.sel || S.cls || S.diff || S.sold) && !$('licence-box').open) go({sel: '', cls: '', diff: '', sold: ''});
+  if (e.key === 'Escape' && (S.sel || S.cls || S.diff || S.sold || S.wt) && !$('licence-box').open) go({sel: '', cls: '', diff: '', sold: '', wt: ''});
 });
 document.addEventListener('change', (e) => {
   if (e.target.id === 'c-focus') go({focus: e.target.value, sel: ''});
   if (e.target.id === 'c-sc') go({sc: e.target.value});
+  if (e.target.id === 'c-plan') go({plan: e.target.value});
   if (e.target.id === 'c-diff') go({diff: e.target.checked ? '1' : ''});
   if (e.target.id === 'c-find') find(e.target.value);
 });
 window.addEventListener('hashchange', () => { const before = {...S}; readHash(); render(before); });
+const bold = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');                  // #155's statements: **x** is bold
+$('rule-body').innerHTML = `<p class="small" style="margin:6px 0 0">The five statements, word for word ${esc(P.rule.source)}:</p><ol>${P.rule.statements.map((st) => `<li>${st.map((b) => Array.isArray(b)
+  ? `<ul>${b.map((x) => `<li>${bold(x)}</li>`).join('')}</ul>` : `<p>${bold(b)}</p>`).join('')}</li>`).join('')}</ol>`;
 $('find-list').innerHTML = P.keys.map((k) => `<option value="${esc(k)}">${esc(P.names[k] || '')}</option>`).join('');
 $('c-find').placeholder = Object.keys(P.names).length ? 'ZIP, key, name, state' : 'ZIP, key or state';
 readHash();

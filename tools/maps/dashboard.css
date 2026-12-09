@@ -32,6 +32,7 @@ button { cursor: pointer; }
 .rows { display: grid; gap: 7px; min-width: 0; }
 .row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 16px; }
 .ctl { display: flex; flex-direction: column; gap: 3px; }
+.ctl[hidden] { display: none; }
 .ctl .lab { font-size: 12px; color: rgba(255, 255, 255, .82); }
 .ctl .lab .id { color: #fff; margin-left: 4px; }
 .seg { display: inline-flex; border: 1px solid rgba(255, 255, 255, .5); border-radius: 999px; padding: 2px; gap: 1px; }
@@ -43,6 +44,7 @@ button { cursor: pointer; }
 .bar select, .bar input { height: 32px; border: 1px solid #fff; border-radius: 999px; background: #fff; color: var(--ink); padding: 0 12px; }
 .bar select { width: 200px; }
 .bar #c-sc { width: clamp(260px, 30vw, 520px); text-overflow: ellipsis; }
+.bar #c-plan { width: clamp(300px, 36vw, 620px); text-overflow: ellipsis; }
 .find input { width: 190px; }
 .found { position: absolute; right: 16px; top: 100%; margin-top: 8px; z-index: 5; background: var(--ink); color: #fff; padding: 6px 12px; border-radius: 999px; }
 .found:empty { display: none; }
@@ -210,6 +212,22 @@ button.cl:hover { background: var(--wash-2); }
 .gauge i { position: absolute; top: 1px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 1.5px #fff; z-index: 1; }
 td .gauge { width: 64px; margin-left: 8px; }
 td.nm { max-width: 0; width: 30%; overflow: hidden; text-overflow: ellipsis; }      /* the two names share the room the numbers leave */
+/* the rule panel (#155): the owner's five statements, collapsed until opened; and the WH plan view's tables */
+.rule { border-bottom: 1px solid var(--ink); padding: 8px 16px; }
+.rule summary { cursor: pointer; font-weight: 700; font-size: 13px; }
+.rule ol { margin: 8px 0 0; padding-left: 20px; }
+.rule li { margin-top: 5px; }
+.rule ul { margin: 2px 0 0; padding-left: 18px; }
+.rule p { margin: 0; }
+.rule .small { margin: 8px 0 0; }
+.foot { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.foot summary { cursor: pointer; color: var(--violet); }
+.foot table { margin: 4px 0 0; width: 100%; }
+.foot th, .foot td { padding: 1px 4px; }
+.foot th:first-child, .foot td:first-child { padding-left: 0; }
+table td.no { font-weight: 700; color: var(--ink); background: var(--alert); text-align: center; }
+table td.yes { text-align: center; }
+td.planned { color: var(--ink-2); }
 .about { margin-top: 16px; font-size: 12px; color: var(--ink-2); }
 .plain { background: none; border: 1px solid var(--ink); border-radius: 999px; padding: 3px 11px; }
 dialog { border: 1px solid var(--ink); border-radius: 12px; padding: 16px; max-width: 760px; color: var(--ink); }

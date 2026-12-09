@@ -5,10 +5,14 @@ four classes to their sum; region = its divisions = its states; today's cells to
 with a territory piece, the counts add up, the sales are in the page to the cent and in no CSV, no name is in a dev build, the page
 holds no http(s) URL outside the vendored library and licence, its shapes are gzipped and every one of them is there, it is under the
 size bound, the build is the same bytes every time, and in headless Chromium the page itself reports the tie-out, gives a split
-state's uncontested cell to the one person who covers it (07's rule) and asks for nothing online."""
+state's uncontested cell to the one person who covers it (07's rule) and asks for nothing online.  The WH plan view and the rule panel
+(#153, #154, #155): every ledger ZIP is in the payload, the territories' WH $ (worked out by the page from the run's cells) tie to the
+plans' own wh_summary.csv to the cent on the owner's 2026-11-24 run, no name is in the plan's data, the rule panel is #155's five statements
+word for word, and a finished run's page is built again from its folder with its names and sales and no Snowflake."""
 import base64
 import collections
 import contextlib
+import csv
 import glob
 import gzip
 import hashlib
@@ -144,10 +148,10 @@ def fake_runs(**kw):
 
 
 @contextlib.contextmanager
-def built(runs=None, names=None, geo=None, sales=SALES, made_up=()):
+def built(runs=None, names=None, geo=None, sales=SALES, made_up=(), plans=None):
     """(the page's text, its payload) of a build in a temporary folder."""
     with tempfile.TemporaryDirectory() as d:
-        path = dash.build(geo or fake_geo(), runs or fake_runs(), os.path.join(d, "dashboard.html"), names, "excluding FIXED", "2026-11-19-0200", sales, made_up)
+        path = dash.build(geo or fake_geo(), runs or fake_runs(), os.path.join(d, "dashboard.html"), names, "excluding FIXED", "2026-11-19-0200", sales, made_up, plans)
         text = open(path, encoding="utf-8").read()
         yield text, payload_of(text), path
 
@@ -370,8 +374,9 @@ def test_the_sales_are_in_the_page_and_in_no_csv():
 
 
 def test_the_dev_command_reads_a_run_folder_and_writes_keys_only():
-    keep = dash.dev_geo
+    keep, keep_plans = dash.dev_geo, dash.load_plans
     dash.dev_geo = lambda public, cache: fake_geo()
+    dash.load_plans = lambda *folder: fake_plans()                 # the tracked ledgers are for the real map: the made-up world gets a made-up plan
 
     def dev(d, *more):
         buf = io.StringIO()
@@ -400,13 +405,13 @@ def test_the_dev_command_reads_a_run_folder_and_writes_keys_only():
                 raise AssertionError("a run folder with no gap_pair.csv was read")
             except SystemExit as e:
                 assert "gap_pair.csv" in str(e), e
-        with tempfile.TemporaryDirectory() as d, built() as (_, direct, _):      # a folder with the run's own territory files: only the sales are made up
+        with tempfile.TemporaryDirectory() as d, built(plans=fake_plans()) as (_, direct, _):      # a folder with the run's own territory files: only the sales are made up
             write_run(d, fake_runs())
             out, text, p = dev(d)
             assert p["madeUp"] == ["2025 sales"] and "today's territories" not in out and p["today"] == direct["today"] and p["tc"] == direct["tc"] and p["plan"] == direct["plan"]
             today_covers_every_piece(p, fake_runs(), fake_geo())
     finally:
-        dash.dev_geo = keep
+        dash.dev_geo, dash.load_plans = keep, keep_plans
     a, b = fake_runs(), fake_runs()                                # made_up_today and made_up_sales: the same for the same run
     for runs in (a, b):
         for r in runs.values():
@@ -668,3 +673,252 @@ def test_a_state_assigned_in_a_channel_with_no_cell_there_still_shows_its_person
     card = json.loads(next(l[6:] for l in r.stdout.splitlines() if l.startswith("dump: ")))
     flat = " ".join(card.split())
     assert "National R3 Cy Qcedarz" in flat.replace("NationalR3", "National R3") or "NationalR3 Cy Qcedarz" in flat, flat
+
+
+# ---- the rule panel and the WH plan view (#153, #154, #155)
+# #155's DECIDED comment (owner, 2026-12-08: "Yes that does actually thank you"), the five statements as put to the owner, copied from the issue.
+ISSUE_155 = """1. Every dollar of opportunity sits at a firm of one of three types:
+   - **national firms**: Chase, and the Wells firms (Wells WH, Wells FI);
+   - **wirehouses**: the other WH firms;
+   - **banks**: the FI firms.
+
+   IFA and the other channels are separate and left out here.
+2. NewCo has three kinds of wholesaler:
+   - **national** covers national firms;
+   - **WH** covers wirehouses;
+   - **regional** is the generalist, covering wirehouses and banks.
+3. Each wholesaler is assigned states.
+4. In each state, a dollar goes to the most specialised person assigned there who can cover it:
+   - a national-firm dollar goes to national. With no national in the state, Wells WH is treated as a wirehouse, and Chase and Wells FI as banks;
+   - a wirehouse dollar goes to WH, or to regional if there is no WH person;
+   - a bank dollar goes to regional.
+5. If nobody assigned to the state can cover a dollar, it is open and needs someone.
+"""
+WH_RUN = os.path.join(os.environ.get("TD_REPO", str(ROOT)), "data", "safe", "wh_2026-11-24")
+
+
+def statements(md):
+    """[[block, ...], ...] of the issue's numbered list: a block is a paragraph (str) or the list of a run of bullets."""
+    out = []
+    for line in md.splitlines():
+        if m := re.match(r"\d\. (.*)", line):
+            out.append([m.group(1)])
+        elif m := re.match(r" {3}- (.*)", line):
+            if not isinstance(out[-1][-1], list):
+                out[-1].append([])
+            out[-1][-1].append(m.group(1))
+        elif line.strip():
+            out[-1].append(line.strip())
+    return out
+
+
+def flat(blocks):
+    return [t for st in blocks for b in st for t in (b if isinstance(b, list) else [b])]
+
+
+def test_the_rule_panel_quotes_issue_155_word_for_word():
+    want = statements(ISSUE_155)
+    assert len(want) == 5 and len(flat(want)) == 15, len(flat(want))
+    assert dash.RULE == want and dash.RULE_SOURCE == "(owner, 2026-12-08, #155)"
+    with built() as (text, p, path):
+        assert p["rule"] == {"source": "(owner, 2026-12-08, #155)", "statements": want}
+        assert '<summary>How dollars are assigned</summary>' in text
+        if chromium() is None:
+            return
+        (body,) = in_chromium(path, "--dump=document.querySelector('#rule-body').textContent.replace(/\\s+/g, ' ')")
+        at = 0
+        for line in flat(want):                                          # every line, bold marks off, in the issue's order
+            plain = line.replace("**", "")
+            at = body.index(plain, at) + len(plain)
+        assert "(owner, 2026-12-08, #155)" in body, body
+
+
+def test_the_dashboards_wh_constants_are_wh_grows():
+    sys.path[:0] = [str(ROOT), str(ROOT / "tools" / "maps")]
+    import wh_grow
+    assert dash.NO_WH == wh_grow.NO_WH and dash.WH_SCENARIO == wh_grow.SCENARIO and {i for i, _ in dash.WH_PLANS} == set(wh_grow.VARIANTS)
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            dash.load_plans(d)
+            raise AssertionError("plans were loaded from an empty folder")
+        except SystemExit as e:
+            assert "wh_ledger.csv.gz" in str(e), e
+    got = dash.load_plans()                                              # the tracked ledgers: the same ZIPs in every plan, each once
+    assert [p["id"] for p in got] == [i for i, _ in dash.WH_PLANS] and len({frozenset(r[0] for r in p["rows"]) for p in got}) == 1
+
+
+# A made-up WH plan on the made-up world: R4 holds Oregon, NEW-1 Nevada (and 95555, a ZIP no cell has), R6 New York and New Jersey's 94001;
+# 94002 (7 $MM of WH, no state) is not in the plan; California has no WH person.  The plans' own $ are the 21 $MM of the territories.
+PLAN_ROWS = [("91001", "R4", "OR"), ("91002", "R4", "OR"), ("92001", "NEW-1", "NV"), ("92002", "NEW-1", "NV"), ("95555", "NEW-1", "NV"),
+             ("93001", "R6", "NY"), ("93002", "R6", "NY"), ("94001", "R6", "NJ")]
+PLAN_USD = {"91002": 11e6, "93002": 10e6}
+EXTRA = [("93002", "NY", "WH", 8e6, "REGIONAL", "R6", "COVERED", "R6"), ("93002", "NY", "WELLS WH", 2e6, "REGIONAL", "R6", "COVERED", "R6"),
+         ("90002", "CA", "WELLS WH", 5e6, "NATIONAL", "R3", "GAP (HELD TODAY)", ""), ("91002", "OR", "WELLS WH", 1e6, "WH", "R4", "HELD BY ANOTHER", "R5"),
+         ("94002", "", "WH", 7e6, "OPEN", "", "OPEN SEAT UNHELD", ""), ("90001", "CA", "WH", 9e6, "REGIONAL", "R1 R2", "COVERED", "R1")]
+
+
+def fake_plans():
+    two = [(z, "R4" if t == "NEW-1" else t, st) for z, t, st in PLAN_ROWS]
+    return [{"id": pid, "label": label, "rows": [(z, t, st, PLAN_USD.get(z, 0.0), 0.9 * PLAN_USD.get(z, 0.0)) for z, t, st in rows]}
+            for pid, label, rows in (("p1", "Plan one", PLAN_ROWS), ("p2", "Plan two", two))]
+
+
+def wh_runs():
+    """The made-up runs with WH and Wells WH cells added (EQH at 0.9 as fake_cells): CA's are not WH $ (no WH person), Wells WH is WH in NY and OR (no
+    national there), 94002's 7 $MM sits in no territory."""
+    runs = fake_runs()
+    for s, run in runs.items():
+        run["cell"][1].extend((s, est, z, st, dist, round(usd * k, 2), ch, asg or None, cls, len(held.split()), held or None)
+                              for est, k in (("CRBG", 1.0), ("EQH", 0.9)) for z, st, dist, usd, ch, asg, cls, held in EXTRA)
+    return runs
+
+
+ROWS = ("--dump=Object.fromEntries([...document.querySelectorAll('#t-main tbody tr')].map((tr) => [tr.dataset.t, [+tr.dataset.usd, ...[2, 3, 4, 5].map((i) => tr.children[i].textContent.trim())]]))")
+
+
+def test_the_wh_plan_payload_holds_every_ledger_zip_and_no_name():
+    with built(wh_runs(), names=NAMES, plans=fake_plans()) as (text, p, _):
+        w, zix, sts = p["wh"], {z: i for i, z in enumerate(p["zips"])}, [s["id"] for s in p["states"]]
+        assert w["terr"] == ["R4", "R6", "NEW-1"] and len(set(w["colour"])) == 3 and w["noWh"] == ["CA"] and w["scenario"] == "CA1_R105R"
+        for plan, got in zip(fake_plans(), w["plans"]):
+            assert all(z in zix for z, *_ in plan["rows"]), "a ledger ZIP is not in the payload"
+            want = {zix[z]: w["terr"].index(t) for z, t, *_ in plan["rows"]}
+            assert got["t"] == "".join(str(want[i]) if i in want else "-" for i in range(len(p["zips"]))) and got["k"] == len({r[1] for r in plan["rows"]})
+            assert {i: w["s"][i] for i in want} == {zix[z]: sts.index(st) for z, _, st, *_ in plan["rows"]}
+            assert got["planned"]["CRBG"][w["terr"].index("R4")] == PLAN_USD.get("91002", 0) * (len([r for r in plan["rows"] if r[1] == "R4"]) > 0)
+        assert zix["95555"] >= p["nShape"] and zix["94001"] < p["nShape"]                    # a ledger ZIP no cell has is in `zips`, without a shape
+        assert "R4" in p["keys"] and p["names"]["R6"] == "Flo Qfirz"                          # names are the page's, by the keys it has
+        blob = json.dumps({k: p[k] for k in ("wh", "rule")})                                  # the plans' data and the rule: keys and $ only
+        assert not any(n in blob or n.split()[1] in blob for n in NAMES.values()), blob[:200]
+        assert all(re.fullmatch(r"R\d+|NEW-\d+", t) for t in w["terr"])
+    with built() as (_, p, _):
+        assert "wh" not in p and p["rule"]["statements"] == dash.RULE                          # a build with no plans has no WH view
+
+
+def test_the_wh_plan_view_in_chromium_works_the_rule_the_band_the_footnote_and_what_regional_gives_up():
+    if chromium() is None:
+        return
+    text = "document.querySelector('{}').textContent.replace(/\\s+/g, ' ')"
+    card = "--dump=document.querySelector('#card').hidden ? '' : " + text.format("#card")
+    foot = "--dump=" + text.format("#totals .foot")
+    gives = "--dump=Object.fromEntries([...document.querySelectorAll('#t-main tbody tr')].map((tr) => [tr.dataset.k, +tr.dataset.moved]))"
+    look = ("--dump=({zips: document.body.dataset.zips, title: document.title, cap: document.querySelector('#caption').textContent, plans: [...document.querySelectorAll('#c-plan option')].map((o) => o.textContent),"
+            " names: [...document.querySelectorAll('#t-main tbody tr')].map((tr) => tr.children[0].textContent.trim()), totals: " + text.format("#totals") + "})")
+    with built(wh_runs(), names=NAMES, plans=fake_plans()) as (_, p, path):
+        r1, fn, l1, r2, g, zout, zin = in_chromium(path, "--hash=of=wh&sc=S1", ROWS, foot, look, "--hash=of=wh&sc=S1&plan=p2", ROWS, "--hash=of=wh&sc=S1&tab=gives", gives,
+                                                   "--hash=of=wh&sc=S1&sel=94002", card, "--hash=of=wh&sc=S1&sel=93002", card)
+    # p1, S1, CRBG: R4 has 91002's WH 10 + Wells WH 1 (no national in OR), R6 93002's WH 8 + Wells WH 2 (none in NY), NEW-1 none; CA's WH and Wells WH are
+    # not WH $ (no WH person there); 94002's 7 is in no territory but is in all WH $: tau = 28 / 3 = 9.33, the band 7.93 to 10.73
+    assert r1 == {"R4": [11e6, "1.18", "No", "OR", "2"], "R6": [10e6, "1.07", "Yes", "NY, NJ", "3"], "NEW-1": [0, "0.00", "No", "NV", "3"]}, r1
+    assert "1 ZIPs of this run are not in the plans" in fn and "$7.0MM of WH $ is in no territory" in fn and "94002" in fn and "orange" in fn, fn
+    assert l1["zips"] == "10" and l1["title"] == "Territory coverage: CONUS, WH plan p1" and l1["plans"] == ["Plan one", "Plan two"], l1   # 10 ZIPs wear a colour: CA grey, 94002 orange
+    assert "California, no WH territory" in l1["cap"] and l1["names"] == ["R4 Di Qdogwoodz", "R6 Flo Qfirz", "NEW-1"], l1                          # a name where the page has names for keys
+    t = l1["totals"]
+    assert "$9.3MM per territory" in t and "1 of 3 territories are in band" in t and "$7.9MM to $10.7MM" in t, t
+    assert "The plans were made on CA1_R105R; the $ here are S1’s." in t and "$7.0MM more" in t, t                                 # the plans' 21 against this run's 28
+    assert r2 == {"R4": [11e6, "0.79", "No", "OR, NV", "5"], "R6": [10e6, "0.71", "No", "NY, NJ", "3"]}, r2                         # plan 2: two territories, tau 14
+    assert g == {"R1": 0, "R2": 0, "R6": 10e6}, g          # regional: only R6 has wirehouse $ in a state with a WH person (CA's R1 and R2 give up none)
+    assert "ZIP 94002" in zout and "not in the plan" in zout and "$7.0MM of WH $" in zout, zout
+    assert "R6 Flo Qfirz" in zin and "$10.0MM of WH $" in zin and "WELLS WH" in zin, zin
+    # a territory row picks the territory (its ZIPs stay bright), a second press lets go, the Find box takes a territory key, and the other views keep their own tabs
+    tabs = "--dump=[...document.querySelectorAll('#strip .seg button')].map((b) => b.textContent)"
+    bright = "--dump=({h: location.hash, lit: document.body.dataset.lit, chips: document.querySelector('#chips').textContent})"
+    find = "--eval=const i = document.querySelector('#c-find'); i.value = 'R6'; i.dispatchEvent(new Event('change', {bubbles: true}))"
+    with built(wh_runs(), names=NAMES, plans=fake_plans()) as (_, p, path):
+        row, tabs_wh, let_go, found, tabs_new, back = in_chromium(
+            path, "--hash=of=wh&sc=S1", "--eval=document.querySelector('tr[data-t=\"R4\"]').click()", bright, tabs, "--eval=document.querySelector('tr[data-t=\"R4\"]').click()", bright,
+            find, bright, "--eval=document.querySelector('#c-of button[data-go=\"of=new\"]').click()", tabs, "--eval=document.querySelector('#c-of button[data-go=\"of=wh\"]').click()", bright)
+    assert row["lit"] == "2" and row["chips"].startswith("Only R4 Di Qdogwoodz") and row["h"] == "#of=wh&wt=R4", row
+    assert tabs_wh == ["WH territories", "What regional gives up"] and let_go["lit"] == "" and let_go["h"] == "#of=wh", (tabs_wh, let_go)
+    assert found["lit"] == "3" and found["h"] == "#of=wh&wt=R6", found
+    assert tabs_new == ["Wholesalers", "Contested pairs", "By state"] and back["h"] == "#of=wh", (tabs_new, back)
+
+
+def test_the_wh_plans_tie_to_the_plans_own_summary_on_the_owners_2026_11_24_run():
+    """The page works the territories' WH $ out from the run's cells under the channel rule; on the run the plans were made on they are the
+    plans' wh_summary.csv to the cent, for every plan and both estimates (b12w to b10), in the payload and on the page."""
+    if not (os.path.exists(os.path.join(WH_RUN, "gap_cell.csv")) and os.path.exists(os.path.join(DEV, "gap_cell.csv"))
+            and (glob.glob(os.path.join(DEV, "geo", "*zcta*")) or os.path.exists(os.path.join(PUBLIC, "tl_2025_us_zcta520.zip")))):
+        print(f"SKIP  the plans against the 2026-11-24 run: {WH_RUN} or the shapes in {DEV}/geo are not there")
+        return
+    sys.path[:0] = [str(ROOT), str(ROOT / "tools" / "maps")]
+    import wh_grow
+    geo, runs, plans = dash.dev_geo(PUBLIC, os.path.join(DEV, "geo")), dash.read_dev(WH_RUN, ("pair",)), dash.load_plans()
+    summary = {pid: {r["TERRITORY"]: r for r in csv.DictReader(open(os.path.join(dash.WH_DIR, pid, "wh_summary.csv"), newline=""))} for pid, _ in dash.WH_PLANS}
+    with built(runs, geo=geo, plans=plans) as (text, p, path):
+        size = os.path.getsize(path)
+        print(f"      the WH plan view: the page is {size / 2 ** 20:.2f} MB (budget {dash.MAX_BYTES / 2 ** 20:.0f}), {len(plans)} plans, {len(p['zips']):,} ZIPs")
+        assert size <= dash.MAX_BYTES and p["wh"]["scenario"] == "CA1_R105R" and "CA1_R105R" in p["scenarios"]
+        zix = {z: i for i, z in enumerate(p["zips"])}
+        assert all(z in zix for pl in plans for z, *_ in pl["rows"]), "a ledger ZIP is not in the payload"
+        # the same sums, from the exported cells and wh_grow's own rule
+        c, bit = p["cells"], 1 << p["scenarios"].index("CA1_R105R")
+        nat = {s for m, _, _, _, role, sts, _ in p["people"] if m & bit and role == "NATIONAL" for s in sts.split()}
+        for est in ("CRBG", "EQH"):
+            usd = collections.Counter()
+            for i in range(len(c["m"])):
+                if c["m"][i] & bit and c["e"][i] == p["ests"].index(est):
+                    st = p["states"][c["s"][i]]["id"] if c["s"][i] >= 0 else ""
+                    if wh_grow.takes_wh(p["dists"][c["d"][i]], st in nat, st not in wh_grow.NO_WH):
+                        usd[c["z"][i]] += c["u"][i]
+            for plan in p["wh"]["plans"]:
+                tot = collections.Counter()
+                for z, ch in enumerate(plan["t"]):
+                    if ch != "-":
+                        tot[p["wh"]["terr"][int(ch, 36)]] += usd[z]
+                assert set(tot) == set(summary[plan["id"]]), plan["id"]
+                for t, row in summary[plan["id"]].items():
+                    assert abs(tot[t] - float(row[f"{est}_USD"])) < 0.005, (plan["id"], est, t, tot[t], row[f"{est}_USD"])
+                    assert abs(plan["planned"][est][p["wh"]["terr"].index(t)] - float(row[f"{est}_USD"])) < 0.005    # and the ledger's own sums
+        if chromium() is None:
+            return
+        dump = "--dump=Object.fromEntries([...document.querySelectorAll('#t-main tbody tr')].map((tr) => [tr.dataset.t, [+tr.dataset.usd, tr.children[2].textContent, tr.children[3].textContent]]))"
+        steps = [x for pid, _ in dash.WH_PLANS for est in ("CRBG", "EQH") for x in (f"--hash=of=wh&sc=CA1_R105R&plan={pid}&est={est}", dump)]
+        steps += ["--hash=of=wh&sc=CA1_R105R", "--dump=document.querySelector('#totals .foot').textContent.replace(/\\s+/g, ' ')",
+                  "--hash=", "--eval=document.querySelector('#c-of button[data-go=\"of=wh\"]').click()",
+                  "--dump=({of: document.querySelector('#c-of [aria-pressed=true]').textContent, sc: document.querySelector('#c-sc').value, hash: location.hash})"]
+        got = in_chromium(path, *steps)
+    k = 0
+    for pid, _ in dash.WH_PLANS:
+        for est in ("CRBG", "EQH"):
+            rows, k = got[k], k + 1
+            assert set(rows) == set(summary[pid]), (pid, est)
+            for t, (usd, load, band) in rows.items():
+                want = summary[pid][t]
+                assert abs(usd - float(want[f"{est}_USD"])) < 0.005, (pid, est, t, usd, want[f"{est}_USD"])      # to the cent
+                if est == "CRBG":
+                    assert abs(float(load) - float(want["LOAD"])) <= 0.006 and band == ("Yes" if want["IN_BAND"] == "Y" else "No"), (pid, t, load, band, want["LOAD"], want["IN_BAND"])
+    assert "Every ZIP of this run with WH $ is in the plan." in got[10], got[10]
+    assert got[11] == {"of": "WH plan", "sc": "CA1_R105R", "hash": "#of=wh&sc=CA1_R105R"}, got[11]           # the button goes to the scenario the plans were made on
+
+
+def test_a_finished_runs_page_is_built_again_with_its_names_and_sales_and_no_snowflake():
+    with tempfile.TemporaryDirectory() as d, built(names=NAMES, made_up=("2025 sales",)) as (old, was, old_path):
+        write_run(d, fake_runs())
+        shutil.copyfile(old_path, os.path.join(d, "dashboard.html"))
+        path = dash.rebuild(d, geo=fake_geo(), plans=fake_plans())
+        text = open(path, encoding="utf-8").read()
+        now = payload_of(text)
+        sales = lambda p: sorted((p["keys"][k], p["zips"][z], v) for k, z, v in zip(p["sales"]["k"], p["sales"]["z"], p["sales"]["v"]))
+        assert now["names"] == NAMES and sales(now) == sales(was) and now["salesNoKey"] == was["salesNoKey"] == 7, (now["names"], now["salesNoKey"])
+        assert now["products"] == "excluding FIXED" and now["run"] == was["run"] == "2026-11-19-0200" and now["madeUp"] == ["2025 sales"]
+        assert [p["id"] for p in now["wh"]["plans"]] == ["p1", "p2"] and "wh" not in was
+        assert text != old and open(os.path.join(d, "dashboard_before_rebuild.html"), encoding="utf-8").read() == old       # the old page is kept
+        again = dash.rebuild(d, geo=fake_geo(), plans=fake_plans())                                                              # a second time: the same page, the first old one still kept
+        assert open(again, encoding="utf-8").read() == text and open(os.path.join(d, "dashboard_before_rebuild.html"), encoding="utf-8").read() == old
+        assert not any(f.endswith(".tmp") for f in os.listdir(d))
+    with tempfile.TemporaryDirectory() as d:
+        write_run(d, fake_runs())
+        try:
+            dash.rebuild(d, geo=fake_geo(), plans=fake_plans())
+            raise AssertionError("a folder with no dashboard.html was rebuilt")
+        except SystemExit as e:
+            assert "scenario_maps.ps1 -All" in str(e), e
+        try:
+            dash.latest_run(d)
+            raise AssertionError("a maps folder with no run was read")
+        except SystemExit as e:
+            assert "no run folder" in str(e), e
+        os.makedirs(os.path.join(d, "2026-12-07-2150")), os.makedirs(os.path.join(d, "2026-12-08-0900"))
+        open(os.path.join(d, "2026-12-07-2150", "dashboard.html"), "w").close()
+        assert os.path.basename(dash.latest_run(d)) == "2026-12-07-2150"                                                            # the newest run that has a page

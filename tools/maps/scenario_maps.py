@@ -38,7 +38,9 @@ With gap output the run also writes dashboard.html next to maps.pdf (issue #153,
 Chrome, opened from disk, with the same cells as the CSVs and the names next to the keys (your screen only).  For its "today" views and its
 sales it reads, per scenario after 04, today's WH and FI territories and the opportunity by the cell's channel today (territory_today.csv and
 cell_today.csv: keys only, safe to send) and, once, the 2025 sales per seller key and ZIP (04 step 3b's rows): the sales go into dashboard.html
-only, never into a CSV.
+only, never into a CSV.  The dashboard's WH plan view (#153, #154) reads the plans' ledgers, results/wh/2026-12-08/<plan>/wh_ledger.csv.gz (tracked: git pull).
+A finished run's dashboard.html is built again with a newer dashboard and no Snowflake login by `.\\tools\\maps\\scenario_maps.ps1 -DashboardOnly`
+(dashboard.py --rebuild: the newest run folder, or -Run <folder>; its CSVs, the names and sales of the page already there, the cached shapes).
 
 Draft mode (issue #152, phase 2): `.\\tools\\maps\\scenario_maps.ps1 -Draft results\\draft\\2026-11-19` (python: `--draft <folder>`, optionally
 `--scenario`, `--divisions`) draws draft_assign.py's keys-only ledger as data/safe/maps/<run>/draft.pdf, one page per scenario x
@@ -1339,6 +1341,8 @@ def main(argv=None):
     exclude = () if args.include_all_products else product_list(args.exclude_products) or DEFAULT_EXCLUDE
     products = products_text(exclude)
     print(f"products: {products}")
+    import dashboard
+    plans = dashboard.load_plans()              # the dashboard's WH plan view reads results/wh: a ledger that is missing stops the run now, not after Snowflake
     with open(SQL04, encoding="utf-8") as f:
         sql04 = products_sql(f.read(), exclude)
     sql08 = None
@@ -1448,11 +1452,10 @@ def main(argv=None):
         send.append(masked)
         screen.append(names_csv)
     if gaps:                                    # the dashboard (issue #153): the scenarios with gap output, the names next to the keys
-        import dashboard
         runs = {name: {**{k: gap[k] for k in ("cell", "pair", "person", "load", "summary", "today", "cell_today")}, "seat": gd.seat.masked if gd.seat else None,
                        "plan": gd.seat.plan.masked if gd.seat else None} for name, (gd, _, gap) in gaps.items()}
         key_names = {k: v for _, _, gap in gaps.values() for k, v in gap["names"].items()}
-        screen.append(dashboard.build(geo, runs, os.path.join(out, "dashboard.html"), key_names, products, os.path.basename(out), sales=sales))
+        screen.append(dashboard.build(geo, runs, os.path.join(out, "dashboard.html"), key_names, products, os.path.basename(out), sales=sales, plans=plans))
     if pool:
         pool.shutdown()
     print(f"done in {time.time() - t0:.0f} s ({products})" + (f"; NOT DRAWN: {', '.join(refused)}" if refused else ""))

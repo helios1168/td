@@ -4,15 +4,21 @@ rows drive the map.  scenario_maps.py writes it next to maps.pdf with names (you
 
     python tools/maps/dashboard.py --dev data/safe/dev_dashboard --out data/safe/dev_dashboard/dashboard.html
 
-build(geo, runs, out_path, names=None, products_label=..., sales=None) assembles dashboard.html + dashboard.css + dashboard.js (the
+and, on the owner's machine, the page of a finished run again with a newer dashboard, with no Snowflake login (--rebuild: `.\\tools\\maps\\scenario_maps.ps1 -DashboardOnly`):
+the run folder's CSVs, the names and 2025 sales of the dashboard.html already there, the shapes cached in data/safe/geo/.
+
+build(geo, runs, out_path, names=None, products_label=..., sales=None, plans=None) assembles dashboard.html + dashboard.css + dashboard.js (the
 template, next to this file), the vendored MapLibre GL JS 6.19.0 (vendor/, BSD-3-Clause, the npm tarball's files: the library as an
 inline module script (library()), its worker and stylesheet gzip + base64), the data (payload) and the shapes (gzip + base64: integers
 only, so every name, key and dollar of the page stays readable in its text) into one file.  `runs` is
 {scenario: {cell, pair, person, load, summary, seat, plan, today, cell_today}}, each the (columns, rows) table a run has (seat:
 seat_prepare's masked table, plan: plan_prepare's, today and cell_today: fetch_today's; any of these four may be None); the scenario
 is the key, a table's own SCENARIO column is not read.  `sales` is [(seller key, ZIP, $)] (fetch_sales): it goes into the page only.
-Three views: the preliminary assignment (07's seven classes shown as four: CLASSES), and each firm's territories today (the holder
-of SOURCE x ZIP x channel, 04's rule, by STATUS or by person).  The page computes every number on screen from the exported cells, so
+Four views: the preliminary assignment (07's seven classes shown as four: CLASSES), each firm's territories today (the holder
+of SOURCE x ZIP x channel, 04's rule, by STATUS or by person) and the WH plan (issue #154: `plans` from load_plans(), the ledgers
+results/wh/2026-12-08/<plan>/wh_ledger.csv.gz, ZIP -> WH territory; the WH $ of each territory is worked out by the page from the run's own
+cells under the channel rule of #155, so the plans' 2026-11-24 data and the run's numbers may differ and the page says so).  RULE is #155's
+five statements, word for word, in a collapsible panel of every view.  The page computes every number on screen from the exported cells, so
 what tests/test_dashboard.py ties out is what is shown.
 Nothing here adds a name: `names` {key: name} comes from the caller (the owner's run), and without it people are keys R<n>.
 In dev, today's territories and the sales the folder does not have are made up (made_up_today, made_up_sales) and the page says so.
@@ -27,6 +33,7 @@ import json
 import os
 import random
 import re
+import shutil
 import sys
 import zlib
 
@@ -83,6 +90,47 @@ STATUS = [("On the roster", "#4F00CA", "Kept, with a role, in the chosen scenari
 # One colour per person on the Territories view: the brand's data colours, alike hues apart in the list (Dark Orchid sits between
 # Violet and Orchid and Dark Violet hides the state lines: both left out).  Touching people differ (look.colouring).
 PEOPLE_COLOURS = ["#4F00CA", "#42ACF6", "#008368", "#FA9454", "#C053EF", "#4CD6BB", "#3562FF", "#EC602F"]
+
+# The WH plan view (issue #153, #154, #155).  The plans are wh_grow.py's ledgers (ZIP -> territory, keys and $ only), tracked in the repo.
+WH_DATE, WH_DATA = "2026-12-08", "2026-11-24"      # the plans' folder, and the date of the run they were made on (their ledgers are fixed to it)
+WH_DIR = os.path.join(sm.ROOT, "results", "wh", WH_DATE)
+WH_SCENARIO = "CA1_R105R"                          # wh_grow.SCENARIO: the scenario the plans were made on
+NO_WH = ("CA",)                                    # wh_grow.NO_WH, checked equal by tests/test_dashboard.py: states with no WH person in the plan
+WH_PLANS = [("b12w", "12 WH, recommended: Manhattan to R131, western PA to R37"),
+            ("b12", "12 WH: Manhattan to R131, western PA stays with R68"),
+            ("a12w", "12 WH: Manhattan stays with R68, western PA to R37"),
+            ("a12", "12 WH: Manhattan stays with R68, western PA stays with R68"),
+            ("b10", "10 WH")]
+# 12 territories at most, alike hues far apart in the list: the brand's data colours, then four more
+WH_COLOURS = ["#4F00CA", "#FA9454", "#008368", "#C053EF", "#42ACF6", "#EC602F", "#4CD6BB", "#D6336C", "#3562FF", "#C9A400", "#6B8E23", "#7A4B2A"]
+# #155's five statements, word for word (the DECIDED comment, owner, 2026-12-08); a block is a paragraph or a list of bullets, **x** is bold.
+RULE_SOURCE = "(owner, 2026-12-08, #155)"
+RULE = [["Every dollar of opportunity sits at a firm of one of three types:",
+         ["**national firms**: Chase, and the Wells firms (Wells WH, Wells FI);", "**wirehouses**: the other WH firms;", "**banks**: the FI firms."],
+         "IFA and the other channels are separate and left out here."],
+        ["NewCo has three kinds of wholesaler:",
+         ["**national** covers national firms;", "**WH** covers wirehouses;", "**regional** is the generalist, covering wirehouses and banks."]],
+        ["Each wholesaler is assigned states."],
+        ["In each state, a dollar goes to the most specialised person assigned there who can cover it:",
+         ["a national-firm dollar goes to national. With no national in the state, Wells WH is treated as a wirehouse, and Chase and Wells FI as banks;",
+          "a wirehouse dollar goes to WH, or to regional if there is no WH person;", "a bank dollar goes to regional."]],
+        ["If nobody assigned to the state can cover a dollar, it is open and needs someone."]]
+
+
+def load_plans(folder=WH_DIR):
+    """[{id, label, rows [(ZIP, territory, state, CRBG $, EQH $)]}] of WH_PLANS from the ledgers under `folder` (wh_grow.py's output, tracked
+    in the repo: `git pull`); a ledger that is not there, or has a ZIP twice, stops the build."""
+    out = []
+    for pid, label in WH_PLANS:
+        path = os.path.join(folder, pid, "wh_ledger.csv.gz")
+        if not os.path.exists(path):
+            raise SystemExit(f"{path}: not there; the WH plan view reads it (results/{os.path.basename(folder)} is tracked: git pull)")
+        with gzip.open(path, "rt", encoding="utf-8", newline="") as f:
+            rows = [(r["ZIP"], r["TERRITORY"], r["STATE"], float(r["CRBG_USD"]), float(r["EQH_USD"])) for r in csv.DictReader(f)]
+        if len({r[0] for r in rows}) != len(rows) or not rows:
+            raise SystemExit(f"{path}: empty, or a ZIP is in it twice")
+        out.append({"id": pid, "label": label, "rows": rows})
+    return out
 
 
 def keynum(k):
@@ -192,10 +240,47 @@ def scenario_labels(people, names=None):
     return out
 
 
-def payload(geo, runs, names=None, products_label="products not recorded", run_label="", sales=None, made_up=()):
+def wh_payload(geo, plans, zix, six, adjacent):
+    """The WH plan view's data: `terr` every territory name of the plans (R-keys by number, then NEW-k) with its colour; per plan `t`, one
+    character per ZIP of `zips` (base 36: the index into `terr`, '-' for a ZIP the plan does not hold), `planned` the ledger's $ per
+    territory and estimate (the plans' own data, 2026-11-24); `s` the ZIP's state in the ledgers (an index into `states`, -1 for none),
+    the same in every plan.  The $ of a territory are not here: the page works them out from the run's cells (the rule is #155's)."""
+    terr = sorted({t for p in plans for _, t, *_ in p["rows"]}, key=lambda t: (t.startswith("NEW"), keynum(t)))
+    if len(terr) > len(WH_COLOURS):
+        raise SystemExit(f"the WH plans have {len(terr)} territories; the page has {len(WH_COLOURS)} colours")
+    tix = {t: i for i, t in enumerate(terr)}
+    ls = [-1] * len(zix)
+    for p in plans:
+        for z, _, st, *_ in p["rows"]:
+            if ls[zix[z]] not in (-1, six.get(st, -1)):
+                raise SystemExit(f"WH plan {p['id']}: ZIP {z} is in {st} here and in {[s for s, i in six.items() if i == ls[zix[z]]]} in another plan")
+            ls[zix[z]] = six.get(st, -1)
+    states_of = collections.defaultdict(set)
+    for p in plans:
+        for _, t, st, *_ in p["rows"]:
+            states_of[t].add(st)
+    adj = collections.defaultdict(set)
+    for a, b in adjacent:
+        adj[a].add(b)
+    reach = {t: states_of[t].union(*(adj[s] for s in states_of[t])) for t in terr}
+    colour = look.colouring(dict.fromkeys(terr), {t: {u for u in terr if u != t and reach[t] & states_of[u]} for t in terr}, WH_COLOURS)
+    out = []
+    for p in plans:
+        t, planned = ["-"] * len(zix), {"CRBG": [0.0] * len(terr), "EQH": [0.0] * len(terr)}
+        for z, name, _, crbg, eqh in p["rows"]:
+            t[zix[z]] = np.base_repr(tix[name], 36).lower()
+            planned["CRBG"][tix[name]] += crbg
+            planned["EQH"][tix[name]] += eqh
+        out.append({"id": p["id"], "label": p["label"], "k": len({r[1] for r in p["rows"]}), "t": "".join(t),
+                    "planned": {e: [num(v) or 0 for v in vs] for e, vs in planned.items()}})
+    return {"scenario": WH_SCENARIO, "noWh": list(NO_WH), "data": WH_DATA, "terr": terr, "colour": [colour[t] for t in terr], "s": ls, "plans": out}
+
+
+def payload(geo, runs, names=None, products_label="products not recorded", run_label="", sales=None, made_up=(), plans=None):
     """The page's data as one JSON-ready dict; see dashboard.js for how each part is read.  Rows shared by scenarios are there once
     with a scenario bit mask (merged); dollars are to the cent, sales too (a $0.25 sale is a sale: the page rounds only what it shows);
-    people are indices into `keys`, ZIPs into `zips`; `geom` is the shapes, which html() embeds apart from the rest."""
+    people are indices into `keys`, ZIPs into `zips`; `geom` is the shapes, which html() embeds apart from the rest.  `plans` (load_plans)
+    adds the WH plan view's data (wh_payload): every ledger ZIP is in `zips` (drawn when it has a shape), a plan's territory R-keys in `keys`."""
     scenarios = list(runs)
     dicts = lambda s, kind: [dict(zip((c.upper() for c in t[0]), r)) for r in t[1]] if (t := runs[s].get(kind)) else []
     cells = {s: dicts(s, "cell") for s in scenarios}
@@ -210,12 +295,13 @@ def payload(geo, runs, names=None, products_label="products not recorded", run_l
     keys = sorted({k for rs in cells.values() for r in rs for c in ("ASSIGNED", "HOLDERS") for k in keysets(r.get(c))}
                   | {r["HOLDER"] for kind in ("person", "load", "seat") for s in scenarios for r in table(s, kind) if r.get("HOLDER")}
                   | {r["HOLDER"] for rs in (*today.values(), *plan.values()) for r in rs if r.get("HOLDER")} | {k for k, _, v in sales if k and v}
-                  | {r[c] for s in scenarios for r in table(s, "pair") for c in ("HOLDER_A", "HOLDER_B")}, key=keynum)
+                  | {r[c] for s in scenarios for r in table(s, "pair") for c in ("HOLDER_A", "HOLDER_B")}
+                  | {t for p in plans or () for _, t, *_ in p["rows"] if re.fullmatch(r"R\d+", t)}, key=keynum)
     kix = {k: i for i, k in enumerate(keys)}
     states = sorted(geo.states)
     six = {s: i for i, s in enumerate(states)}
     st_of = lambda r: six.get(str(r.get("STATE") or "").upper(), -1)
-    mapped = {str(r["ZIP_CODE"]) for rs in (*cells.values(), *today.values()) for r in rs}      # a ZIP with a cell or a piece is on the map when it has a shape
+    mapped = {str(r["ZIP_CODE"]) for rs in (*cells.values(), *today.values()) for r in rs} | {r[0] for p in plans or () for r in p["rows"]}      # a ZIP with a cell, a piece or a place in a WH plan is on the map when it has a shape
     drawn = sorted(mapped & set(geo.zips))
     zips = drawn + sorted(mapped - set(geo.zips) | {str(r["ZIP_CODE"]) for rs in tcells.values() for r in rs} - set(drawn) | {z for _, z, v in sales if v} - set(drawn))
     zix = {z: i for i, z in enumerate(zips)}
@@ -299,7 +385,9 @@ def payload(geo, runs, names=None, products_label="products not recorded", run_l
                                                     for f in firms for c in tch}},
         sales={"k": [kix[k] for k, _, v in sales if k and v], "z": [zix[z] for k, z, v in sales if k and v], "v": [v for k, _, v in sales if k and v]},
         salesNoKey=num(sum(v for k, _, v in sales if not k)),
-        base=dict(sm.BASE_USD), beta=sm.BETA)
+        base=dict(sm.BASE_USD), beta=sm.BETA, rule={"source": RULE_SOURCE, "statements": RULE})
+    if plans:
+        out["wh"] = wh_payload(geo, plans, zix, six, sm.state_adjacency(geo.states))
     out["sets"] = [list(t) for t in sets]                     # after `today`, which adds its holder sets
     return out
 
@@ -360,11 +448,14 @@ def html(data):
     return marks.sub(lambda m: parts[m.group(1)], page)
 
 
-def build(geo, runs, out_path, names=None, products_label="products not recorded", run_label="", sales=None, made_up=()):
-    """Write the dashboard of `runs` to `out_path` and return the path.  The file holds `names` and `sales` when given: your screen only."""
-    page = html(payload(geo, runs, names, products_label, run_label, sales, made_up)).encode("utf-8")
-    with open(out_path, "wb") as f:
+def build(geo, runs, out_path, names=None, products_label="products not recorded", run_label="", sales=None, made_up=(), plans=None):
+    """Write the dashboard of `runs` to `out_path` and return the path.  The file holds `names` and `sales` when given: your screen only.
+    `plans` (load_plans) adds the WH plan view.  The page is written whole to a side file and moved into place, so a build that stops
+    leaves the page that was there."""
+    page = html(payload(geo, runs, names, products_label, run_label, sales, made_up, plans)).encode("utf-8")
+    with open(out_path + ".tmp", "wb") as f:
         f.write(page)
+    os.replace(out_path + ".tmp", out_path)
     if len(page) > MAX_BYTES:   # warn, never stop: a stopped build would lose the rest of the run (the folder line, the CSV list)
         print(f"WARNING {out_path}: the dashboard is {len(page) / 2 ** 20:.1f} MB, over the {MAX_BYTES / 2 ** 20:.0f} MB budget: too big to share easily")
     return out_path
@@ -489,15 +580,82 @@ def dev_geo(public, cache):
     return sm.load_geo(None, cache)
 
 
+# ---------------------------------------------------------------- the owner's machine: a finished run's page again, no Snowflake
+
+def latest_run(maps=sm.MAPS_DIR):
+    """The newest folder of `maps` (timestamped names sort by time) that holds a dashboard.html."""
+    got = sorted(d for d in (os.listdir(maps) if os.path.isdir(maps) else []) if os.path.exists(os.path.join(maps, d, "dashboard.html")))
+    if not got:
+        raise SystemExit(f"{maps}: no run folder with a dashboard.html; run .\\tools\\maps\\scenario_maps.ps1 -All first")
+    return os.path.join(maps, got[-1])
+
+
+def page_data(path):
+    """(names {key: name}, sales [(seller key, ZIP, $)], the page's payload) of a dashboard.html the run wrote: the one place its names and
+    2025 sales are, since neither is in a CSV.  Sales with no seller key come back as one row of their total on the page's first ZIP."""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    m = re.search(r'<script type="application/json" id="data">(.*?)</script>', text, re.S)
+    try:
+        p = json.loads(m.group(1))
+        keys, zips, k, z, v = p["keys"], p["zips"], p["sales"]["k"], p["sales"]["z"], p["sales"]["v"]
+        sales = [(keys[a], zips[b], c) for a, b, c in zip(k, z, v)]
+        if p["salesNoKey"]:
+            sales.append(("", zips[0], p["salesNoKey"]))
+        return dict(p["names"]), sales, p
+    except (AttributeError, KeyError, ValueError, IndexError) as e:
+        raise SystemExit(f"{path}: not a dashboard.html with names and sales in it ({type(e).__name__}: {e}); run scenario_maps.ps1 -All again")
+
+
+def rebuild(folder, geo=None, plans=None):
+    """The folder's dashboard.html built again with this checkout's dashboard and WH plans: the run's CSVs (`read_dev`), the names, sales,
+    products and run label of the page that is there (`page_data`), the shapes cached in data/safe/geo/ by an earlier run (no connection),
+    the plans from results/wh (load_plans).  The page that was there is first kept as dashboard_before_rebuild.html, once.  Returns the path."""
+    path, kept = os.path.join(folder, "dashboard.html"), os.path.join(folder, "dashboard_before_rebuild.html")
+    if not os.path.exists(path):
+        raise SystemExit(f"{path}: not there; run .\\tools\\maps\\scenario_maps.ps1 -All first (its dashboard.html holds the names and sales this rebuild reuses)")
+    names, sales, old = page_data(path)
+    if geo is None:
+        missing = [t for t, _ in sm.GEO_TABLES.values() if not os.path.exists(os.path.join(sm.GEO_DIR, f"{t}_{sm.TOL_M:g}m_5070.tsv.gz"))]
+        if missing:
+            raise SystemExit(f"{sm.GEO_DIR}: the shapes {missing} are not cached; one scenario_maps.ps1 run reads them from Snowflake")
+        geo = sm.load_geo(None, sm.GEO_DIR)
+    runs = read_dev(folder)
+    for s, run in runs.items():
+        if "load" not in run:
+            run["load"] = sm.gap_load(s, run, {st: g.area / 1e6 for st, g in geo.states.items()})
+    plans = load_plans() if plans is None else plans
+    if not os.path.exists(kept):
+        shutil.copyfile(path, kept)
+    build(geo, runs, path, names, old["products"], old["run"], sales, old["madeUp"], plans)
+    unnamed = sorted({t for p in plans for _, t, *_ in p["rows"] if re.fullmatch(r"R\d+", t)} - set(names), key=keynum)
+    if unnamed:
+        print(f"no name in the old page for the WH territory keys {', '.join(unnamed)}: they show as keys")
+    return path
+
+
 def main(argv=None):
+    if hasattr(sys.stdout, "reconfigure"):                       # a Windows console is not UTF-8 by default
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--dev", required=True, metavar="FOLDER", help="a run folder's CSVs (keys only): gap_*.csv, and when it has them seat_fit.csv, seat_plan.csv, territory_today.csv, cell_today.csv")
-    ap.add_argument("--out", required=True, help="the HTML to write (under data/safe: it is the run's data)")
+    ap.add_argument("--rebuild", nargs="?", const="latest", metavar="RUN_FOLDER", help="build the page of a finished run again (default: the newest run in data/safe/maps), with its names and sales, no Snowflake")
+    ap.add_argument("--dev", metavar="FOLDER", help="a run folder's CSVs (keys only): gap_*.csv, and when it has them seat_fit.csv, seat_plan.csv, territory_today.csv, cell_today.csv")
+    ap.add_argument("--out", help="the HTML to write with --dev (under data/safe: it is the run's data)")
     ap.add_argument("--public", default=os.path.join(os.environ.get("TD_REPO", sm.ROOT), "data", "public"), help="the folder of the TIGER/Line 2025 zips")
     ap.add_argument("--products", default="products not recorded", help="the run's product label, e.g. 'excluding FIXED'")
     ap.add_argument("--without", nargs="*", default=[], choices=["pair", "load", "seat", "plan"], metavar="KIND",
                     help="files of the folder not to read (left from another run): pair, load, seat, plan; the load is then worked out again from the cells")
     args = ap.parse_args(argv)
+    if args.rebuild:
+        folder = latest_run() if args.rebuild == "latest" else args.rebuild if os.path.isdir(args.rebuild) else os.path.join(sm.MAPS_DIR, args.rebuild)
+        if not os.path.isdir(folder):
+            raise SystemExit(f"{os.path.abspath(folder)}: not a run folder")
+        path = rebuild(folder)
+        print(f"{os.path.abspath(path)}: {os.path.getsize(path) / 2 ** 20:.1f} MB, with the WH plan view; names and sales as the run's own page had them (your screen only); no Snowflake login was used")
+        print(f"the page it replaced: {os.path.abspath(os.path.join(folder, 'dashboard_before_rebuild.html'))}")
+        return 0
+    if not (args.dev and args.out):
+        ap.error("name --rebuild, or --dev FOLDER with --out FILE")
     geo = dev_geo(args.public, os.path.join(args.dev, "geo"))
     runs = read_dev(args.dev, args.without)
     made = []
@@ -509,7 +667,7 @@ def main(argv=None):
         made.append("today's territories")
     sales = made_up_sales(runs)                                 # an agent never sees a real sale
     made.append("2025 sales")
-    path = build(geo, runs, args.out, None, args.products, os.path.basename(os.path.normpath(args.dev)), sales, made)
+    path = build(geo, runs, args.out, None, args.products, os.path.basename(os.path.normpath(args.dev)), sales, made, load_plans())
     print(f"{os.path.abspath(path)}: {os.path.getsize(path) / 2 ** 20:.1f} MB, keys only (no names); MADE-UP, not the run's: {', '.join(made)}")
     return 0
 
