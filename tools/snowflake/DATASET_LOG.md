@@ -2182,3 +2182,11 @@ territory, about $0.85B ±15% (WH without CA, about $10.2B over 12), instead of 
 territories cannot all meet. "For now": the settled #130 row is not changed; the WH plan (#154) is judged on the
 re-centred band, and reports against $1.0B beside it.
 
+### 2026-12-09: the WH total, $10.3B against the "$12B" (#154)
+
+Owner, 2026-12-09, on where the ~$12B came from: "and yes that is where the ~12B figure comes from" (12 WH × the
+$1.0B target). The owner's F5 of `explore/wh_total_check.sql` and `explore/new_dist_check.sql` ties WH to the bridge:
+CRBG WH without fixed $11.33B, plus Wells WH $0.25B, minus California's $1.21B, gives about $10.3B. Every override with
+rows on its key passes, company 46 → FI included. EDJ and AMER stay out (2026-10-30). Detail:
+`notes/2026-12-09_wh-total.md`.
+
