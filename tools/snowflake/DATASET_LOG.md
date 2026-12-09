@@ -2205,3 +2205,17 @@ rows on its key passes, company 46 → FI included. EDJ and AMER stay out (2026-
   #149 bargaining (d = 0.665 × S, decided 2026-11-19) for contested and not-yet-split areas, and growth favouring ZIPs
   a person sells in. Sales stay in Snowflake or on the owner's PC; only ZIP → key results return.
 
+### 2026-12-09: compact WH territories, partial coverage (#154, #155)
+
+- **NEW-CA stays a new seat.** Owner, on "Who takes California WH?": "leave it as a new seat".
+- **Texas stays whole** in its WH territory. Owner: "yes keep it whole".
+- **Compactness over full coverage.** On "NEW-3 runs from Illinois to Nevada ... acceptable?", the owner: "no we actually
+  very much care about having compact territories for wire houses. noting that we do not need to necessarily cover the
+  entire country".
+- **The channel rule moves to ZIP level for WH**, chosen as "To regional" on the question "where do wirehouse dollars
+  outside every WH territory go?" (the option text: "Per ZIP: a wirehouse dollar goes to WH only if its ZIP is inside a
+  WH territory; otherwise to the regional person there (or open if none)"). This extends #155's statement 4 ("a
+  wirehouse dollar goes to WH, or to regional if there is no WH person") from the state to the ZIP.
+- **Target:** "$1.0B ±15%" ($0.85B to $1.15B), the settled #130 target. This replaces the "for now" τ.
+- **Compactness:** "Within ~300 miles of a centre".
+
