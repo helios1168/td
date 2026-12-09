@@ -8,7 +8,7 @@ const $ = (id) => document.getElementById(id);
 // <engine> pure: no document, no window; tests/test_plan_dashboard.py runs this text under node on the page's data
 const NONE = -1, OPEN = -2, SHARED = -3;       // a ZIP's owner in a channel: nobody's (no one assigned), open (a ledger says so), assigned to several and not yet split
 const UNC = 0, CON = 1, TRA = 2, OPN = 3, SHR = 4;   // 07's classes in four (COVERED; OVERLAP; HELD BY ANOTHER + GAP (HELD TODAY); GAP (UNHELD) + both OPEN SEATs), and a ZIP of All that is shared
-// What happens to a (ZIP, channel) between today and the plan, from today's holders H (the firm switch's: the table's Today $) and the plan's owner P; a bigger number is a bigger change (All shows a ZIP's biggest)
+// What happens to a (ZIP, channel) between today and the plan, from today's holders H (the firm switch's: the map's, and the side panel's types) and the plan's owner P; a bigger number is a bigger change (All shows a ZIP's biggest)
 const C_STAY = 0, C_UNCH = 1, C_OVLP = 2, C_NEW = 3, C_MOVE = 4, C_SHAR = 5, C_OPEN = 6;   // open in both; H = {P}; P is one of two or more holders (07's contested); P exists, no one holds it (07's gap held today, a transition);
 //                                                                           P is not a holder, someone else is (07's held by another, a transition); several assigned and not split; held today, no P
 function makeEngine(P) {
@@ -209,18 +209,19 @@ function makeEngine(P) {
     return out;
   }
   // The bottom table of every view: the people who have $ in the area (inArea(z), or null for the country) in the channels `cis`, and what the area's $ is made of.
-  // view 'today': who holds ZIPs with $ today (firm's territories, or both); 'plan': who owns, or shares, $ under `now`; 'compare': either.  A person with $ only outside the area is not a row.
+  // Every person's today is their OWN holdings, whatever the firm switch says (the switch is for the map and the side panel's change types only): the table's holders are both firms'.
+  // view 'today': who holds ZIPs with $ today; 'plan': who owns, or shares, $ under `now`; 'compare': either.  A person with $ only outside the area is not a row.
   // `rest` ties the rows to the area's channel $ (each ZIP once): plan = owned + shared, not yet split + open or no owner; today = held by one + by two or more + by no one,
   // and the rows' today $ adds up to held by one + what two or more hold counted for each holder (`sum`).
   // Gains and gives up, per person and ZIP: a = today's $ of the ZIP if they hold it, b = the plan's $ of it if they own it; b - a above 0 is a gain, below 0 is a give-up.  So a ZIP they get and did not hold is a gain
   // of its plan $, a ZIP they hold and do not own is a give-up of its today $, and a ZIP they keep has its $ moved between channels (the WH plan takes part of a ZIP's $) in one of the two:
   // today $ - gives up + gains = plan $, for everyone.
-  function table(now, base, firm, cis, inArea, view) {
+  function table(now, base, cis, inArea, view) {
     const rows = [], rest = {plan: {owned: 0, shared: 0, open: 0}, today: {one: 0, multi: 0, none: 0, sum: 0}, chan: {plan: 0, today: 0}};
     const want = {today: (r) => r.today > 0, plan: (r) => r.plan > 0 || r.shared > 0, compare: (r) => r.today > 0 || r.plan > 0 || r.shared > 0}[view];
     if (!want) throw new Error(`table: view ${view}`);
     for (const ci of cis) {
-      const tb = book(base, firm, ci, inArea), pb = book(now, firm, ci, inArea), ow = owned(now, ci, inArea), sh = sharedOf(now, ci, inArea), H = holdersOf(firm, ci);
+      const tb = book(base, 'both', ci, inArea), pb = book(now, 'both', ci, inArea), ow = owned(now, ci, inArea), sh = sharedOf(now, ci, inArea), H = holdersOf('both', ci);
       const gain = new Map(), give = new Map(), add = (m, k, v) => { if (v) m.set(k, (m.get(k) || 0) + v); };
       for (let z = 0; z < NZ; z++) {
         if (P.zst[z] < 0 || inArea && !inArea(z)) continue;
@@ -254,15 +255,19 @@ function makeEngine(P) {
     });
     return {typ, usd, now, base, firm};
   }
-  function changeSums(ch, cis, inArea) {         // by type: the cells (n), their $ (usd) and the owner's part of it (own); and the gains and give-ups of the people behind them, as table() has them
+  // by type: the cells (n), their $ (usd) and the owner's part of it (own), from `ch`, the switch's holders; and the gains and give-ups of the people behind them as table() has them, from `ppl`,
+  // changes(now, base, 'both'): each person's own holdings (the same as `ch` when the switch is Both)
+  function changeSums(ch, ppl, cis, inArea) {
     const by = Array.from({length: 7}, () => ({n: 0, usd: 0, own: 0})), gain = {move: 0, neu: 0, kept: 0}, give = {move: 0, overlap: 0, open: 0, shared: 0, kept: 0};
     for (const ci of cis) {
-      const H = holdersOf(ch.firm, ci);
+      const H = holdersOf(ppl.firm, ci);
       for (let z = 0; z < NZ; z++) {
-        const t = ch.typ[ci][z];
-        if (t < 0 || inArea && !inArea(z)) continue;
-        const v = ch.now.usd[ci][z], w = ch.base.usd[ci][z] + ch.base.openNat[ci][z], h = H[z] || [], r = by[t], d = v - w;
-        r.n++; r.usd += ch.usd[ci][z]; if (ch.now.own[ci][z] >= 0) r.own += v;
+        if (inArea && !inArea(z)) continue;
+        const t0 = ch.typ[ci][z];
+        if (t0 >= 0) { by[t0].n++; by[t0].usd += ch.usd[ci][z]; if (ch.now.own[ci][z] >= 0) by[t0].own += ch.now.usd[ci][z]; }
+        const t = ppl.typ[ci][z];
+        if (t < 0) continue;
+        const v = ppl.now.usd[ci][z], w = ppl.base.usd[ci][z] + ppl.base.openNat[ci][z], h = H[z] || [], d = v - w;
         if (t === C_MOVE) { gain.move += v; give.move += w * h.length; }
         else if (t === C_NEW) gain.neu += v;
         else if (t === C_OVLP || t === C_UNCH) { if (t === C_OVLP) give.overlap += w * (h.length - 1); if (d > 0) gain.kept += d; else give.kept -= d; }
@@ -317,7 +322,7 @@ function writeHash() {
 }
 function present(k) {                           // does the person have a place on the page: a role in the plan, or ZIPs held today?
   if (S.tab === 'ALL') return false;
-  return S.mode !== 'today' && CHS.some((_, ci) => NOW.per[ci].has(k)) || S.mode !== 'plan' && CHS.some((_, ci) => E.todayBy(S.firm, ci).has(k));
+  return S.mode !== 'today' && CHS.some((_, ci) => NOW.per[ci].has(k)) || S.mode !== 'plan' && CHS.some((_, ci) => E.todayBy('both', ci).has(k));
 }
 const placed = (k) => CHS.some((_, ci) => NOW.per[ci].has(k)) || E.heldZ.has(k);       // does the person have a place anywhere: a role under the choices, or ZIPs held today?
 function commit() {                             // the engine for the choices, a selection they leave without a place is let go, so is a person of the filter, then the hash says what is left
@@ -361,8 +366,8 @@ const CHG = [['Stays open', ORANGE, 'open today and under the plan'], ['Unchange
   ['New coverage', '#42ACF6', 'no one holds it today; the plan gives it an owner'], ['Moves to the new owner', '#4F00CA', 'someone else holds it today; the plan gives it to another'],
   ['Shared, not yet split', DARK, 'several are assigned and none is given it yet'], ['Becomes open', '#B2330A', 'held today; no one owns it under the plan']];
 const chgOn = () => S.chg === '1' && S.mode !== 'today';
-let CHC = null;                                 // E.changes for the choices and the firm on screen, worked out once per change of either
-const changed = () => { const id = S.firm; if (!CHC || CHC.now !== NOW || CHC.firm !== id) CHC = E.changes(NOW, BASE, id); return CHC; };
+let CHC = {};                                   // E.changes for the choices and a firm (the switch's, or 'both' for the people), worked out once per change of the choices
+const changed = (firm = S.firm) => { if (CHC.now !== NOW) CHC = {now: NOW}; return CHC[firm] || (CHC[firm] = E.changes(NOW, BASE, firm)); };
 const chgAt = (z) => { const ch = changed(); let t = -1; for (const ci of S.tab === 'ALL' ? [0, 1, 2] : [CI()]) t = Math.max(t, ch.typ[ci][z]); return t; };
 
 // ---- the maps (MapLibre GL JS, vendored and embedded; as dashboard.js: no tiles, our own state and ZIP shapes).  View 0 is the map; Compare adds view 1, the plan on the right.
@@ -604,7 +609,7 @@ function targetLine(ci, usd) {
   const g = gauge(usd, t), words = ci === 1 ? `τ ${money(t)} = WH $ ${money(NOW.tot[1])} / ${NOW.counts[1]}, for now; the settled $1.0B: ${pct(usd, P.whSettled)}` : `${money(t)} target`;
   return {g, words};
 }
-const todayBook = (ci, k) => (E.book(BASE, S.firm, ci).get(k) || {held: 0}).held;      // the channel's $ in the ZIPs the person holds today, the scenario's own assignment: ignores the choices
+const todayBook = (ci, k) => (E.book(BASE, 'both', ci).get(k) || {held: 0}).held;      // the channel's $ in the ZIPs the person holds today (whichever firm), the scenario's own assignment: ignores the choices
 function renderList() {
   const ci = CI(), c = S.tab;
   if (!isPlan()) {
@@ -626,7 +631,7 @@ function personCard(k) {
   const firm = P.firm[P.keys[k]] || '', c0 = mine.length ? mine.find((x) => x[0] === S.tab) || mine[0] : null;
   if (!isPlan()) {
     const held = new Map();
-    for (let z = 0; z < NZ; z++) if (todayHolders(z).includes(k)) { const s = P.zst[z]; held.set(s, (held.get(s) || 0) + 1); }
+    for (const z of E.todayBy('both', CI()).get(k) || []) { const s = P.zst[z]; held.set(s, (held.get(s) || 0) + 1); }
     return `<header><div><h2>${dot(k)}${esc(label(k))}</h2><p class="sub">${CH_WORD[S.tab]} today${firm ? ' · ' + esc(firm) : ''}</p></div>${closeBtn}</header>
       <p>Holds ${int([...held.values()].reduce((a, b) => a + b, 0))} ZIPs in ${held.size} states today, a book of <b>${money(todayBook(CI(), k))}</b>.</p>
       <table class="mini"><thead><tr><th class="l">State</th><th>ZIPs</th></tr></thead><tbody>${[...held].sort((a, b) => b[1] - a[1]).map(([s, n]) => `<tr><td class="l">${s >= 0 ? stateBtn(s) : 'no state'}</td><td>${int(n)}</td></tr>`).join('')}</tbody></table>
@@ -694,7 +699,7 @@ const tcols = () => chgOn() ? [...TCOLS.slice(0, 7), ['gain', 'Gains $'], ['give
 const SORTBY = {gain: (r) => r.gain, give: (r) => r.give, who: (r) => r.name.toLowerCase(), ch: (r) => r.ci, firm: (r) => r.firm, today: (r) => r.today, plan: (r) => r.plan, shared: (r) => r.shared, change: (r) => r.change, kept: (r) => r.keptShare, load: (r) => r.load, band: (r) => r.band};
 const SORT = {col: '', dir: -1};                // the column the owner sorted by (none: biggest book first)
 function tableRows() {                          // the engine's rows for the view, tab and area on screen, with what the columns show, the filter's people only
-  const who = whoSet(), ci = CI(), t = E.table(NOW, BASE, S.firm, ci < 0 ? [0, 1, 2] : [ci], inArea(), S.mode), all = t.rows.length;
+  const who = whoSet(), ci = CI(), t = E.table(NOW, BASE, ci < 0 ? [0, 1, 2] : [ci], inArea(), S.mode), all = t.rows.length;
   const rows = t.rows.filter((r) => !who.size || who.has(r.k)).map((r) => {
     const p = NOW.per[r.ci].get(r.k), g = p ? gauge(p.usd, NOW.target[r.ci]) : null;
     return {...r, change: r.plan - r.today, keptShare: r.held > 0 ? r.kept / r.held : -1, load: g ? g.r : -1, name: label(r.k), firm: P.firm[P.keys[r.k]] || '',
@@ -718,20 +723,22 @@ function renderTable() {
     <td class="${bandCls(r.band)}">${r.band === 'no role' ? '–' : r.band}</td></tr>`).join('');
   const what = ci < 0 ? 'all channels' : CH_WORD[S.tab] + ' $', n = rows.length;
   box.hidden = false;
-  box.innerHTML = `<header><h2>Wholesalers in ${esc(areaName())}</h2><span class="firm"><span class="sub">Today's holders:</span><span class="seg light" role="group" aria-label="Firm's wholesalers today">${[...P.firms, 'both'].map((f) => `<button type="button" data-go="firm=${f}" aria-pressed="${f === S.firm}">${f === 'both' ? 'Both' : f}</button>`).join('')}</span></span><span class="sub">${what}, ${S.mode === 'compare' ? 'today and the plan' : S.mode === 'today' ? 'who holds ZIPs today' : 'who owns or shares $ under the plan'}: ${n} ${n === 1 ? 'row' : 'rows'}${who.size ? ` of ${all} (the filter's people)` : ''}</span></header>
+  box.innerHTML = `<header><h2>Wholesalers in ${esc(areaName())}</h2><span class="sub">${what}, ${S.mode === 'compare' ? 'today and the plan' : S.mode === 'today' ? 'who holds ZIPs today' : 'who owns or shares $ under the plan'}: ${n} ${n === 1 ? 'row' : 'rows'}${who.size ? ` of ${all} (the filter's people)` : ''}</span></header>
     <div class="tscroll"><table class="ppl"><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td class="l sub" colspan="${tcols().length}">${who.size ? 'None of the filter\'s people has $ here.' : 'No wholesaler has $ here.'}</td></tr>`}
     <tr class="total"><td class="l">${n} ${n === 1 ? 'person' : 'people'}${who.size ? ' (filter)' : ''}</td><td></td><td></td><td data-c="today" data-v="${t.today}">${money(t.today)}</td><td data-c="plan" data-v="${t.plan}">${money(t.plan)}</td><td></td><td class="${tone(t.plan - t.today)}">${signed(t.plan - t.today)}</td>${chgOn() ? `<td data-c="gain" data-v="${t.gain}">${money(t.gain)}</td><td data-c="give" data-v="${t.give}">${money(t.give)}</td>` : ''}
       <td>${t.held > 0 ? pct(t.kept, t.held) : '–'}</td><td></td><td>${settled.length ? `${settled.filter((r) => r.band === 'in band').length} of ${settled.length}` : ''}</td></tr></tbody></table>
     <p class="small" id="recon" data-chan-plan="${rest.chan.plan}" data-chan-today="${rest.chan.today}">The area's ${what} (everyone in it, whatever the filter): under the plan ${money(rest.chan.plan)} = owned by people ${money(rest.plan.owned)} + shared, not yet split ${money(rest.plan.shared)} + open or no owner ${money(rest.plan.open)}; today ${money(rest.chan.today)} = held by one person ${money(rest.today.one)} + held by two or more ${money(rest.today.multi)} (in each holder's row) + held by no one ${money(rest.today.none)}.</p>
-    <p class="small">Today $ is the ${ci < 0 ? 'channel' : CH_WORD[S.tab]} $ in the ZIPs of the area the person holds today (${S.firm === 'both' ? 'both firms' : S.firm}), open seats' $ included; plan $ is what they own there under the choices; shared, not yet split is the $ of ZIPs in the area that several are assigned and none is given; kept share is the part of today's ZIPs still theirs. Load vs target is the person's whole plan book (not the area's) against the target; click a row to select the person.${chgOn() ? ' Gains $ is the plan $ of ZIPs they get and did not hold, with the $ added to ZIPs they keep; Gives up $ is the today $ of ZIPs they hold and do not own, with the $ taken from ZIPs they keep: today $ − gives up $ + gains $ = plan $.' : ''}</p></div>`;
+    <p class="small">Today $ is the ${ci < 0 ? 'channel' : CH_WORD[S.tab]} $ in the ZIPs of the area the person holds today (their own holdings, whichever firm the map shows), open seats' $ included; plan $ is what they own there under the choices; shared, not yet split is the $ of ZIPs in the area that several are assigned and none is given; kept share is the part of today's ZIPs still theirs. Load vs target is the person's whole plan book (not the area's) against the target; click a row to select the person.${chgOn() ? ' Gains $ is the plan $ of ZIPs they get and did not hold, with the $ added to ZIPs they keep; Gives up $ is the today $ of ZIPs they hold and do not own, with the $ taken from ZIPs they keep: today $ − gives up $ + gains $ = plan $.' : ''}</p></div>`;
 }
-function changeSide() {                         // Changes only: the $ of each change type in the area, the total changed, and what the people's gains and give-ups of the table below are made of
-  const ci = CI(), cis = ci < 0 ? [0, 1, 2] : [ci], x = E.changeSums(changed(), cis, inArea()), what = ci < 0 ? 'All channels' : CH_TAB[S.tab], g = x.gain, l = x.give;
+function changeSide() {                         // Changes only: the $ of each change type in the area (the map's holders), the total changed, and what the people's gains and give-ups of the table below are made of (their own holdings)
+  const ci = CI(), cis = ci < 0 ? [0, 1, 2] : [ci], x = E.changeSums(changed(), changed('both'), cis, inArea()), what = ci < 0 ? 'All channels' : CH_TAB[S.tab], g = x.gain, l = x.give;
   const row = (t) => `<tr data-t="${t}"><td class="l">${sw(CHG[t][1])}${CHG[t][0]}<div class="sub">${CHG[t][2]}</div></td><td>${int(x.by[t].n)}</td><td data-v="${x.by[t].usd}">${money(x.by[t].usd)}</td></tr>`;
-  return `<h3>What changes, today to the plan</h3><table id="chg" class="mini"><thead><tr><th class="l">${esc(what)} in ${esc(areaName())}</th><th>${ci < 0 ? 'ZIPs × channels' : 'ZIPs'}</th><th>$</th></tr></thead><tbody>
+  const who = S.firm === 'both' ? 'both firms' : S.firm;
+  return `<h3>What changes on the map: today's holders from ${esc(who)}</h3><table id="chg" class="mini"><thead><tr><th class="l">${esc(what)} in ${esc(areaName())}</th><th>${ci < 0 ? 'ZIPs × channels' : 'ZIPs'}</th><th>$</th></tr></thead><tbody>
     ${[C_MOVE, C_NEW, C_OVLP, C_OPEN, C_SHAR].map(row).join('')}<tr class="total" id="chg-total"><td class="l">Changed</td><td>${int(x.changedN)}</td><td data-v="${x.changed}">${money(x.changed)}</td></tr>
     ${[C_UNCH, C_STAY].map(row).join('')}<tr class="total"><td class="l">All of the area's $</td><td></td><td data-v="${x.total}">${money(x.total)}</td></tr></tbody></table>
-    <p class="small" id="chg-ties">The table below, over everyone in the area: gains ${money(g.move + g.neu + g.kept)} = moves ${money(g.move)} + new coverage ${money(g.neu)} + $ added to ZIPs people keep ${money(g.kept)}; gives up ${money(l.move + l.overlap + l.open + l.shared + l.kept)}
+    <h3>What the table below adds up to: each person's own holdings</h3>
+    <p class="small" id="chg-ties">Over everyone in the area, today's holders being both firms' wholesalers, whichever firm the map shows${S.firm === 'both' ? '' : ` (so these types are not the ${esc(who)} types above)`}: gains ${money(g.move + g.neu + g.kept)} = moves ${money(g.move)} + new coverage ${money(g.neu)} + $ added to ZIPs people keep ${money(g.kept)}; gives up ${money(l.move + l.overlap + l.open + l.shared + l.kept)}
     = moves ${money(l.move)} + overlap resolved, given up by the others ${money(l.overlap)} + becomes open ${money(l.open)} + shared, not yet split ${money(l.shared)} + $ taken from ZIPs people keep ${money(l.kept)} (a ZIP counts for each holder who lets go).</p>`;
 }
 function compareSide(extra = '') {
@@ -760,6 +767,9 @@ function renderLayout() {
   $('cap1').textContent = c ? `Today · ${CH_TAB[S.tab]}` : '';
   $('cap2').textContent = c ? `Plan · ${CH_TAB[S.tab]}` : '';
   $('cap1').hidden = $('cap2').hidden = !c;
+  const h = $('holders');                       // the firm switch, on the map it changes: Today's, Compare's left one, and Changes only (its types)
+  h.hidden = !(chgOn() || S.tab !== 'ALL' && S.mode !== 'plan');
+  h.innerHTML = `<span class="sub">Map shows today's holders from:</span><span class="seg light" role="group" aria-label="Firm whose holders the map shows today">${[...P.firms, 'both'].map((f) => `<button type="button" data-go="firm=${f}" aria-pressed="${f === S.firm}">${f === 'both' ? 'Both' : f}</button>`).join('')}</span>`;
 }
 
 // ---- drawing it all

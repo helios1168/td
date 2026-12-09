@@ -107,8 +107,10 @@ tr.shared td { background: var(--wash); }
 .cmp { border-top: 1px solid var(--ink); display: flex; flex-direction: column; height: 31vh; min-height: 130px; padding: 4px 16px 0; }
 .cmp > header { display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; }
 .cmp h2 { font-size: 15px; }
-.cmp .firm { display: inline-flex; align-items: center; gap: 6px; }
-.cmp .seg.light button { padding: 1px 10px; font-size: 12px; }
+.holders { position: absolute; z-index: 3; left: 8px; top: 8px; display: inline-flex; align-items: center; gap: 6px; background: #fff; border-radius: 999px; padding: 3px 4px 3px 12px; font-size: 13px; box-shadow: 0 1px 4px rgba(0, 0, 0, .25); }
+body[data-mode="compare"] .holders { top: 40px; }
+.holders[hidden] { display: none; }
+.holders .seg.light button { padding: 1px 10px; font-size: 12px; }
 .tscroll { overflow: auto; min-height: 0; flex: 1 1 auto; padding-bottom: 8px; }
 .cmp table { margin-top: 2px; }
 .cmp thead th { position: sticky; top: 0; background: #fff; z-index: 1; vertical-align: bottom; }
