@@ -16,11 +16,11 @@ An option ledger gives the owner of its ZIPs; where a state has several people o
 who holds it today when exactly one does, else it is "shared, not yet split" (the bargaining step, #149, decides those).
 Nothing here adds a name: `names` {key: name} comes from the caller (the owner's run), and without it people are keys R<n>; the page shows last names (first initial when two share one).  The choices
 are named area + what changes (GROUPS, with {R<n>} key placeholders the page fills).  Tab All colours each ZIP by its biggest change over the three channels (07's classes, the plan's owner in place of the assignee).
-Sales (#153, #154): none is in a CSV.  `sales` [(seller key, ZIP, $)] comes from the run's own dashboard.html (`dash.page_data`, --rebuild) or, in dev, `dev_sales` (made up); it is in the page only, as the names are,
+Sales (#153, #154): none is in a CSV; `madeUp` (dashboard.py's list: "2025 sales" is made-up sales) and `products` come from the source page, so the sales note never calls made-up sales actual or says "FIXED left out" of an all-products build.  `sales` [(seller key, ZIP, $)] comes from the run's own dashboard.html (`dash.page_data`, --rebuild) or, in dev, `dev_sales` (made up); it is in the page only, as the names are,
 and without it the page says "sales not in this build" and shows no 0.  Every WH total on the page is the full wirehouse $ (owner, 2026-12-09): the WH $ in WH territories plus the $ of NEW_DIST WH and Wells WH outside them, which goes to the
 regional person there (open if none; Wells WH under a national stays national's).  A ZIP is "in a WH territory" when the chosen WH plan's ledger holds it (per ZIP, owner, 2026-12-09, #155); a ZIP the ledger does not hold is not
 in one, it is no error.  WH plans are read from the ledgers: the four of GROUPS (results/wh/DATE/<id>) and every <variant> folder of a LATER date (results/wh/<date>/<variant>/wh_ledger.csv.gz) is a WH choice with no code change
-(`wh_extra`).  `whHome` is California's index (the part of the WH $ outside territories that is California's is shown apart)."""
+(`wh_extra`); WH_VARIANTS names the known ones and ranks the default (the lowest rank present, else b12w), any other is WH-<id>.  `whHome` is California's index (the part of the WH $ outside territories that is California's is shown apart)."""
 import argparse
 import collections
 import csv
@@ -66,13 +66,18 @@ GROUPS = [
                                ("C", "CA-5N-CONV", "{R47} and {R108} national, {R38} the only regional", "C", "ca")]),
     ("tx", "Texas", "regional", [("regional", "TX-{R105}-REG", "{R105} stays a TX regional", "R105R", None),
                                  ("national", "TX-{R105}-NAT", "{R105} becomes a TX national; TX has no regional", "R105N", None)]),
-    ("wh", "WH", "b12w", [("b12w", "WH12", "Manhattan to {R131}, western PA to {R37}", "b12w", "wh"), ("b12", "WH12-PA", "{R68} keeps western PA", "b12", "wh"),
-                          ("a12", "WH12-NYC", "{R68} keeps Manhattan", "a12", "wh"), ("b10", "WH10", "10 WH", "b10", "wh")]),
+    ("wh", "WH", "b12w", [("b12w", "WH12", "Manhattan to {R131}, western PA to {R37} (before R13 left)", "b12w", "wh"), ("b12", "WH12-PA", "{R68} keeps western PA (before R13 left)", "b12", "wh"),
+                          ("a12", "WH12-NYC", "{R68} keeps Manhattan (before R13 left)", "a12", "wh"), ("b10", "WH10", "10 WH (before R13 left)", "b10", "wh")]),
     ("n", "NJ national", "N2", [("N2", "NJN-NY", "{R11} and {R113} add NJ", "N2", "ny"), ("N1", "NJN-PA", "{R95} adds NJ", "N1", "ny"),
                                 ("N0", "NJN-OPEN", "NJ national left open, as today", "N0", "ny")]),
     ("g", "NJ regional", "G1", [("G1", "NJR-{R161}", "{R161} takes NJ banks and part of NY", "G1", "ny"), ("G3", "NJR-{R41}", "{R41} adds NJ", "G3", "ny"),
                                 ("G2", "NJR-{R36}", "re-add {R36} for NJ", "G2", "ny"), ("G0", "NJR-OPEN", "NJ banks left open, as today", "G0", "ny")]),
 ]
+# The WH plans of a later date than DATE (results/wh/<date>/<variant>/): known variant id -> (name, plain words, default rank).  The lowest rank present is the WH default; the old plans of GROUPS are the fallback
+# (owner, 2026-12-09: R13 off the shortlist, one California WH among the 12, then compact WH within ~300 miles with partial coverage).  A variant not here is a choice named WH-<id>, never the default.
+# A new known plan is a row here, no other change.
+WH_VARIANTS = {"c12w": ("WH12-CA", "12 WH with California (NEW-CA, new seat); R13 off; western PA to {R37}", 2),
+               "compact": ("WH12-COMPACT", "12 compact WH, within ~300 miles, partial coverage; the rest of the wirehouse $ goes to regional", 1)}
 assert [g[2] for g in GROUPS] == ["B", "regional", "b12w", "N2", "G1"]
 assert {o[0] for g in GROUPS if g[0] == "wh" for o in g[3]} <= {p for p, _ in dash.WH_PLANS}
 SCENARIO_CODES = [("CA1_R105R", "B", "regional"), ("CA1_R105N", "B", "national"), ("CA2_R105N", "Bprime", "national")]     # the run's scenario codes: the California and Texas options they are
@@ -196,7 +201,7 @@ def b36(i):
 
 def wh_extra(root):
     """[(variant, date, ledger path)] of the WH plans of a LATER date than DATE: root/wh/<date>/<variant>/wh_ledger.csv.gz, every folder of the dates after DATE, a WH choice with no code change (owner, 2026-12-09:
-    the WH plans with California and partial coverage).  A variant named like one of GROUPS' WH plans stops the build: two plans under one id."""
+    the WH plans with California and partial coverage).  A variant named like one of GROUPS' WH plans, or found under two dates, stops the build: two plans under one id."""
     wh = os.path.join(root, "wh")
     known = {o[0] for g in GROUPS if g[0] == "wh" for o in g[3]}
     out = {}
@@ -206,6 +211,8 @@ def wh_extra(root):
             if os.path.exists(path):
                 if v in known:
                     raise SystemExit(f"{path}: the WH plan id {v!r} is one of the page's own ({sorted(known)}); give the new plan another folder name")
+                if v in out:
+                    raise SystemExit(f"{path}: the WH plan id {v!r} is also in {out[v][1]}; one folder name for each plan (the choice and the URL hash are the id)")
                 out[v] = (date, path)
     return [(v, d, p) for v, (d, p) in out.items()]
 
@@ -225,7 +232,11 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
     ca_dir, ny_dir, wh_dir = ((os.path.join(results, d, DATE) for d in ("ca", "ny", "wh")) if results else (CA_DIR, NY_DIR, WH_DIR))
     extra = wh_extra(results or RESULTS)                    # WH plans of later dates: more WH choices, read as they are
     found = {v: p for v, _, p in extra}
-    groups_ = [(gid, label, default, opts + [(v, f"WH-{v}", f"WH plan {v} of {d}: only its territories' ZIPs are WH", v, "wh") for v, d, _ in extra] if gid == "wh" else opts) for gid, label, default, opts in GROUPS]
+    def wh_option(v, d):
+        name, desc, _ = WH_VARIANTS.get(v) or (f"WH-{v}", f"WH plan {v} of {d}: only its territories' ZIPs are WH", 0)
+        return (v, name, desc, v, "wh")
+    best = min((v for v, _, _ in extra if v in WH_VARIANTS), key=lambda v: WH_VARIANTS[v][2], default=None)
+    groups_ = [(gid, label, best or default if gid == "wh" else default, opts + [wh_option(v, d) for v, d, _ in extra] if gid == "wh" else opts) for gid, label, default, opts in GROUPS]
     path_of = lambda oid, kind: {"ca": os.path.join(ca_dir, f"ledger_{oid}.csv"), "ny": os.path.join(ny_dir, f"{oid}_ledger.csv"), "wh": found.get(oid) or os.path.join(wh_dir, oid, "wh_ledger.csv.gz")}[kind]
     rules = rule_table()
     usd, cstate = read_cells(folder)
@@ -353,7 +364,7 @@ def colours(geo, data):
     return out
 
 
-def payload(geo, folder, names=None, run_label="", results=None, sales=None, products=""):
+def payload(geo, folder, names=None, run_label="", results=None, sales=None, products="", made_up=()):
     """core() plus what needs the shapes: the states' boxes and label points, the colours, the geometry (the page's `geom`, embedded packed)."""
     codes, every = sorted(geo.states), sorted(geo.zips)
     pts = shapely.point_on_surface(np.array([geo.zips[z] for z in every], dtype=object))
@@ -366,14 +377,14 @@ def payload(geo, folder, names=None, run_label="", results=None, sales=None, pro
         s.update(box=[round(v, 3) for v in ll[s["id"]].bounds], pt=[round(p.x, 3), round(p.y, 3)])
     drawn = data["zips"][:data["nShape"]]
     named = set(data["keys"]) | set(re.findall(r"\{(R\d+)\}", repr(GROUPS)))              # the people on the page, and the ones the choices' names point at
-    data.update(run=run_label, products=products, names={k: str(names[k]) for k in sorted(named, key=keynum) if names and names.get(k)}, colour=colours(geo, data), q=dash.Q,
+    data.update(run=run_label, products=products, madeUp=list(made_up), names={k: str(names[k]) for k in sorted(named, key=keynum) if names and names.get(k)}, colour=colours(geo, data), q=dash.Q,
                 geom={"zips": [dash.encode(g) for g in dash.lonlat(geo.zips[z] for z in drawn)], "states": [dash.encode(ll[s["id"]]) for s in states]})
     return data
 
 
-def build(geo, folder, out_path, names=None, run_label="", results=None, sales=None, products=""):
+def build(geo, folder, out_path, names=None, run_label="", results=None, sales=None, products="", made_up=()):
     """Write the plan page of the run in `folder` to `out_path` and return the path (written whole to a side file and moved into place)."""
-    page = dash.html(payload(geo, folder, names, run_label, results, sales, products), FILES).encode("utf-8")
+    page = dash.html(payload(geo, folder, names, run_label, results, sales, products, made_up), FILES).encode("utf-8")
     with open(out_path + ".tmp", "wb") as f:
         f.write(page)
     os.replace(out_path + ".tmp", out_path)
@@ -394,7 +405,7 @@ def rebuild(folder, geo=None):
         if missing:
             raise SystemExit(f"{sm.GEO_DIR}: the shapes {missing} are not cached; one scenario_maps.ps1 run reads them from Snowflake")
         geo = sm.load_geo(None, sm.GEO_DIR)
-    return build(geo, folder, os.path.join(folder, "plan.html"), names, old["run"], None, sales, old.get("products", ""))
+    return build(geo, folder, os.path.join(folder, "plan.html"), names, old["run"], None, sales, old.get("products", ""), old.get("madeUp", ()))
 
 
 def main(argv=None):
@@ -417,7 +428,7 @@ def main(argv=None):
     if not (args.dev and args.out):
         ap.error("name --rebuild, or --dev FOLDER with --out FILE")
     geo = dash.dev_geo(args.public, args.geo or os.path.join(args.dev, "geo"))
-    path = build(geo, args.dev, args.out, None, os.path.basename(os.path.normpath(args.dev)) + " · made-up sales", None, dev_sales(args.dev), "made-up sales, not the run's")
+    path = build(geo, args.dev, args.out, None, os.path.basename(os.path.normpath(args.dev)) + " · made-up sales", None, dev_sales(args.dev), "made-up sales, not the run's", ["2025 sales"])
     print(f"{os.path.abspath(path)}: {os.path.getsize(path) / 2 ** 20:.1f} MB, keys only (no names), MADE-UP sales")
     return 0
 
