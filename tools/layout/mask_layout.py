@@ -14,7 +14,7 @@ import csv, io, os, re, sys
 from collections import defaultdict
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-NOT_PEOPLE = {"", "N/A", "OPEN", "TBD"}
+NOT_PEOPLE = {"", "N/A", "#N/A", "NA", "NAN", "NULL", "NONE", "OPEN", "TBD"}   # ponytail: plus anything with no letter ("0", "-"), see norm_name
 HINT = "Save it from Excel as CSV UTF-8 (File > Save As) and run again"
 
 # canonical output name -> the header it is matched on (lower case, no spaces or underscores)
@@ -44,11 +44,13 @@ def norm_name(s: str) -> str:
     if "," in s:
         p = s.split(",")
         s = p[1] + " " + p[0]
-    return re.sub(r"\s+", " ", s).strip().upper()
+    s = re.sub(r"\s+", " ", s).strip().upper()
+    return s if re.search(r"[A-Z]", s) else ""   # no letter ("0" from an Excel blank, "-"): not a name
 
 
 def norm_city(s: str) -> str:
-    return re.sub(r"\s+", " ", (s or "").replace("\xa0", " ")).strip().upper()
+    s = re.sub(r"\s+", " ", (s or "").replace("\xa0", " ")).strip().upper()
+    return "" if s in NOT_PEOPLE or not re.search(r"[A-Z]", s) else s   # "0", "N/A": not a city
 
 
 def zip5(s: str) -> str:

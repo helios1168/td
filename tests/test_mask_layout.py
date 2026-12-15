@@ -132,3 +132,18 @@ def test_outputs_land_only_under_data_safe():
 def test_ps1_contract():
     t = open(os.path.join(ROOT, "tools", "layout", "mask_layout.ps1"), encoding="utf-8").read()
     assert '".venv\\Scripts\\python.exe"' in t and "[string]$File" in t and "mask_layout.py" in t
+
+
+def test_a_zero_or_placeholder_in_a_name_or_home_city_is_blank_not_a_secret():
+    """Owner, 2026-12-15: the leak check stopped on the value "0" (an Excel blank): a value with no letter, or #N/A / NULL, is no name
+    or city, so it gets no code and cannot trip the leak check; a real name in the same file still gets one and is still caught."""
+    rows = ROWS + [["CRBG", "98002", "Plinkton", "WA", "0", "0", "WA", "0", "CRBG", "#N/A", "-", "WA", "", ],
+                   ["EQH", "98003", "Plinkton", "WA", "NULL", "", "", "", "EQH", "0", "0", "", ""]]
+    _, od, rd = _run(rows=rows)
+    m = rd("layout_masked.csv")
+    assert (m[4]["original_whslr"], m[4]["resolved_wholesaler"], m[4]["original_home_city"], m[4]["resolved_home_city"]) == ("0", "#N/A", "", "")
+    assert m[5]["resolved_wholesaler"] == "0" and m[4]["SAME_WHSLR"] == "N"
+    key = open(os.path.join(od, "SCREEN_ONLY_layout_key.csv"), encoding="utf-8").read()
+    assert ",0\r\n" not in key and "#N/A" not in key and "W4" not in key        # still three people, no code for "0"
+    text = open(os.path.join(od, "layout_masked.csv"), encoding="utf-8").read().lower()
+    assert not any(f in text for f in FAKE)
