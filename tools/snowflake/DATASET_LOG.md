@@ -2219,3 +2219,16 @@ rows on its key passes, company 46 → FI included. EDJ and AMER stay out (2026-
 - **Target:** "$1.0B ±15%" ($0.85B to $1.15B), the settled #130 target. This replaces the "for now" τ.
 - **Compactness:** "Within ~300 miles of a centre".
 
+### 2026-12-15: the territory layout for our main-map channels (09_layout.sql)
+
+Owner, 2026-12-15: the shared extract "is for a different channel its for IFA, only look at the structure and layout of
+the data". On the session's two defaults, "yes to both":
+- **Territory city:** none of our tables has one (the owner's `explore/layout_columns.sql` run). It is left blank, with
+  a `SET city_tbl` switch for a ZIP-to-city table later.
+- **The original holder for national and regional:** one row per source × ZIP × territory channel (WH and FI), with an
+  ORIGINAL_TERR_CHANNEL column. For WH, one row: the WH holder.
+
+The session's ruling on the worker's question, not the owner's: an OPEN cell is listed under the first channel 07's
+chain tries for its NEW_DIST. A held ZIP with no $ in the channel is still a row (MM_OPP 0), resolved from the state's
+assignment.
+
