@@ -8,6 +8,7 @@ key (the MAX positive), and the sums of ACTUAL_SALES_AMOUNT and SALES_AMOUNT.  C
 ONLY IN SNOWFLAKE.  Likely relabels: the same SOURCE x FISCAL_YR x ZIP x CBD_ID x PRODUCT_V2 ONLY IN SNOWFLAKE under one DIST_CH|NEW_DIST|CHANNEL and ONLY IN EXTRACT under another is "relabel <snowflake label> -> <extract
 label>"; then a ZIP move: the same key but for the ZIP (and so the STATE) ONLY IN SNOWFLAKE and ONLY IN EXTRACT ("zip move"; a candidate, a CBD_ID in many ZIPs pairs by group).  The IFA view is the same summary restricted to
 the keys whose DIST_CH (either side of a relabel) is IFA, IFA/IMO or IMO, which is what the pack uses.
+Both sides are filtered to the fiscal year (--fiscal-yr, default 2025: FISCAL_YR normalised to its 4-digit year), so every difference is that year only; the masked summary says so.
 Writes data\\safe\\ifa\\extract_compare_<yyyy-mm-dd_hhmm>\\: compare_summary_masked.csv (SAFE: counts, opportunity dollars, sales only as counts of keys with sales) and SCREEN_ONLY_compare_detail.csv (every key that differs, with both
 sides' amounts, firm and parent: your screen only).  Both full paths are printed."""
 from __future__ import annotations
@@ -34,6 +35,7 @@ def _load(name: str, path: str):
 
 ex = _load("ifa_extract", os.path.join(HERE, "extract.py"))
 Stop = ex.Stop
+DEFAULT_FISCAL_YR = "2025"
 TOL = 0.005
 CLASSES = ("SAME", "OPP CHANGED", "SALES CHANGED", "ONLY IN EXTRACT", "ONLY IN SNOWFLAKE")
 KEY_COLS = ("source", "fiscal_yr", "zip_code", "cbd_id", "firm", "parent", "product_v2", "dist_ch", "new_dist", "channel", "state")
@@ -50,20 +52,32 @@ def add(T: dict, key, n, opp, actual, compd):
     t[3] += compd or 0.0
 
 
-def extract_totals(path: str, log=print):
-    """-> (X, {key: total}) from the extract, every row once.  Raises Stop for a missing column."""
+def extract_totals(path: str, log=print, fiscal_yr: str = DEFAULT_FISCAL_YR):
+    """-> (X, {key: total}) from the extract, every row of the fiscal year once.  Raises Stop for a missing column or a non-blank FISCAL_YR with no 4-digit year."""
+    target = ex.norm_year(fiscal_yr)
+    if not target:
+        raise Stop(f"fiscal year {fiscal_yr!r} has no 4-digit year")
     X, rows = ex.open_extract(path, log)
     ex.need(X, ex.PACK_FIELDS + ("state", "sales_amount"))
-    T = {}
+    T, excluded = {}, 0
     for r in rows:
+        if ex.year_bad(r.fiscal_yr):
+            raise Stop(f"{path}: FISCAL_YR {r.fiscal_yr!r} has no 4-digit year (the compare keeps fiscal year {target} only)")
+        if ex.norm_year(r.fiscal_yr) != target:
+            excluded += 1
+            continue
         add(T, ex.cell_key(r) + (r.state,), 1, r.mm_opp if r.mm_opp is not None and r.mm_opp > 0 else 0.0, r.actual_sales_amount, r.sales_amount)
     if X.bad_amounts:
         raise Stop(f"{path}: {X.bad_amounts:,} amount cell(s) in MM_OPP, ACTUAL_SALES_AMOUNT or SALES_AMOUNT are not numbers: fix them in the extract (nothing is guessed)")
+    X.fiscal_yr, X.fiscal_yr_rows_excluded = target, excluded
     return X, T
 
 
-def snowflake_totals(path: str):
-    """-> {key: total} from the result of explore/extract_compare.sql saved as CSV, keyed as the extract's are."""
+def snowflake_totals(path: str, fiscal_yr: str = DEFAULT_FISCAL_YR):
+    """-> {key: total} from the result of explore/extract_compare.sql saved as CSV, keyed as the extract's are, filtered to the fiscal year."""
+    target = ex.norm_year(fiscal_yr)
+    if not target:
+        raise Stop(f"fiscal year {fiscal_yr!r} has no 4-digit year")
     if not os.path.isfile(path):
         raise Stop(f"no such file: {path}\nF5 tools\\snowflake\\explore\\extract_compare.sql and save the result as data\\safe\\last.csv")
     with open(path, encoding="utf-8-sig", newline="") as f:
@@ -89,7 +103,12 @@ def snowflake_totals(path: str):
                     amt.append(ex.money(g(c)) or 0.0)
                 except ValueError:
                     raise Stop(f"{path}: {c.upper()} {g(c)!r} is not a number")
-            key = (g("source").strip().upper(), ex.text(g("fiscal_yr"), True), ex.zip_key(g("zip_code")), ex.text(g("cbd_id"), True), g("firm"), g("parent"), g("product_v2"), g("dist_ch"),
+            fy = ex.text(g("fiscal_yr"), True)
+            if ex.year_bad(fy):
+                raise Stop(f"{path}: FISCAL_YR {fy!r} has no 4-digit year (the compare keeps fiscal year {target} only)")
+            if ex.norm_year(fy) != target:
+                continue
+            key = (g("source").strip().upper(), target, ex.zip_key(g("zip_code")), ex.text(g("cbd_id"), True), g("firm"), g("parent"), g("product_v2"), g("dist_ch"),
                    g("new_dist"), g("channel"), g("state"))
             add(T, key, int(amt[0]), amt[1] if amt[1] > 0 else 0.0, amt[2], amt[3])
     if not T:
@@ -208,11 +227,12 @@ def main(argv=None, stamp=None, log=print) -> int:
     ap.add_argument("file", help="the teammates' sales_opp extract, .xlsx or CSV UTF-8")
     ap.add_argument("--snowflake", default=os.path.join(ROOT, "data", "safe", "last.csv"), help="the result of explore/extract_compare.sql saved as CSV (default data/safe/last.csv)")
     ap.add_argument("--out", default=os.path.join(ROOT, "data", "safe", "ifa"), help="the folder the dated extract_compare_<time> folder goes in (default data/safe/ifa)")
+    ap.add_argument("--fiscal-yr", default=DEFAULT_FISCAL_YR, help="the fiscal year both sides are filtered to (default 2025)")
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(errors="replace")
     try:
-        X, E = extract_totals(a.file, log)
-        S = snowflake_totals(a.snowflake)
+        X, E = extract_totals(a.file, log, a.fiscal_yr)
+        S = snowflake_totals(a.snowflake, a.fiscal_yr)
     except Stop as e:
         log("STOP: " + str(e))
         return 1
@@ -221,9 +241,11 @@ def main(argv=None, stamp=None, log=print) -> int:
     os.makedirs(folder, exist_ok=True)
     msum, mdet = os.path.join(folder, "compare_summary_masked.csv"), os.path.join(folder, "SCREEN_ONLY_compare_detail.csv")
     sm = summary(R)
-    write_csv(msum, ["view", "section", "key", "metric", "value"], sm + [("ALL", "file", "extract", "rows", X.rows), ("ALL", "file", "extract", "keys", len(E)), ("ALL", "file", "snowflake", "keys", len(S))])
+    write_csv(msum, ["view", "section", "key", "metric", "value"], sm + [("ALL", "file", "extract", "rows", X.rows), ("ALL", "file", "extract", "keys", len(E)),
+              ("ALL", "file", "snowflake", "keys", len(S)), ("ALL", "file", "fiscal_yr", "differences_only_in", X.fiscal_yr),
+              ("ALL", "file", "extract", "rows_excluded_from_fiscal_yr", X.fiscal_yr_rows_excluded)])
     write_csv(mdet, DETAIL_HEAD, detail(R))
-    log(f"SAFE TO SEND:  {msum}   (counts and opportunity dollars, no names, no sales amounts)")
+    log(f"SAFE TO SEND:  {msum}   (counts and opportunity dollars, no names, no sales amounts; fiscal year {X.fiscal_yr} only)")
     log(f"SCREEN ONLY (sales, firm, parent):  {mdet}")
     m = {(v, s, k, me): val for v, s, k, me, val in sm}
     for view in ("ALL", "IFA"):

@@ -453,6 +453,7 @@ def test_reconciliation_page_and_notes():
     assert any(n.startswith("Reconciliation, New layout") for n in notes) and sum("TIES" in n and "DOES NOT" not in n for n in notes) == 3 and any("Holders today" in n for n in notes)
     assert any("2 ZIPs are held by two or more people today, 1 lost by two or more, 0 with two or more new holders" in n for n in notes)
     assert any("$325,000,000.00" in n for n in notes)       # the notes are dollars in the accounting format
+    assert any("fiscal year 2025" in n for n in notes)      # the pack keeps fiscal year 2025 only
 
 
 def test_files_and_workbook():
@@ -607,6 +608,7 @@ def test_footer_says_what_ifa_and_ifa_imo_are_on_every_page():
         assert "IFA = DIST_CH IFA, IFA/IMO = DIST_CH IFA/IMO or IMO" in f and "FI/IMO is not in the pack" in f and "IFA + IFA/IMO = Total" in f and "scope" not in f.lower(), f
         assert "counts a ZIP held by two people for each" in f and "opportunity has no IFA/IMO split" in f, f
         assert "accounting format" in f and "RIVI = every product except FIXED" in f and "Areas with no ZIP filled for display (the ledger and the counts are unchanged)" in f and "$MM" in f, f
+        assert "fiscal year 2025" in f, f
     assert "numbers not loaded" in footer_text(it.cover_pages(mine, None, "CRBG", "", "when")[0])
 
 

@@ -7,7 +7,8 @@ sales_wholesaler_has_territory, territory_wholesaler_has_territory, and parent."
 THE FILE HOLDS WHOLESALER NAMES AND SALES: it stays on the owner's machine.  The two name columns are found (so a missing one is reported) and never read: no value of them is kept, printed or written.
 Formats: .xlsx (openpyxl, read only, rows streamed) or CSV UTF-8.  Headers are matched without case, spaces or underscores.
 
-`build_numbers` is 10_ifa_zip_numbers.sql in Python, rule for rule (the test feeds the SQL test's hand-worked rows to both).  The extract lacks FIRM_KEY, FIRM_CRD, FILE_NEW_DIST and NEW_TERR_CHANNEL, which 10's cell
+`build_numbers` is 10_ifa_zip_numbers.sql in Python, rule for rule (the test feeds the SQL test's hand-worked rows to both).  Only fiscal year 2025 rows are kept by default (`norm_year`: 2025, '2025', 'FY2025', 2025.0, 'FY 2025'
+all read as 2025): rows of other years and blanks are excluded before any summing and sized in INFO rows; a non-blank FISCAL_YR with no 4-digit year stops.  The extract lacks FIRM_KEY, FIRM_CRD, FILE_NEW_DIST and NEW_TERR_CHANNEL, which 10's cell
 key has, so the cell key here is the reduced one (`cell_key`); 10 takes a cell's MAX positive MM_OPP, which equals the full key's only when every cell's positive MM_OPP values are equal: the check
 `IFA-FAMILY CELLS WITH UNEQUAL POSITIVE MM_OPP` is a MUST_BE_ZERO row, so the pack refuses an extract that has one until the owner decides."""
 from __future__ import annotations
@@ -80,6 +81,17 @@ def zip_key(v) -> str:
 
 def zip_ok(z: str) -> bool:
     return re.fullmatch(r"[0-9]{5}", z) is not None
+
+
+def norm_year(v) -> str:
+    """The 4-digit year found in a FISCAL_YR value: 2025, '2025', 'FY2025', 2025.0 and 'FY 2025' all read as '2025'; '' when blank or no 4 digits."""
+    m = re.search(r"[0-9]{4}", text(v))
+    return m.group(0) if m else ""
+
+
+def year_bad(v) -> bool:
+    """A non-blank FISCAL_YR value with no 4-digit year."""
+    return text(v).strip() != "" and norm_year(v) == ""
 
 
 # ---------------------------------------------------------------- the file
@@ -155,8 +167,8 @@ def need(X, fields):
 
 def cell_key(r) -> tuple:
     """(SOURCE, FISCAL_YR, ZIP5, CBD_ID, FIRM, PARENT, PRODUCT_V2, DIST_CH, NEW_DIST, CHANNEL): 10's cell key without FIRM_KEY, FIRM_CRD, FILE_NEW_DIST and NEW_TERR_CHANNEL (the extract has none of them).
-    SOURCE is UPPER(TRIM), ZIP is `zip_key`, the rest is the raw text (a NULL and a blank are the same here)."""
-    return (r.source.strip().upper(), r.fiscal_yr, zip_key(r.zip_code), r.cbd_id, r.firm, r.parent, r.product_v2, r.dist_ch, r.new_dist, r.channel)
+    SOURCE is UPPER(TRIM), FISCAL_YR is its 4-digit year (`norm_year`), ZIP is `zip_key`, the rest is the raw text (a NULL and a blank are the same here)."""
+    return (r.source.strip().upper(), norm_year(r.fiscal_yr), zip_key(r.zip_code), r.cbd_id, r.firm, r.parent, r.product_v2, r.dist_ch, r.new_dist, r.channel)
 
 
 def key_flags(key):
@@ -183,21 +195,35 @@ def unequal(c) -> bool:
 
 # ---------------------------------------------------------------- 10_ifa_zip_numbers.sql in Python
 
-def build_numbers(rows, opp_source: str = "CRBG"):
-    """The result of 10_ifa_zip_numbers.sql for `rows` (Row tuples): -> SimpleNamespace(header NUM_HEAD, body [[str]], rows, years [fiscal_yr]), one ZIP row per five-digit ZIP with IFA-family opportunity
-    or sales, then the CHECK rows, with 10's names and its MUST_BE_ZERO flags, plus the reduced-key check IFA-FAMILY CELLS WITH UNEQUAL POSITIVE MM_OPP (and its dollars, INFO).  Rules, as in 10:
+def build_numbers(rows, opp_source: str = "CRBG", fiscal_yr: str = "2025"):
+    """The result of 10_ifa_zip_numbers.sql for `rows` (Row tuples): -> SimpleNamespace(header NUM_HEAD, body [[str]], rows, years [fiscal_yr seen], fiscal_yr kept), one ZIP row per five-digit ZIP
+    with IFA-family opportunity or sales of the kept year, then the CHECK rows, with 10's names and its MUST_BE_ZERO flags, plus the reduced-key check IFA-FAMILY CELLS WITH UNEQUAL POSITIVE MM_OPP (and its dollars, INFO).  Rules, as in 10:
+    FISCAL_YR is its 4-digit year (`norm_year`); only rows of that year are kept, before any summing, and INFO rows give the other years and blanks (rows, opportunity per source, sales); a non-blank FISCAL_YR with no 4-digit year STOPS;
     the IFA family is DIST_CH IFA, IFA/IMO or IMO (trimmed, upper case, never NEW_DIST); FI/IMO is out; FIXED = PRODUCT_V2 FIXED (trimmed, upper case), RIVI = the rest, a blank included;
     opportunity once per cell (the MAX positive MM_OPP), per source, CRBG and EQH never added; sales = ACTUAL_SALES_AMOUNT summed, both sources, every row once; IFA/IMO is sales only."""
     osrc = opp_source.strip().upper()
+    target = norm_year(fiscal_yr)
+    if not target:
+        raise Stop(f"fiscal year {fiscal_yr!r} has no 4-digit year")
     cells, n_rows, years = {}, 0, set()
+    ex_rows, ex_cells, ex_sales = collections.defaultdict(int), {}, collections.defaultdict(float)
     sums = collections.defaultdict(float)       # sales totals: 'all', 'fixed', 'imo', 'CRBG', 'EQH', 'blank', 'IFA', 'IFA/IMO', 'IMO', 'fimo', 'nul'; and the no-ZIP parts under 'nz_'
     zs = collections.defaultdict(lambda: [0.0, 0.0, 0.0])        # zip -> sales, fixed, imo
     other_source = label_bad = opp_on_imo = nozip_rows = 0
     for r in rows:
         n_rows += 1
-        years.add(r.fiscal_yr)
+        if year_bad(r.fiscal_yr):
+            raise Stop(f"FISCAL_YR {r.fiscal_yr!r} has no 4-digit year: the pack needs a 4-digit fiscal year (2025, FY2025, 2025.0, FY 2025)")
+        yr = norm_year(r.fiscal_yr)
+        years.add(yr)
         key = cell_key(r)
         fam, imo, fimo, fx, bp, nul = key_flags(key)
+        if yr != target:
+            ex_rows[yr] += 1
+            if fam:
+                add_cell(ex_cells, key, r.mm_opp)
+                ex_sales[yr] += r.actual_sales_amount
+            continue
         dc, src, amt = key[7].strip().upper(), key[0], r.actual_sales_amount
         zok = zip_ok(key[2])
         live = (r.mm_opp is not None and r.mm_opp > 0) or amt != 0
@@ -260,6 +286,10 @@ def build_numbers(rows, opp_source: str = "CRBG"):
                 opp["blank_" + src] += o
             if key[9].strip() != "" and key[9].strip().upper() not in ("NATIONAL", "WH", "FI"):
                 outside[src] += o
+    ex_opp = collections.defaultdict(float)
+    for key, c in ex_cells.items():
+        if key[0] in ("CRBG", "EQH"):
+            ex_opp[(key[1], key[0])] += c[0]
     for k, (s, sf, si) in zs.items():
         z[k][4:7] = [s, sf, si]
     zr = {k: v for k, v in z.items()}
@@ -285,8 +315,11 @@ def build_numbers(rows, opp_source: str = "CRBG"):
                info("LEFT OUT, DIST_CH FI/IMO: MM_OPP_CRBG", left["fimo_CRBG"]), info("LEFT OUT, DIST_CH FI/IMO: MM_OPP_EQH", left["fimo_EQH"]), info("LEFT OUT, DIST_CH FI/IMO: SALES", S("fimo")),
                info("LEFT OUT, DIST_CH NULL WITH NEW_DIST IFA: MM_OPP_CRBG", left["nul_CRBG"]), info("LEFT OUT, DIST_CH NULL WITH NEW_DIST IFA: MM_OPP_EQH", left["nul_EQH"]),
                info("LEFT OUT, DIST_CH NULL WITH NEW_DIST IFA: SALES", S("nul"))]
+    for yl in sorted(ex_rows):
+        pre = "BLANK FISCAL_YR: " if yl == "" else f"EXCLUDED FISCAL_YR {yl}: "
+        checks += [info(pre + "ROWS", ex_rows[yl]), info(pre + "MM_OPP_CRBG", ex_opp[(yl, "CRBG")]), info(pre + "MM_OPP_EQH", ex_opp[(yl, "EQH")]), info(pre + "SALES", ex_sales[yl])]
     num = lambda x: repr(float(x))
     pick = {"CRBG": 0, "EQH": 1}.get(osrc)
     body = [["ZIP", k, osrc, "" if pick is None else num(v[pick]), *(num(x) for x in v), "", "", ""] for k, v in sorted(zr.items())]
     body += [["CHECK", "", "", "", "", "", "", "", "", "", "", n, num(v), str(m)] for n, v, m in checks]
-    return SimpleNamespace(header=NUM_HEAD, body=body, rows=n_rows, years=sorted(years))
+    return SimpleNamespace(header=NUM_HEAD, body=body, rows=n_rows, years=sorted(years), fiscal_yr=target)

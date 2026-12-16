@@ -11,6 +11,7 @@ are two estimates of the same market and are never added) and all IFA sales in t
 Every product is counted and broken out (owner, 2026-12-16: "We also need to break out by fixed and by non-fixed which we will call "RIVI""): RIVI = every product except FIXED (a blank product is RIVI).
 The family is DIST_CH only (owner, 2026-12-16: "ok lets stick with dist_ch and implement"): IFA = DIST_CH IFA, IFA/IMO = DIST_CH IFA/IMO or IMO, Total = both (owner: "just label IFA as "IFA" and IMO as "IFA/IMO""), in sales only.  FI/IMO is not in the pack.
 Dollars are $MM in accounting format on every page ($ first, two decimals, a negative in parentheses, `acct`), and dollars in the workbook with Excel's accounting format.
+Fiscal year (owner, 2026-12-16: "no fiscal year should only be 2025"): --fiscal-yr, default 2025; FISCAL_YR is normalised to its 4-digit year (FY2025, 2025.0 and FY 2025 all read as 2025). The pack keeps only that year: 10 filters before summing, extract.build_numbers filters before summing, and the page footer, workbook Notes and masked summary say `fiscal year 2025`. A non-blank FISCAL_YR with no 4-digit year STOPs.
 No double counting, no dropped rows: the cover has the reconciliation (`reconcile`): the new layout adds up to every ZIP once, in every part, and today's two-holder ZIPs are in both holders' totals; the pack STOPs when a line does not tie.
 With no numbers file the pack still draws the maps and counts ZIPs, with "numbers not loaded" in place of dollars.  Pages (owner, 2026-12-16: "the new layout only"): one per distinct resolved wholesaler.
 Regions and divisions (owner, 2026-12-16: "we want to have census region and divisonal one pager views, and the individuals should be ordered or organized by the same region, divisional break down"):
@@ -88,6 +89,7 @@ OWNER_QUOTES = [
     "Owner, 2026-12-16, solid fill: \"second, when we want to fill in the areas where there are no zip codes / no opportunity with the same color so that the regions are solid blocks of color.\"",
     "Owner, 2026-12-16, regions: \"Additionally, we want to have census region and divisonal one pager views, and the individuals should be ordered or organized by the same region, divisional break down.\"",
     "Owner, 2026-12-16, format: \"Additionally the actual numbers should be in accounting format with \"$\" at the start and out to 2 decimal places. We also need to break out by fixed and by non-fixed which we will call \"RIVI\".\"",
+    "Owner, 2026-12-16, fiscal year: \"no fiscal year should only be 2025\".",
     "Owner, 2026-12-16, map extras: \"some of the map figures have zip outlines and some dont, show me a version in this latest example across both cases. and would it be feasible or possible to include key city names or points on them? and how about key highways or roads?\"",
 ]
 
@@ -194,7 +196,7 @@ def _float(s: str) -> float:
     return float(s) if s else 0.0
 
 
-def read_numbers(path: str, opp_source: str | None = None):
+def read_numbers(path: str, opp_source: str | None = None, fiscal_yr: str = "2025"):
     """The result of 10_ifa_zip_numbers.sql saved as CSV (or .xlsx): SimpleNamespace(opp {zip: $}, opp_fixed {zip: $} (the FIXED part of opp), sales, sales_fixed, sales_imo (the IFA/IMO part of the sales),
     source 'CRBG' or 'EQH').  One estimate's opportunity, chosen by `opp_source` (default the file's OPP_SOURCE, else CRBG), never both added.  RIVI = total - FIXED (a blank product is RIVI: 10 counts it so).
     Opportunity has no IFA/IMO split (owner, 2026-12-16: "so we won't have any opp related to IMO so the ifa/imo piece only applies to sales breakouts").  Raises Stop on a missing column, an older file
@@ -203,22 +205,28 @@ def read_numbers(path: str, opp_source: str | None = None):
         header, body = ml.read_table(path)
     except ml.Stop as e:
         raise Stop(str(e))
-    return parse_numbers(header, body, path, opp_source)
+    N = parse_numbers(header, body, path, opp_source)
+    target = ex.norm_year(fiscal_yr)
+    if not target:
+        raise Stop(f"fiscal year {fiscal_yr!r} has no 4-digit year")
+    N.fiscal_yr = target
+    return N
 
 
-def read_extract_numbers(path: str, opp_source: str | None = None, log=print):
+def read_extract_numbers(path: str, opp_source: str | None = None, log=print, fiscal_yr: str = "2025"):
     """The teammates' extract (tools/ifa/extract.py) as the numbers: `ex.build_numbers` is 10_ifa_zip_numbers.sql in Python, and its table goes through the same `parse_numbers` as 10's file, so every MUST_BE_ZERO
-    check refuses it the same way (a cell with unequal positive MM_OPP among them: the extract lacks 10's full cell key, owner to decide).  N.origin says where the numbers came from; N.years its FISCAL_YR values."""
+    check refuses it the same way (a cell with unequal positive MM_OPP among them: the extract lacks 10's full cell key, owner to decide).  Only fiscal year `fiscal_yr` (default 2025: its 4-digit year found in the
+    value) is kept; a non-blank FISCAL_YR with no 4-digit year STOPs.  N.origin says where the numbers came from; N.years the normalised FISCAL_YR values seen; N.fiscal_yr the kept year."""
     try:
         X, rows = ex.open_extract(path, log)
         ex.need(X, ex.PACK_FIELDS)
-        T = ex.build_numbers(rows, opp_source or "CRBG")
+        T = ex.build_numbers(rows, opp_source or "CRBG", fiscal_yr)
     except ex.Stop as e:
         raise Stop(str(e))
     if X.bad_amounts:
         raise Stop(f"{path}: {X.bad_amounts:,} amount cell(s) in MM_OPP, ACTUAL_SALES_AMOUNT or SALES_AMOUNT are not numbers: fix them in the extract (nothing is guessed)")
     N = parse_numbers(T.header, T.body, X.name, opp_source)
-    N.origin, N.years, N.rows = f"the extract {X.name}, {T.rows:,} rows", T.years, T.rows
+    N.origin, N.years, N.rows, N.fiscal_yr = f"the extract {X.name}, {T.rows:,} rows", T.years, T.rows, T.fiscal_yr
     return N
 
 
@@ -243,7 +251,7 @@ def parse_numbers(header, body, path: str, opp_source: str | None = None):
     col = "mmopp" + src.lower()
     if col not in k:
         raise Stop(f"{path}: no column MM_OPP_{src}\nfound columns: {found}")
-    N = SimpleNamespace(opp={}, opp_fixed={}, sales={}, sales_fixed={}, sales_imo={}, source=src, origin="", years=[], rows=0)
+    N = SimpleNamespace(opp={}, opp_fixed={}, sales={}, sales_fixed={}, sales_imo={}, source=src, origin="", years=[], rows=0, fiscal_yr="")
     for r in rows:
         if part(r) not in ("", "ZIP"):
             continue
@@ -664,6 +672,7 @@ def footer(fig, opp_source, N, watermark):
                "A sum over people counts a ZIP held by two people for each of them: the Reconciliation page. ")
         if getattr(N, "origin", ""):
             msg += f"Numbers from {N.origin if len(N.origin) <= 90 else N.origin[:89] + '…'}. "      # five lines at most: a long file name must not push the last one off the page
+        msg += f"fiscal year {getattr(N, 'fiscal_yr', '') or '2025'} only. "
         tail = "SCREEN ONLY: names and sales, do not send."
     msg += ("Kept = in the person's current and new territory, gained = new only, lost = current only, net = new - current = gained - lost. "
             "Areas with no ZIP filled for display (the ledger and the counts are unchanged). " + tail)
@@ -1111,8 +1120,9 @@ def notes_rows(N, opp_source, when, rec=None):
             ["SCREEN ONLY: this workbook holds names" + (" and sales" if N else "") + ". Do not send it."],
             [f"Built {when} by tools/ifa/ifa_transition.py. The numbers are the script's: Copilot or anyone else only writes words around them."],
             [(f"Opportunity is the {src} estimate only. CRBG and EQH are two estimates of the same market and are never added." if N else "Numbers not loaded: ZIP counts only, no opportunity or sales.")],
-            *([[f"Numbers from {N.origin} (tools/ifa/extract.py builds 10_ifa_zip_numbers.sql's per-ZIP numbers from it, rule for rule), not from Snowflake's sales_opp. Its FISCAL_YR values: "
-                f"{', '.join(N.years) or 'none'}" + (": opportunity and sales are summed over all of them." if len(N.years) > 1 else ".")]] if N and getattr(N, "origin", "") else []),
+            *([[f"Numbers from {N.origin} (tools/ifa/extract.py builds 10_ifa_zip_numbers.sql's per-ZIP numbers from it, rule for rule), not from Snowflake's sales_opp; "
+                f"fiscal year {getattr(N, 'fiscal_yr', '') or '2025'} only."]] if N and getattr(N, "origin", "") else []),
+            *([[f"Numbers: fiscal year {getattr(N, 'fiscal_yr', '') or '2025'} only."]] if N and not getattr(N, "origin", "") else []),
             ["Sales are all of the family's sales in the ZIP, both sources added (actual dollars), whoever sold them: a ZIP's whole IFA sales book moves with the ZIP. Dollars (accounting format), not millions."],
             ["RIVI = every product except FIXED (a blank product is RIVI); Fixed = PRODUCT_V2 FIXED; Total = both. In sales, IFA = DIST_CH IFA, IFA/IMO = DIST_CH IFA/IMO or IMO, IFA + IFA/IMO = Total. "
              "Opportunity has no IFA/IMO split. FI/IMO is not in the pack."],
@@ -1182,7 +1192,7 @@ def masked_summary(people, L, N, geo, opp_source, rec=None):
     if N and getattr(N, "origin", ""):
         S += [("numbers_from", "", "extract"), ("extract_rows", "", N.rows), ("extract_fiscal_yr_values", "", len(N.years))]
     if N:
-        S.append(("opportunity_source", "", N.source))
+        S += [("fiscal_yr", "", getattr(N, "fiscal_yr", "")), ("opportunity_source", "", N.source)]
         for metric, f in (("opportunity_usd_mm", lambda t: t[OPP]), ("opportunity_rivi_usd_mm", lambda t: t[OPP] - t[OPPF]), ("opportunity_fixed_usd_mm", lambda t: t[OPPF])):
             S += [(metric, s, round(sum(f(p.tot[s]) for p in people) / 1e6, 3)) for s in STATUSES]
         S.append(("zips_in_file_with_no_numbers_row", "", sum(1 for z in file_zips if z not in N.opp)))
@@ -1197,20 +1207,21 @@ def masked_summary(people, L, N, geo, opp_source, rec=None):
     return S
 
 
-def run(file, numbers_path=None, out_root=None, geo_dir=None, geo=None, watermark="", opp_source=None, stamp=None, log=print, zip_outlines=False, extract_path=None):
+def run(file, numbers_path=None, out_root=None, geo_dir=None, geo=None, watermark="", opp_source=None, stamp=None, log=print, zip_outlines=False, extract_path=None, fiscal_yr="2025"):
     """Reads `file`, draws and writes the pack; -> {'folder', 'files' [(path, kind)], 'pages', 'people', 'cover_pages', 'area_pages'}.  `geo` overrides the cached shapes (tests)."""
     L = read_layout(file)
     if not L.new and not L.orig:
         raise Stop(f"{file}: no ZIP rows")
+    target = ex.norm_year(fiscal_yr)
+    if not target:
+        raise Stop(f"fiscal year {fiscal_yr!r} has no 4-digit year")
     N = None
     if extract_path:      # owner, 2026-12-16: the extract instead of the Snowflake table; -Extract replaces -Numbers
-        N = read_extract_numbers(extract_path, opp_source, log)
-        log(f"numbers: {len(N.opp):,} ZIPs from {N.origin} ({os.path.abspath(extract_path)}), opportunity {N.source}")
-        if len(N.years) > 1:
-            log(f"WARNING: the extract has {len(N.years)} FISCAL_YR values ({', '.join(N.years)}): opportunity and sales are summed over all of them, as 10_ifa_zip_numbers.sql did. Filter the extract to one year if that is not wanted")
+        N = read_extract_numbers(extract_path, opp_source, log, target)
+        log(f"numbers: {len(N.opp):,} ZIPs from {N.origin} ({os.path.abspath(extract_path)}), opportunity {N.source}, fiscal year {N.fiscal_yr}")
     elif numbers_path and os.path.exists(numbers_path):
-        N = read_numbers(numbers_path, opp_source)
-        log(f"numbers: {len(N.opp):,} ZIPs from {os.path.abspath(numbers_path)}, opportunity {N.source}")
+        N = read_numbers(numbers_path, opp_source, target)
+        log(f"numbers: {len(N.opp):,} ZIPs from {os.path.abspath(numbers_path)}, opportunity {N.source}, fiscal year {N.fiscal_yr}")
     else:
         log(f"WARNING: numbers not loaded ({os.path.abspath(numbers_path) if numbers_path else 'no -Numbers'} does not exist): maps and ZIP counts only. "
             "Run tools\\snowflake\\10_ifa_zip_numbers.sql with F5 and save data\\safe\\last.csv")
@@ -1304,10 +1315,11 @@ def main(argv=None) -> int:
     ap.add_argument("--geo-dir", default=None, help="scenario_maps.py's shape cache (default data/safe/geo)")
     ap.add_argument("--watermark", default="", help="a text across every page (the sample)")
     ap.add_argument("--zip-outlines", action="store_true", help="thin white ZIP edges on the maps (default off: solid fill, state lines only)")
+    ap.add_argument("--fiscal-yr", default="2025", help="the fiscal year kept from the numbers (default 2025; normalised to its 4-digit year)")
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(errors="replace")   # a name the Windows console cannot show is a ?, never a crash
     try:
-        run(a.file, a.numbers, a.out, a.geo_dir, None, a.watermark, a.opp_source, zip_outlines=a.zip_outlines, extract_path=a.extract)
+        run(a.file, a.numbers, a.out, a.geo_dir, None, a.watermark, a.opp_source, zip_outlines=a.zip_outlines, extract_path=a.extract, fiscal_yr=a.fiscal_yr)
     except Stop as e:
         print("STOP: " + str(e))
         return 1

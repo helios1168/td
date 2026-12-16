@@ -32,11 +32,13 @@
 #  blank product opportunity CRBG 30, EQH 9, sales 15 (4 + 11); left out: FI/IMO opportunity CRBG 2, sales 20, DIST_CH NULL opportunity CRBG 11, sales 13.
 #  Own runs: a DIST_CH WH/IMO row with a sale (the label check says 1, the only one that fails), and IFA/IMO opportunity 9 on a 03008 row (owner: "so we won't have any opp related to IMO so the ifa/imo piece only
 #  applies to sales breakouts": the check OPPORTUNITY ON AN IFA/IMO OR IMO ROW says 1, the opportunity stays in the total).
+# Fiscal year (owner, 2026-12-16: "no fiscal year should only be 2025"): SET fiscal_yr = '2025' (the test's optional 4th emit argument replaces it); only that year is kept, before any summing; FY2025 and 2025.0 are kept, 2024 and a blank year are excluded and sized in INFO, a year with no 4 digits fails the check.
 # Prints "10_ifa_zip_numbers_test: ok" or stops at the first failed check.  Run from anywhere: sh 10_ifa_zip_numbers_test.sh
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 if grep -v '^--' "$here/10_ifa_zip_numbers.sql" | grep -Eiq 'insert|create|drop|delete|update|alter|truncate'; then echo "10_ifa_zip_numbers.sql is not read only"; exit 1; fi
 if grep '^--' "$here/10_ifa_zip_numbers.sql" | grep -q ';'; then echo "10_ifa_zip_numbers.sql: a semicolon in a comment"; exit 1; fi
+grep -q "^SET fiscal_yr = '2025';$" "$here/10_ifa_zip_numbers.sql" || { echo "10_ifa_zip_numbers.sql: no SET fiscal_yr = '2025' setting"; exit 1; }
 # the script as DuckDB runs it ($1 = the SQL file, $2 = extra SQL before it, $3 = opp_source (CRBG when not given))
 emit() {
 cat <<'SQL'
@@ -58,7 +60,7 @@ INSERT INTO rows_t VALUES
 INSERT INTO ssdb_integration.lr_strategy.union_t SELECT source, '2025', zip_code, cbd_id, 'F', 'P', 'K', 'C', product_v2, dist_ch, 'ND', NULL, channel, NULL, mm_opp, amt FROM rows_t;
 SQL
 echo "$2"
-sed -e "s/[\$]opp_source/'${3-CRBG}'/g" -e 's/REGEXP_LIKE(/regexp_matches(/g' -e '/^use /d' -e '/^SET /d' \
+sed -e "s/[\$]opp_source/'${3-CRBG}'/g" -e "s/[\$]fiscal_yr/'${4-2025}'/g" -e 's/REGEXP_LIKE(/regexp_matches(/g' -e '/^use /d' -e '/^SET /d' \
     -e 's/^WITH$/CREATE TABLE full_result AS WITH/' -e 's/IDENTIFIER(\$union_tbl)/ssdb_integration.lr_strategy.union_t/' "$1"
 cat <<'SQL'
 CREATE MACRO chk(name, got, want) AS CASE WHEN got IS NOT DISTINCT FROM want THEN 'ok'
@@ -165,7 +167,52 @@ SELECT chk('IFA/IMO opportunity: the check says 1 and is the one that fails, the
 SELECT '10_ifa_zip_numbers_test: IFA/IMO opportunity run ok';
 SQL
 }
-{ emit "$here/10_ifa_zip_numbers.sql" "$oppimorow"; oppimo_checks; } | run
+ { emit "$here/10_ifa_zip_numbers.sql" "$oppimorow"; oppimo_checks; } | run
+# fiscal year: FY2025 and 2025.0 are kept (normalised to 2025); 2024 and a blank year are excluded and sized in INFO; a year with no 4 digits fails the check; another setting keeps that year
+fy2025="INSERT INTO ssdb_integration.lr_strategy.union_t VALUES ('CRBG', 'FY2025', '02114', '1', 'F', 'P', 'K', 'C', 'INDEX', 'IFA', 'ND', NULL, 'FI', NULL, 23, 3);"
+fy2025dot="INSERT INTO ssdb_integration.lr_strategy.union_t VALUES ('EQH', '2025.0', '02115', '1', 'F', 'P', 'K', 'C', 'INDEX', 'IFA', 'ND', NULL, 'FI', NULL, 29, 4);"
+year2024="INSERT INTO ssdb_integration.lr_strategy.union_t VALUES ('CRBG', '2024', '02111', '1', 'F', 'P', 'K', 'C', 'INDEX', 'IFA', 'ND', NULL, 'FI', NULL, 13, 7);"
+blankyear="INSERT INTO ssdb_integration.lr_strategy.union_t VALUES ('CRBG', NULL, '02112', '1', 'F', 'P', 'K', 'C', 'INDEX', 'IFA', 'ND', NULL, 'FI', NULL, 17, 9);"
+badyear="INSERT INTO ssdb_integration.lr_strategy.union_t VALUES ('CRBG', 'FY', '02113', '1', 'F', 'P', 'K', 'C', 'INDEX', 'IFA', 'ND', NULL, 'FI', NULL, 19, 11);"
+fyrows="$fy2025 $fy2025dot"
+yearrows="$year2024 $blankyear"
+fy_checks() { cat <<'SQL'
+SELECT chk('fiscal year: FY2025 and 2025.0 are kept as 2025', zips(),
+     '02101|CRBG|100|100|105|0|0|37|0|0 / 02102|CRBG|50|50|0|0|0|5|0|0 / 02103|CRBG|1030|1030|0|1000|0|504|500|0 / 02105|CRBG|7|7|0|0|0|0|0|0 / 02106|CRBG|0|0|0|0|0|9|0|0 / 02108|CRBG|100|100|0|0|0|0|0|0 / 02109|CRBG|0|0|0|0|0|1|0|0 / 02110|CRBG|35|35|40|25|40|10|9|0 / 02114|CRBG|23|23|0|0|0|3|0|0 / 02115|CRBG|0|0|29|0|0|4|0|0'),
+  chk('fiscal year: ZIP rows and totals', c('ZIP ROWS') || ' ' || c('TOTAL MM_OPP_CRBG') || ' ' || c('TOTAL MM_OPP_EQH') || ' ' || c('TOTAL SALES') || ' ' || c('TOTAL SALES_FIXED'), '10/0 1345/0 174/0 573/0 509/0'),
+  chk('fiscal year: no excluded INFO rows', (SELECT COUNT(*) FROM full_result WHERE part = 'CHECK' AND (check_name LIKE 'EXCLUDED FISCAL_YR%' OR check_name LIKE 'BLANK FISCAL_YR%')), 0),
+  chk('no check fails', must(), NULL);
+SELECT '10_ifa_zip_numbers_test: fiscal year kept run ok';
+SQL
+}
+{ emit "$here/10_ifa_zip_numbers.sql" "$fyrows"; fy_checks; } | run
+year_checks() { cat <<'SQL'
+SELECT chk('other year and blank: ZIP rows of the kept year only', zips(),
+     '02101|CRBG|100|100|105|0|0|37|0|0 / 02102|CRBG|50|50|0|0|0|5|0|0 / 02103|CRBG|1030|1030|0|1000|0|504|500|0 / 02105|CRBG|7|7|0|0|0|0|0|0 / 02106|CRBG|0|0|0|0|0|9|0|0 / 02108|CRBG|100|100|0|0|0|0|0|0 / 02109|CRBG|0|0|0|0|0|1|0|0 / 02110|CRBG|35|35|40|25|40|10|9|0'),
+  chk('other year and blank: totals of the kept year only', c('ZIP ROWS') || ' ' || c('TOTAL MM_OPP_CRBG') || ' ' || c('TOTAL SALES'), '8/0 1322/0 566/0'),
+  chk('INFO: excluded year 2024', c('EXCLUDED FISCAL_YR 2024: ROWS') || ' ' || c('EXCLUDED FISCAL_YR 2024: MM_OPP_CRBG') || ' ' || c('EXCLUDED FISCAL_YR 2024: MM_OPP_EQH') || ' ' || c('EXCLUDED FISCAL_YR 2024: SALES'), '1/0 13/0 0/0 7/0'),
+  chk('INFO: blank year', c('BLANK FISCAL_YR: ROWS') || ' ' || c('BLANK FISCAL_YR: MM_OPP_CRBG') || ' ' || c('BLANK FISCAL_YR: MM_OPP_EQH') || ' ' || c('BLANK FISCAL_YR: SALES'), '1/0 17/0 0/0 9/0'),
+  chk('no check fails', must(), NULL);
+SELECT '10_ifa_zip_numbers_test: other year and blank run ok';
+SQL
+}
+{ emit "$here/10_ifa_zip_numbers.sql" "$yearrows"; year_checks; } | run
+bad_checks() { cat <<'SQL'
+SELECT chk('a FISCAL_YR with no 4-digit year: ZIP rows unchanged', zips(),
+     '02101|CRBG|100|100|105|0|0|37|0|0 / 02102|CRBG|50|50|0|0|0|5|0|0 / 02103|CRBG|1030|1030|0|1000|0|504|500|0 / 02105|CRBG|7|7|0|0|0|0|0|0 / 02106|CRBG|0|0|0|0|0|9|0|0 / 02108|CRBG|100|100|0|0|0|0|0|0 / 02109|CRBG|0|0|0|0|0|1|0|0 / 02110|CRBG|35|35|40|25|40|10|9|0'),
+  chk('a FISCAL_YR with no 4-digit year: the check says 1 and is the one that fails', c('FISCAL_YR VALUES WITH NO 4-DIGIT YEAR') || ' ' || must(), '1/1 FISCAL_YR VALUES WITH NO 4-DIGIT YEAR'),
+  chk('a FISCAL_YR with no 4-digit year: not in INFO', (SELECT COUNT(*) FROM full_result WHERE part = 'CHECK' AND (check_name LIKE 'EXCLUDED FISCAL_YR%' OR check_name LIKE 'BLANK FISCAL_YR%')), 0);
+SELECT '10_ifa_zip_numbers_test: bad fiscal year run ok';
+SQL
+}
+{ emit "$here/10_ifa_zip_numbers.sql" "$badyear"; bad_checks; } | run
+setting_checks() { cat <<'SQL'
+SELECT chk('setting 2024: 2025 rows are excluded and sized in INFO', c('ZIP ROWS') || ' ' || c('EXCLUDED FISCAL_YR 2025: ROWS') || ' ' || c('EXCLUDED FISCAL_YR 2025: MM_OPP_CRBG') || ' ' || c('EXCLUDED FISCAL_YR 2025: MM_OPP_EQH') || ' ' || c('EXCLUDED FISCAL_YR 2025: SALES'), '0/0 18/0 1322/0 145/0 566/0'),
+  chk('setting 2024: no ZIP rows', zips(), NULL);
+SELECT '10_ifa_zip_numbers_test: fiscal year setting run ok';
+SQL
+}
+{ emit "$here/10_ifa_zip_numbers.sql" '' CRBG 2024; setting_checks; } | run
 # mutations: each broken script must fail a run with "got ... want"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -188,7 +235,7 @@ sed -e "s/LPAD(LEFT(NULLIF(TRIM(zip_code), ''), 5), 5, '0')/LPAD(LEFT(TRIM(zip_c
 sed -e 's/MAX(CASE WHEN mm_opp > 0 THEN mm_opp END) AS opp/SUM(CASE WHEN mm_opp > 0 THEN mm_opp END) AS opp/' "$sql" > "$tmp/sum.sql"
 sed -e "s/WHEN 'CRBG' THEN z.mm_opp_crbg/WHEN 'CRBG' THEN z.mm_opp_crbg + z.mm_opp_eqh/" "$sql" > "$tmp/added.sql"
 sed -e 's/AND actual_sales_amount <> 0 GROUP BY zip_code/AND actual_sales_amount > 0 GROUP BY zip_code/' "$sql" > "$tmp/refund.sql"
-sed -e 's/GROUP BY source, fiscal_yr, zip_code, cbd_id, /GROUP BY source, fiscal_yr, zip_code, /' "$sql" > "$tmp/nocbd.sql"
+sed -e 's/GROUP BY source, fy, zip_code, cbd_id, /GROUP BY source, fy, zip_code, /' "$sql" > "$tmp/nocbd.sql"
 sed -e 's/MAX(CASE WHEN mm_opp > 0 THEN mm_opp END) IS NOT NULL/MAX(mm_opp) IS NOT NULL/' -e 's/MAX(CASE WHEN mm_opp > 0 THEN mm_opp END) AS opp/MAX(mm_opp) AS opp/' "$sql" > "$tmp/positive.sql"
 sed -e "s/WHEN 'EQH' THEN z.mm_opp_eqh/WHEN 'EQH' THEN z.mm_opp_crbg/" "$sql" > "$tmp/eqhread.sql"
 sed -e "s/WHERE source NOT IN ('CRBG', 'EQH') AND/WHERE 1 = 0 AND/" "$sql" > "$tmp/othercheck.sql"
@@ -199,8 +246,14 @@ sed -e 's/SUM(CASE WHEN fx = 1 THEN actual_sales_amount ELSE 0 END) AS sales_fix
 sed -e "s/SUM(CASE WHEN source = 'EQH' AND fx = 1 THEN opp ELSE 0 END) AS mm_opp_eqh_fixed/SUM(CASE WHEN source = 'CRBG' AND fx = 1 THEN opp ELSE 0 END) AS mm_opp_eqh_fixed/" "$sql" > "$tmp/fxeqh.sql"
 sed -e "s/SELECT 'BLANK PRODUCT (RIVI): SALES', COALESCE(SUM(actual_sales_amount), 0), 0 FROM u WHERE bp = 1/SELECT 'BLANK PRODUCT (RIVI): SALES', 0, 0/" "$sql" > "$tmp/blankinfo.sql"
 sed -e "s/CASE WHEN COALESCE(TRIM(product_v2), '') = '' THEN 1 ELSE 0 END AS bp/CASE WHEN product_v2 IS NULL THEN 1 ELSE 0 END AS bp/" "$sql" > "$tmp/bpnull.sql"
-# which run each mutation must fail: base (b), EQH (e), other source (o), IFA family (f), unhandled label (l), IFA/IMO opportunity (i)
-for spec in ifa:b sum:b added:b refund:b nocbd:b positive:b eqhread:e othercheck:o revert:f ifa:f fiimoin:f newdist:f notrim:f imoset:f nulinfo:f labelcheck:l tienozip:f zokopp:f zoksales:f blankzip:f salesimo:f oppimocheck:i sum:f fxcase:b fxblank:b fxsales:b fxeqh:b tiefx:f tiefxsales:f blankinfo:b bpnull:f; do
+sed -e 's/u0 AS (SELECT \* FROM raw0 WHERE fy IS NOT NULL AND fy = (SELECT y FROM tgt))/u0 AS (SELECT * FROM raw0 WHERE 1 = 1)/' "$sql" > "$tmp/nofilter.sql"
+sed -e "s/REGEXP_EXTRACT(TRIM(fiscal_yr), '\[0-9\]{4}')/TRIM(fiscal_yr)/" "$sql" > "$tmp/nonorm.sql"
+sed -e "s/FROM raw0 WHERE COALESCE(TRIM(fiscal_yr), '') <> '' AND fy IS NULL/FROM raw0 WHERE 1 = 0/" "$sql" > "$tmp/badyearoff.sql"
+sed -e 's/WHERE fy IS NOT NULL AND fy = (SELECT y FROM tgt)/WHERE (fy IS NULL OR fy = (SELECT y FROM tgt))/' "$sql" > "$tmp/blankincluded.sql"
+sed -e 's/COUNT(\*) AS n FROM exraw/COUNT(*) + 1 AS n FROM exraw/' "$sql" > "$tmp/exclinfo.sql"
+sed -e "s/tgt AS (SELECT .* AS y),/tgt AS (SELECT '2025' AS y),/" "$sql" > "$tmp/setfixed.sql"
+# which run each mutation must fail: base (b), EQH (e), other source (o), IFA family (f), unhandled label (l), IFA/IMO opportunity (i), FY2025/2025.0 kept (t), other year and blank (y), bad year (d), setting 2024 (s)
+for spec in ifa:b sum:b added:b refund:b nocbd:b positive:b eqhread:e othercheck:o revert:f ifa:f fiimoin:f newdist:f notrim:f imoset:f nulinfo:f labelcheck:l tienozip:f zokopp:f zoksales:f blankzip:f salesimo:f oppimocheck:i sum:f fxcase:b fxblank:b fxsales:b fxeqh:b tiefx:f tiefxsales:f blankinfo:b bpnull:f nofilter:y nonorm:t badyearoff:d blankincluded:y exclinfo:y setfixed:s; do
   v=${spec%%:*}; r=${spec##*:}
   cmp -s "$tmp/$v.sql" "$sql" && { echo "10_ifa_zip_numbers_test: mutation $v changed nothing"; exit 1; }
   case $r in
@@ -213,6 +266,10 @@ SQL
     f) run_one() { emit "$tmp/$v.sql" "$fam"; fam_checks; } ;;
     l) run_one() { emit "$tmp/$v.sql" "$label"; label_checks; } ;;
     i) run_one() { emit "$tmp/$v.sql" "$oppimorow"; oppimo_checks; } ;;
+    t) run_one() { emit "$tmp/$v.sql" "$fyrows"; fy_checks; } ;;
+    y) run_one() { emit "$tmp/$v.sql" "$yearrows"; year_checks; } ;;
+    d) run_one() { emit "$tmp/$v.sql" "$badyear"; bad_checks; } ;;
+    s) run_one() { emit "$tmp/$v.sql" '' CRBG 2024; setting_checks; } ;;
   esac
   if run_one | run > "$tmp/out" 2>&1; then echo "10_ifa_zip_numbers_test: mutation $v was not flagged"; exit 1; fi
   grep -q ': got ' "$tmp/out" || { echo "10_ifa_zip_numbers_test: mutation $v failed for another reason:"; cat "$tmp/out"; exit 1; }

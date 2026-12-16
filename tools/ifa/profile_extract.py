@@ -7,7 +7,8 @@ It reports: the rows and which of the 18 columns are found; per FISCAL_YR, SOURC
 added) and the sales counts; the rows whose ZIP cannot be made five digits (LPAD(LEFT(TRIM, 5), 5, '0')) and the opportunity in them; and THE CELL-KEY CHECK: the extract lacks FIRM_KEY, FIRM_CRD, FILE_NEW_DIST and
 NEW_TERR_CHANNEL, which 10_ifa_zip_numbers.sql's cell key has, so the cell is (SOURCE, FISCAL_YR, ZIP5, CBD_ID, FIRM, PARENT, PRODUCT_V2, DIST_CH, NEW_DIST, CHANNEL) and 10's MAX of a cell's positive MM_OPP is the
 same number only when every cell's positive MM_OPP values are equal.  Cells where they are not, and the opportunity at stake (max - min summed), are reported for all rows and for the IFA family
-(DIST_CH IFA, IFA/IMO, IMO), and the pack REFUSES the extract while an IFA-family cell is unequal: the owner decides.  Also: whether the file has more than one FISCAL_YR (10 never filtered on it: the pack would sum years)."""
+(DIST_CH IFA, IFA/IMO, IMO), and the pack REFUSES the extract while an IFA-family cell is unequal: the owner decides.  FISCAL_YR is normalised to its 4-digit year and every year is still reported
+(rows and opportunity), with `kept` (the pack's --fiscal-yr, default 2025) and `excluded` listed so the owner sees what is dropped; a non-blank FISCAL_YR with no 4-digit year STOPs."""
 from __future__ import annotations
 
 import argparse
@@ -30,12 +31,17 @@ def _load(name: str, path: str):
 
 ex = _load("ifa_extract", os.path.join(HERE, "extract.py"))
 Stop = ex.Stop
+DEFAULT_FISCAL_YR = "2025"
 DIMS = (("FISCAL_YR", 1), ("SOURCE", 0), ("DIST_CH", 7), ("NEW_DIST", 8), ("CHANNEL", 9), ("PRODUCT_V2", 6))     # name, position in the cell key
 TOL = 0.005
 
 
-def profile(path: str, log=print):
-    """-> (X, rows [(section, key, metric, value)], refuses, stopped): the masked profile of the extract.  `stopped` is a message when a column needed is missing (the columns are still reported)."""
+def profile(path: str, log=print, fiscal_yr: str = DEFAULT_FISCAL_YR):
+    """-> (X, rows [(section, key, metric, value)], refuses, stopped): the masked profile of the extract.  `stopped` is a message when a column needed is missing (the columns are still reported) or a
+    non-blank FISCAL_YR has no 4-digit year."""
+    target = ex.norm_year(fiscal_yr)
+    if not target:
+        raise Stop(f"fiscal year {fiscal_yr!r} has no 4-digit year")
     X, it = ex.open_extract(path, log)
     S = [("columns", c, "found", "Y" if X.found[c] else "N") for c in ex.COLUMNS]
     gone = [f for f in ex.PACK_FIELDS + ("sales_amount",) if f in X.missing]
@@ -43,8 +49,11 @@ def profile(path: str, log=print):
         return X, [("file", "", "rows", "not counted")] + S, True, f"missing column(s): {', '.join(gone)}\nfound columns: {', '.join(repr(h) for h in X.header)}"
     cells, keys = {}, set()
     dims = {d: collections.defaultdict(lambda: [0, 0, 0]) for d, _ in DIMS}       # value -> rows, rows with non-zero sales, rows where SALES_AMOUNT differs
-    years, bad_zip, no_sales, no_sales_fam = set(), 0, 0, 0
+    years, bad_zip, no_sales, no_sales_fam, bad_year = set(), 0, 0, 0, 0
     for r in it:
+        if ex.year_bad(r.fiscal_yr):
+            bad_year += 1
+            continue
         key = ex.cell_key(r)
         keys.add(key)
         ex.add_cell(cells, key, r.mm_opp)
@@ -85,9 +94,12 @@ def profile(path: str, log=print):
           ("cell_key", "", "cells_with_unequal_positive_mm_opp", uneq), ("cell_key", "", "unequal_cells_opportunity_at_stake_usd", round(stake, 2)),
           ("cell_key", "", "ifa_family_cells_with_unequal_positive_mm_opp", uneq_fam), ("cell_key", "", "ifa_family_unequal_cells_opportunity_at_stake_usd", round(stake_fam, 2)),
           ("cell_key", "", "rows_with_mm_opp_and_no_sales", no_sales), ("cell_key", "", "rows_with_mm_opp_and_no_sales_ifa_family", no_sales_fam),
+          ("fiscal_yr", "", "kept", target), ("fiscal_yr", "", "excluded", ", ".join("(blank)" if y == "" else y for y in sorted(years) if y != target) or "(none)"),
+          ("fiscal_yr", "", "rows_with_no_four_digit_year", bad_year),
           ("flags", "", "more_than_one_fiscal_yr", "Y" if len(years) > 1 else "N"), ("flags", "", "fiscal_yr_values", len(years)),
-          ("flags", "", "amount_cells_not_numbers", X.bad_amounts), ("verdict", "", "pack_refuses_extract", "Y" if refuses or X.bad_amounts else "N")]
-    return X, S, refuses or X.bad_amounts > 0, ""
+          ("flags", "", "amount_cells_not_numbers", X.bad_amounts), ("verdict", "", "pack_refuses_extract", "Y" if refuses or X.bad_amounts or bad_year else "N")]
+    stopped = f"{bad_year:,} row(s) have a FISCAL_YR with no 4-digit year (e.g. 'FY'): fix the extract" if bad_year else ""
+    return X, S, refuses or X.bad_amounts > 0 or bad_year > 0, stopped
 
 
 def csv_text(rows):
@@ -102,10 +114,11 @@ def main(argv=None, stamp=None, log=print) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("file", help="the teammates' sales_opp extract, .xlsx or CSV UTF-8")
     ap.add_argument("--out", default=os.path.join(ROOT, "data", "safe", "ifa"), help="the folder for extract_profile_<time>.csv (default data/safe/ifa)")
+    ap.add_argument("--fiscal-yr", default=DEFAULT_FISCAL_YR, help="the fiscal year the pack keeps (default 2025)")
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(errors="replace")
     try:
-        X, S, refuses, stopped = profile(a.file, log)
+        X, S, refuses, stopped = profile(a.file, log, a.fiscal_yr)
     except Stop as e:
         log("STOP: " + str(e))
         return 1
@@ -118,7 +131,8 @@ def main(argv=None, stamp=None, log=print) -> int:
         log("STOP: " + stopped)
         return 1
     m = {(s, k, me): v for s, k, me, v in S}
-    log(f"{X.rows:,} rows, {m['cell_key', '', 'cells']:,} cells; rows with a ZIP that is not five digits: {m['zip', '', 'rows_with_zip_not_five_digits']:,}; more than one FISCAL_YR: {m['flags', '', 'more_than_one_fiscal_yr']}")
+    log(f"{X.rows:,} rows, {m['cell_key', '', 'cells']:,} cells; rows with a ZIP that is not five digits: {m['zip', '', 'rows_with_zip_not_five_digits']:,}; "
+        f"kept: {m['fiscal_yr', '', 'kept']}, excluded: {m['fiscal_yr', '', 'excluded']}")
     log(f"cell-key check: {m['cell_key', '', 'cells_with_unequal_positive_mm_opp']:,} cells with unequal positive MM_OPP (${m['cell_key', '', 'unequal_cells_opportunity_at_stake_usd']:,.2f} at stake), "
         f"{m['cell_key', '', 'ifa_family_cells_with_unequal_positive_mm_opp']:,} of them IFA family (${m['cell_key', '', 'ifa_family_unequal_cells_opportunity_at_stake_usd']:,.2f})")
     if X.bad_amounts:

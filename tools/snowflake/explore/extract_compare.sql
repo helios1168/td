@@ -8,11 +8,14 @@ use schema lr_strategy;
 --The extract lacks FIRM_KEY, FIRM_CRD, FILE_NEW_DIST and NEW_TERR_CHANNEL, which 10_ifa_zip_numbers.sql's cell key has, so this key is the reduced one plus STATE.  Values are the raw text, a NULL and a blank are the same to the compare.
 --N_ROWS the rows of the key, MM_OPP the MAX of a positive MM_OPP once per key (NULL when none, as 10 builds a cell), ACTUAL_SALES_AMOUNT and SALES_AMOUNT the sums (NULL amounts add nothing).
 --Dollars are dollars (MM_OPP is in dollars despite its name).
+--FISCAL YEAR (owner, 2026-12-16: "no fiscal year should only be 2025"): SET fiscal_yr = '2025' (the statement below), FISCAL_YR is normalised to its 4-digit year (REGEXP_EXTRACT), and only rows of that year are returned, so the differences are that year only.
 
 SET union_tbl = 'ssdb_integration.lr_strategy.sales_opp_2026_11_9';
+SET fiscal_yr = '2025';
 
-SELECT UPPER(TRIM(source)) AS source, fiscal_yr, LPAD(LEFT(NULLIF(TRIM(zip_code), ''), 5), 5, '0') AS zip_code, cbd_id, firm, parent, product_v2, dist_ch, new_dist, channel, state,
-       COUNT(*) AS n_rows, MAX(CASE WHEN mm_opp > 0 THEN mm_opp END) AS mm_opp, SUM(actual_sales_amount) AS actual_sales_amount, SUM(sales_amount) AS sales_amount
-FROM IDENTIFIER($union_tbl)
-GROUP BY UPPER(TRIM(source)), fiscal_yr, LPAD(LEFT(NULLIF(TRIM(zip_code), ''), 5), 5, '0'), cbd_id, firm, parent, product_v2, dist_ch, new_dist, channel, state
+SELECT UPPER(TRIM(t.source)) AS source, t.fy AS fiscal_yr, LPAD(LEFT(NULLIF(TRIM(t.zip_code), ''), 5), 5, '0') AS zip_code, t.cbd_id, t.firm, t.parent, t.product_v2, t.dist_ch, t.new_dist, t.channel, t.state,
+       COUNT(*) AS n_rows, MAX(CASE WHEN t.mm_opp > 0 THEN t.mm_opp END) AS mm_opp, SUM(t.actual_sales_amount) AS actual_sales_amount, SUM(t.sales_amount) AS sales_amount
+FROM (SELECT *, NULLIF(REGEXP_EXTRACT(TRIM(fiscal_yr), '[0-9]{4}'), '') AS fy FROM IDENTIFIER($union_tbl)) t
+WHERE t.fy IS NOT NULL AND t.fy = NULLIF(REGEXP_EXTRACT(TRIM($fiscal_yr), '[0-9]{4}'), '')
+GROUP BY UPPER(TRIM(t.source)), t.fy, LPAD(LEFT(NULLIF(TRIM(t.zip_code), ''), 5), 5, '0'), t.cbd_id, t.firm, t.parent, t.product_v2, t.dist_ch, t.new_dist, t.channel, t.state
 ORDER BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11;

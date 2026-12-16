@@ -26,15 +26,21 @@ use schema lr_strategy;
 --  INFO   ZIP rows, rows and dollars with no usable ZIP, the totals (with the FIXED parts), the blank-product opportunity and sales, sales by DIST_CH label, the opportunity of IFA cells outside the main map's channels NATIONAL, WH and FI (it is counted),
 --         and what is left out: DIST_CH FI/IMO (opportunity per source, sales) and DIST_CH NULL with NEW_DIST IFA (opportunity per source, sales).
 --Dollars are dollars (MM_OPP is in dollars despite its name), the pack shows them as $MM.
+--FISCAL YEAR (owner, 2026-12-16: "no fiscal year should only be 2025"): SET fiscal_yr = '2025' (the statement below), FISCAL_YR is normalised to its 4-digit year (REGEXP_EXTRACT), so 2025, '2025', 'FY2025', 2025.0 and 'FY 2025' all read as 2025.
+--  Only rows of that year are kept, before any summing.  A non-blank FISCAL_YR with no 4-digit year is a MUST_BE_ZERO check, and a blank year is excluded and counted in INFO.
+--  INFO rows size the other years and blanks (rows, opportunity per source, sales: screen only).  The TIE rows are of the kept year.
 
 SET union_tbl  = 'ssdb_integration.lr_strategy.sales_opp_2026_11_9';
 SET opp_source = 'CRBG';
+SET fiscal_yr = '2025';
 
 WITH
-u00 AS (SELECT UPPER(TRIM(source)) AS source, fiscal_yr, LPAD(LEFT(NULLIF(TRIM(zip_code), ''), 5), 5, '0') AS zip_code, cbd_id, firm, parent, firm_key, firm_crd,
+tgt AS (SELECT NULLIF(REGEXP_EXTRACT(TRIM($fiscal_yr), '[0-9]{4}'), '') AS y),
+u00 AS (SELECT UPPER(TRIM(source)) AS source, fiscal_yr, NULLIF(REGEXP_EXTRACT(TRIM(fiscal_yr), '[0-9]{4}'), '') AS fy,
+              LPAD(LEFT(NULLIF(TRIM(zip_code), ''), 5), 5, '0') AS zip_code, cbd_id, firm, parent, firm_key, firm_crd,
               product_v2, dist_ch, new_dist, file_new_dist, channel, new_terr_channel, mm_opp, actual_sales_amount
        FROM IDENTIFIER($union_tbl)),
-u0 AS (SELECT u00.*, UPPER(TRIM(dist_ch)) AS dc,
+raw0 AS (SELECT u00.*, UPPER(TRIM(dist_ch)) AS dc,
               CASE WHEN COALESCE(REGEXP_LIKE(zip_code, '^[0-9]{5}$'), FALSE) THEN 1 ELSE 0 END AS zok,
               CASE WHEN UPPER(TRIM(dist_ch)) IN ('IFA', 'IFA/IMO', 'IMO') THEN 1 ELSE 0 END AS fam,
               CASE WHEN UPPER(TRIM(dist_ch)) IN ('IFA/IMO', 'IMO') THEN 1 ELSE 0 END AS imo,
@@ -43,11 +49,24 @@ u0 AS (SELECT u00.*, UPPER(TRIM(dist_ch)) AS dc,
               CASE WHEN COALESCE(TRIM(product_v2), '') = '' THEN 1 ELSE 0 END AS bp,
               CASE WHEN COALESCE(TRIM(dist_ch), '') = '' AND UPPER(TRIM(new_dist)) = 'IFA' THEN 1 ELSE 0 END AS nul
        FROM u00),
+u0 AS (SELECT * FROM raw0 WHERE fy IS NOT NULL AND fy = (SELECT y FROM tgt)),
 u AS (SELECT * FROM u0 WHERE fam = 1),
+exraw AS (SELECT * FROM raw0 WHERE COALESCE(TRIM(fiscal_yr), '') = '' OR (fy IS NOT NULL AND fy <> (SELECT y FROM tgt))),
+exrows AS (SELECT COALESCE(fy, '') AS yl, COUNT(*) AS n FROM exraw GROUP BY COALESCE(fy, '')),
+excells AS (SELECT source, fy, MAX(CASE WHEN mm_opp > 0 THEN mm_opp END) AS opp
+            FROM exraw WHERE fam = 1
+            GROUP BY source, fy, zip_code, cbd_id, firm, parent, firm_key, firm_crd, product_v2, dist_ch, new_dist, file_new_dist, channel, new_terr_channel
+            HAVING MAX(CASE WHEN mm_opp > 0 THEN mm_opp END) IS NOT NULL),
+exopp AS (SELECT COALESCE(fy, '') AS yl, source, SUM(opp) AS opp FROM excells GROUP BY COALESCE(fy, ''), source),
+exsales AS (SELECT COALESCE(fy, '') AS yl, SUM(actual_sales_amount) AS sales FROM exraw WHERE fam = 1 GROUP BY COALESCE(fy, '')),
+exinfo AS (SELECT yl, 'ROWS' AS metric, CAST(n AS DOUBLE) AS value FROM exrows
+           UNION ALL SELECT r.yl, 'MM_OPP_CRBG', COALESCE(o.opp, 0) FROM exrows r LEFT JOIN exopp o ON o.yl = r.yl AND o.source = 'CRBG'
+           UNION ALL SELECT r.yl, 'MM_OPP_EQH', COALESCE(o.opp, 0) FROM exrows r LEFT JOIN exopp o ON o.yl = r.yl AND o.source = 'EQH'
+           UNION ALL SELECT r.yl, 'SALES', COALESCE(s.sales, 0) FROM exrows r LEFT JOIN exsales s ON s.yl = r.yl),
 -- the cell key is 04's (it keeps NEW_DIST as a part of the key, never as a filter), and cellall also holds the left-out groups for their INFO rows
 cellall AS (SELECT source, UPPER(TRIM(channel)) AS channel, zip_code, MAX(zok) AS zok, MAX(fam) AS fam, MAX(fimo) AS fimo, MAX(nul) AS nul, MAX(fx) AS fx, MAX(bp) AS bp, MAX(CASE WHEN mm_opp > 0 THEN mm_opp END) AS opp
             FROM u0 WHERE fam = 1 OR fimo = 1 OR nul = 1
-            GROUP BY source, fiscal_yr, zip_code, cbd_id, firm, parent, firm_key, firm_crd, product_v2, dist_ch, new_dist, file_new_dist, channel, new_terr_channel
+            GROUP BY source, fy, zip_code, cbd_id, firm, parent, firm_key, firm_crd, product_v2, dist_ch, new_dist, file_new_dist, channel, new_terr_channel
             HAVING MAX(CASE WHEN mm_opp > 0 THEN mm_opp END) IS NOT NULL),
 cell AS (SELECT * FROM cellall WHERE fam = 1),
 zo AS (SELECT zip_code, SUM(CASE WHEN source = 'CRBG' THEN opp ELSE 0 END) AS mm_opp_crbg, SUM(CASE WHEN source = 'EQH' THEN opp ELSE 0 END) AS mm_opp_eqh,
@@ -85,6 +104,8 @@ tie AS (
   FROM u WHERE actual_sales_amount <> 0 AND imo = 1),
 chk AS (
   SELECT 'OPP_SOURCE IS NOT CRBG OR EQH' AS check_name, CASE WHEN (SELECT s FROM osrc) IN ('CRBG', 'EQH') THEN 0 ELSE 1 END AS value, 1 AS must_be_zero
+  UNION ALL
+  SELECT 'FISCAL_YR VALUES WITH NO 4-DIGIT YEAR', COUNT(*), 1 FROM raw0 WHERE COALESCE(TRIM(fiscal_yr), '') <> '' AND fy IS NULL
   UNION ALL
   SELECT 'ROWS OF A SOURCE OTHER THAN CRBG OR EQH', COUNT(*), 1 FROM u
   WHERE source NOT IN ('CRBG', 'EQH') AND (mm_opp > 0 OR actual_sales_amount <> 0)
@@ -142,7 +163,9 @@ chk AS (
   UNION ALL
   SELECT 'LEFT OUT, DIST_CH NULL WITH NEW_DIST IFA: MM_OPP_EQH', COALESCE(SUM(opp), 0), 0 FROM cellall WHERE nul = 1 AND source = 'EQH'
   UNION ALL
-  SELECT 'LEFT OUT, DIST_CH NULL WITH NEW_DIST IFA: SALES', COALESCE(SUM(actual_sales_amount), 0), 0 FROM u0 WHERE nul = 1)
+  SELECT 'LEFT OUT, DIST_CH NULL WITH NEW_DIST IFA: SALES', COALESCE(SUM(actual_sales_amount), 0), 0 FROM u0 WHERE nul = 1
+  UNION ALL
+  SELECT CASE WHEN yl = '' THEN 'BLANK FISCAL_YR: ' ELSE 'EXCLUDED FISCAL_YR ' || yl || ': ' END || metric, value, 0 FROM exinfo)
 SELECT 'ZIP' AS part, z.zip_code, (SELECT s FROM osrc) AS opp_source,
        CASE (SELECT s FROM osrc) WHEN 'CRBG' THEN z.mm_opp_crbg WHEN 'EQH' THEN z.mm_opp_eqh END AS mm_opp,
        z.mm_opp_crbg, z.mm_opp_eqh, z.mm_opp_crbg_fixed, z.mm_opp_eqh_fixed, z.sales, z.sales_fixed, z.sales_imo,
