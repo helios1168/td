@@ -8,14 +8,15 @@ use schema lr_strategy;
 --THE RESULT HOLDS WHOLESALER NAMES AND HOME ADDRESSES (home city, state and ZIP).  IT IS FOR THE OWNER'S SCREEN ONLY: never send it to an
 --agent, never put it in the repo, a note or an issue.  Save the result as CSV or copy it to Excel from your own machine.  The masked summary of
 --the same table is the result of 09_layout.sql.
---Result: every column of TD_LAYOUT, in its order (SCENARIO, ORIGINAL_SOURCE ... RESOLVED_HOME_ZIP, LAYOUT_CHANNEL, ORIGINAL_TERR_CHANNEL, RESOLVED_STATUS,
---MM_OPP, MM_OPP_NATIONAL_CHASE, MM_OPP_WELLS_WH, MM_OPP_WELLS_FI, MM_OPP_WH, MM_OPP_FI, SUBCHANNELS), one row per SOURCE x ZIP x territory channel x
---original holder, ordered by SCENARIO, LAYOUT_CHANNEL, TERRITORY_STATE, TERRITORY_ZIP, ORIGINAL_SOURCE, ORIGINAL_TERR_CHANNEL.  MM_OPP and the
---subchannel amounts repeat on each row of a ZIP x layout channel, do not sum them over rows.
+--Result: every column of TD_LAYOUT, in its order (SCENARIO, ORIGINAL_SOURCE ... RESOLVED_HOME_ZIP, LAYOUT_CHANNEL, RESOLVED_STATUS, ORIGINAL_WH_WHSLR ...
+--ORIGINAL_FI_HOME_ZIP, MM_OPP, MM_OPP_NATIONAL_CHASE, MM_OPP_WELLS_WH, MM_OPP_WELLS_FI, MM_OPP_WH, MM_OPP_FI, SUBCHANNELS, COUNTED_SOURCE, COUNTED_ESTIMATE),
+--one row per SCENARIO x ORIGINAL_SOURCE x TERRITORY_ZIP x LAYOUT_CHANNEL, ordered by SCENARIO, LAYOUT_CHANNEL, TERRITORY_STATE, TERRITORY_ZIP, ORIGINAL_SOURCE.
+--Sum COUNTED_ESTIMATE, or filter ORIGINAL_SOURCE to one estimate and sum MM_OPP.  Never add MM_OPP across CRBG and EQH rows: they are two estimates of
+--the same dollars.  Two holders of one ZIP and channel are joined with ' / ' in the ORIGINAL_ columns.
 
 SET layout_tbl     = 'ssdb_integration.lr_strategy.td_layout';
 SET layout_channel = '';
 
 SELECT * FROM IDENTIFIER($layout_tbl)
 WHERE UPPER(TRIM($layout_channel)) = '' OR layout_channel = UPPER(TRIM($layout_channel))
-ORDER BY scenario, layout_channel, territory_state, territory_zip, original_source, original_terr_channel;
+ORDER BY scenario, layout_channel, territory_state, territory_zip, original_source;

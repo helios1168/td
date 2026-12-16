@@ -2232,3 +2232,16 @@ The session's ruling on the worker's question, not the owner's: an OPEN cell is 
 chain tries for its NEW_DIST. A held ZIP with no $ in the channel is still a row (MM_OPP 0), resolved from the state's
 assignment.
 
+
+2026-12-16, the grain changes. Owner, 2026-12-16: "yes to both", on the session's proposal of (1) one row per source × ZIP
+× layout channel, with the WH and FI holders as columns instead of rows, and (2) a COUNTED_ESTIMATE column so that a
+plain SUM never double counts:
+- **Grain:** one row per SCENARIO × ORIGINAL_SOURCE × TERRITORY_ZIP × LAYOUT_CHANNEL. `ORIGINAL_TERR_CHANNEL` is gone;
+  `ORIGINAL_WH_*` and `ORIGINAL_FI_*` (whslr, home city, state, ZIP) hold both holders on every layout channel, two
+  holders joined " / " in key order. `ORIGINAL_WHSLR_NM` and `ORIGINAL_HOME_*` stay as the layout channel's primary
+  original: the WH holder on the WH layout, the FI holder if any else the WH holder on NATIONAL and REGIONAL.
+- **COUNTED_ESTIMATE:** MM_OPP on the rows of `SET counted_source` (default CRBG), else 0, with COUNTED_SOURCE. Sum it, or
+  filter ORIGINAL_SOURCE to one estimate and sum MM_OPP; never add MM_OPP across CRBG and EQH. The masked summary has a
+  COUNTED section and `MUST_BE_ZERO` checks that tie the sum to the `TD_GAP_CELL` total per layout channel and for all.
+- **Worker's reading, not the owner's:** every layout channel's ZIP set takes the ZIPs held in WH or FI, so a ZIP held
+  only in FI also gets a WH-layout row (blank primary original, FI columns filled).

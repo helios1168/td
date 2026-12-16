@@ -19,20 +19,29 @@ use schema lr_strategy;
 --name, no home city, state or ZIP, only counts, dollars and rates.  09_layout_export.sql shows TD_LAYOUT for the owner's screen only.
 --TD_LAYOUT columns, in this order: SCENARIO, ORIGINAL_SOURCE, TERRITORY_ZIP, TERRITORY_CITY, TERRITORY_STATE, ORIGINAL_WHSLR_NM, ORIGINAL_HOME_CITY,
 --ORIGINAL_HOME_STATE, ORIGINAL_HOME_ZIP, RESOLVED_SOURCE, RESOLVED_WHOLESALER, RESOLVED_HOME_CITY, RESOLVED_HOME_STATE, RESOLVED_HOME_ZIP,
---then our extras LAYOUT_CHANNEL (NATIONAL, WH or REGIONAL), ORIGINAL_TERR_CHANNEL (WH or FI), RESOLVED_STATUS, MM_OPP, then the subchannels
---MM_OPP_NATIONAL_CHASE, MM_OPP_WELLS_WH, MM_OPP_WELLS_FI, MM_OPP_WH, MM_OPP_FI and SUBCHANNELS.  All layout channels are in the one table, so one
---run of this file builds the one dataset (the three channels, each with its subchannels as columns), and one run of 09_layout_export.sql exports it.
+--then our extras LAYOUT_CHANNEL (NATIONAL, WH or REGIONAL), RESOLVED_STATUS, ORIGINAL_WH_WHSLR, ORIGINAL_WH_HOME_CITY, ORIGINAL_WH_HOME_STATE,
+--ORIGINAL_WH_HOME_ZIP, ORIGINAL_FI_WHSLR, ORIGINAL_FI_HOME_CITY, ORIGINAL_FI_HOME_STATE, ORIGINAL_FI_HOME_ZIP, MM_OPP, then the subchannels
+--MM_OPP_NATIONAL_CHASE, MM_OPP_WELLS_WH, MM_OPP_WELLS_FI, MM_OPP_WH, MM_OPP_FI, SUBCHANNELS, COUNTED_SOURCE and COUNTED_ESTIMATE.  All layout channels
+--are in the one table, so one run of this file builds the one dataset (the three channels, each with its subchannels as columns), and one run of
+--09_layout_export.sql exports it.
+--THE GRAIN (decided 2026-12-16): ONE ROW PER SCENARIO x ORIGINAL_SOURCE x TERRITORY_ZIP x LAYOUT_CHANNEL.  The territory holders are columns, not rows:
+--ORIGINAL_WH_* is the source's WH territory holder of the ZIP and ORIGINAL_FI_* its FI holder, both filled on every layout channel (WH too).  Two
+--holders of one ZIP and channel: the names are joined with ' / ' in key order (the R<n> of td_holder_key, a name with no key last), and so are their
+--homes, a holder with no home shown as '-' in its place, so the pieces line up.  ORIGINAL_WHSLR_NM and ORIGINAL_HOME_CITY, _STATE, _ZIP are the layout
+--channel's PRIMARY original, the columns of the IFA layout: on the WH layout the WH holder, on NATIONAL and REGIONAL the FI holder if any, else the
+--WH holder.
+--COUNTED_ESTIMATE: CRBG and EQH are two estimates of the same dollars.  Sum COUNTED_ESTIMATE, or filter ORIGINAL_SOURCE to one estimate and sum MM_OPP.
+--Never add MM_OPP across CRBG and EQH rows: they are two estimates of the same dollars.  COUNTED_ESTIMATE is MM_OPP on the rows whose ORIGINAL_SOURCE is
+--SET counted_source (default CRBG), else 0, and COUNTED_SOURCE is the value used, so a plain SUM never counts a dollar twice.
 --Rules (owner defaults):
---1 Grain.  SET layout_channels picks the layout channels to emit, a space-separated list, default all three.  A layout channel's ZIPs,
---  per source, are the union of two sets.  (a) the ZIPs with a TD_GAP_CELL row of that source's estimate (EST_SOURCE) in that layout channel,
---  and (b) the ZIPs the source holds in the grain's territory channels, so the layout covers the whole territory footprint even where the
---  channel has no opportunity.  WH: one row per SOURCE x ZIP held in territory channel WH.  NATIONAL and REGIONAL: one row per SOURCE x ZIP x
---  territory channel in (WH, FI), both channels' holders being the originals for those roles, ORIGINAL_TERR_CHANNEL says which.  A ZIP of set (a)
---  with no holder in the grain still gets one row with a blank original and a blank ORIGINAL_TERR_CHANNEL.  A ZIP x channel with two holders
---  gets a row for each (a CHECK row counts them).  The layout channel of a cell is its CHANNEL, except an OPEN cell takes the channel 07's
---  priority chain tries first by NEW_DIST: NATIONAL for NATIONAL (CHASE), WELLS FI and WELLS WH, WH for WH, else REGIONAL (decided
---  2026-12-15 so that OPEN rows exist in the layout, as no OPEN cell has a layout channel of its own).
---2 Original = the territory holder, CLEAN_NAME or NAME when CLEAN_NAME is blank, a blank or OPEN name is no holder, as 03 and 04.  The
+--1 Grain.  SET layout_channels picks the layout channels to emit, a space-separated list, default all three.  A layout channel's ZIPs, per source,
+--  are the union of two sets.  (a) the ZIPs with a TD_GAP_CELL row of that source's estimate (EST_SOURCE) in that layout channel, and (b) the
+--  ZIPs the source holds in territory channel WH or FI (on every layout channel), so the layout covers the whole territory footprint even where
+--  the channel has no opportunity.  One row per SOURCE x ZIP x layout channel (the grain above).  A ZIP of set (a) with no holder gets blank
+--  originals.  A ZIP x channel with two holders keeps one row, the holders joined (a CHECK row counts them).  The layout channel of a cell is its
+--  CHANNEL, except an OPEN cell takes the channel 07's priority chain tries first by NEW_DIST: NATIONAL for NATIONAL (CHASE), WELLS FI and WELLS
+--  WH, WH for WH, else REGIONAL (decided 2026-12-15 so that OPEN rows exist in the layout, as no OPEN cell has a layout channel of its own).
+--2 Original = the territory holder (each of WH and FI), CLEAN_NAME or NAME when CLEAN_NAME is blank, a blank or OPEN name is no holder, as 03 and 04.  The
 --  spelling shown is the smallest spelling of that normalized name, as 03's WHOLESALER.
 --3 Resolved = the scenario's assigned person for the ZIP and layout channel.  A ZIP with a cell of the layout channel reads the cell's
 --  ASSIGNED and HOLDERS keys of TD_GAP_CELL.  A held ZIP with no such cell (MM_OPP 0) takes the people of TD_GAP_PERSON whose ROLE is the layout
@@ -45,34 +54,37 @@ use schema lr_strategy;
 --  ZIP and layout channel, the CHECK below counts the ZIPs where not.
 --4 Home address.  CRBG: CRBG_WH_ADDR by AGENT.  EQH: EQH_WH_ADDR by WH, POSTAL a number padded to 5 digits.  The match is on the
 --  name normalized as 03 does the shortlist sheet (a comma flipped, so Last, First is First Last, upper case, single spaces, a no-break
---  space as a space).  Several CRBG_WH_ADDR rows for one AGENT: the row whose CHANNEL is the row's territory channel (a row with no
---  holder takes WH on the WH layout and none elsewhere), else the first by CHANNEL, city, state and ZIP.  The original's home is
---  from the holder's own source, the resolved person's from their own source.  A shared resolved value has no home.  The street,
+--  space as a space).  Several CRBG_WH_ADDR rows for one AGENT: the row whose CHANNEL is the holder's territory channel (WH or FI) for an
+--  original, and for the resolved person the primary original's territory channel (a row with no primary original takes WH on the WH
+--  layout and none elsewhere), else the first by CHANNEL, city, state and ZIP.  The original's home is from the holder's own source, the
+--  resolved person's from their own source.  A shared resolved value has no home.  The street,
 --  the second address line and MOBILE_NUMBER are never read.
 --5 TERRITORY_CITY: SET city_tbl, a table with ZIP_CODE and CITY, default empty (none).  Empty: TERRITORY_CITY is NULL and a CHECK
 --  row says so.
 --6 MM_OPP: the cells' MM_OPP of that source's estimate (EST_SOURCE = ORIGINAL_SOURCE) in the layout channel on the ZIP, summed over
---  NEW_DIST, 0 when there is none.  It repeats on every row of a ZIP x layout channel (two holders, WH and FI), so a sum over rows counts
---  the ZIP more than once.  The result counts each ZIP once.
---7 Subchannels, the same cells split by NEW_DIST (the fine channel), at the same grain, no extra rows.  MM_OPP_NATIONAL_CHASE (NEW_DIST
+--  NEW_DIST, 0 when there is none, once per row.  The CRBG and EQH rows of a ZIP are two estimates of the same dollars (see COUNTED_ESTIMATE).
+--7 Subchannels, the same cells split by NEW_DIST (the fine channel), on the same row.  MM_OPP_NATIONAL_CHASE (NEW_DIST
 --  NATIONAL (CHASE)), MM_OPP_WELLS_WH (WELLS WH), MM_OPP_WELLS_FI (WELLS FI), MM_OPP_WH (WH), MM_OPP_FI (FI): the opportunity of that source's
 --  estimate in that layout channel on that ZIP for that fine channel, 0 when absent.  MM_OPP is their sum (a CHECK row counts the units where it
 --  is not, a NEW_DIST outside the five).  Which subchannels a layout channel holds is TD_GAP_CELL's CHANNEL rule (rule 1 for an OPEN cell), not
---  re-derived here.  SUBCHANNELS lists the non-zero ones in that order, for example WH FI, NULL when none.  Like MM_OPP they repeat on every row
---  of a ZIP x layout channel.
+--  re-derived here.  SUBCHANNELS lists the non-zero ones in that order, for example WH FI, NULL when none.  Like MM_OPP, once per row.
 --Result, one row per part: SECTION, LAYOUT_CHANNEL, SOURCE, ITEM, N, N_ZIPS, MM_OPP, PCT, MUST_BE_ZERO.  SOURCE is ORIGINAL_SOURCE.
---  ROWS      N rows and N_ZIPS distinct ZIPs of TD_LAYOUT per layout channel x source
+--  ROWS      N rows and N_ZIPS distinct ZIPs of TD_LAYOUT per layout channel x source (equal, one row per ZIP)
 --  PEOPLE    DISTINCT ORIGINALS and DISTINCT RESOLVED (a shared value counts as one), blank not counted
---  STATUS    per RESOLVED_STATUS: N rows, N_ZIPS, MM_OPP counted once per ZIP, PCT of the layout channel x source's MM_OPP
+--  STATUS    per RESOLVED_STATUS: N rows, N_ZIPS, MM_OPP, PCT of the layout channel x source's MM_OPP
 --  SUBCHANNEL  per layout channel x source x subchannel (ITEM is the column suffix, for example WELLS_FI): N_ZIPS the ZIPs with a non-zero
---            amount, MM_OPP their sum, each ZIP counted once
+--            amount, MM_OPP their sum, each ZIP is one row
 --  HOME      N rows with a home found (a city, state or ZIP), PCT of the rows with an original, and of the rows with one resolved person
 --            (ASSIGNED or HELD)
 --  CITY      N rows with a TERRITORY_CITY, PCT of the rows
+--  COUNTED   SOURCE is SET counted_source.  Per emitted layout channel and for ALL of them (LAYOUT_CHANNEL ALL), two rows: SUM COUNTED_ESTIMATE
+--            (MM_OPP the plain sum over the rows of TD_LAYOUT) and TD_GAP_CELL TOTAL (MM_OPP the cells of that estimate, an OPEN cell in its
+--            layout channel)
 --  SETTINGS  the layout channels emitted, the scenario used (and whether SET scenario was blank)
 --  CHECK     MUST_BE_ZERO 1 rows must have N 0: SCENARIO MISMATCH (SET scenario against each gap table, one row per table), TD_GAP_PERSON rows of
 --            another scenario, TD_LAYOUT has no rows, a ZIP x layout channel with two different resolved values across sources, a resolved key
---            with no name (not in td_holder_key and td_assignments), units whose MM_OPP is not the sum of the five subchannels.  Information rows (MUST_BE_ZERO 0): NO city_tbl (N 1 when TERRITORY_CITY
+--            with no name (not in td_holder_key and td_assignments), units whose MM_OPP is not the sum of the five subchannels, a row twice at the grain, SUM(COUNTED_ESTIMATE)
+--            not the TD_GAP_CELL total of that estimate (one row per layout channel and one for all of them, also N 1 when the scenario check fails).  Information rows (MUST_BE_ZERO 0): NO city_tbl (N 1 when TERRITORY_CITY
 --            is NULL on every row), ZIP x territory channel with 2 or more holders.
 
 SET scenario        = '';
@@ -84,6 +96,7 @@ SET assign_tbl      = 'ssdb_integration.lr_strategy.td_assignments';
 SET holder_tbl      = 'ssdb_integration.lr_strategy.td_holder_key';
 SET crbg_addr_tbl   = 'ssdb_integration.lr_strategy.CRBG_WH_ADDR';
 SET eqh_addr_tbl    = 'ssdb_integration.lr_strategy.EQH_WH_ADDR';
+SET counted_source  = 'CRBG';
 SET city_tbl        = '';
 SET layout_tbl      = 'ssdb_integration.lr_strategy.td_layout';
 SET city_src        = COALESCE(NULLIF(TRIM($city_tbl), ''), 'ssdb_integration.lr_strategy.tmp_l_city0');
@@ -91,10 +104,14 @@ SET city_src        = COALESCE(NULLIF(TRIM($city_tbl), ''), 'ssdb_integration.lr
 --0 an empty city table, read when city_tbl is empty
 CREATE OR REPLACE TEMPORARY TABLE ssdb_integration.lr_strategy.tmp_l_city0 (zip_code VARCHAR, city VARCHAR);
 
---1 the layout channels to emit, with the territory channels each one's originals come from
+--1 the layout channels to emit
 CREATE OR REPLACE TEMPORARY TABLE ssdb_integration.lr_strategy.tmp_l_lc AS
-SELECT lc, ch FROM (VALUES ('WH', 'WH'), ('NATIONAL', 'WH'), ('NATIONAL', 'FI'), ('REGIONAL', 'WH'), ('REGIONAL', 'FI')) AS v (lc, ch)
+SELECT lc FROM (VALUES ('WH'), ('NATIONAL'), ('REGIONAL')) AS v (lc)
 WHERE (' ' || UPPER(TRIM($layout_channels)) || ' ') LIKE '% ' || lc || ' %';
+
+--1b the estimate counted
+CREATE OR REPLACE TEMPORARY TABLE ssdb_integration.lr_strategy.tmp_l_cs AS
+SELECT UPPER(TRIM($counted_source)) AS cs;
 
 --2 the scenario used: SET scenario, or when blank the one scenario TD_GAP_CELL holds (NULL when it holds none or several, then nothing matches)
 CREATE OR REPLACE TEMPORARY TABLE ssdb_integration.lr_strategy.tmp_l_sc AS
@@ -178,7 +195,7 @@ SELECT u.source, u.zip_code, u.lc, COALESCE(c.mm_opp, 0) AS mm_opp, CASE WHEN c.
 FROM (SELECT source, zip_code, lc FROM ssdb_integration.lr_strategy.tmp_l_cell
       UNION
       SELECT t.source, t.zip_code, m.lc FROM ssdb_integration.lr_strategy.tmp_l_t t
-      JOIN ssdb_integration.lr_strategy.tmp_l_lc m ON m.ch = t.ch) u
+      JOIN ssdb_integration.lr_strategy.tmp_l_lc m ON 1 = 1) u
 JOIN (SELECT MIN(ok) AS ok FROM ssdb_integration.lr_strategy.tmp_l_scen) s ON s.ok = 1
 LEFT JOIN (SELECT source, zip_code, lc, SUM(mm_opp) AS mm_opp, MIN(st) AS st,
                   SUM(CASE WHEN nd = 'NATIONAL (CHASE)' THEN mm_opp ELSE 0 END) AS o_nc, SUM(CASE WHEN nd = 'WELLS WH' THEN mm_opp ELSE 0 END) AS o_wwh,
@@ -262,40 +279,71 @@ FROM (SELECT LPAD(LEFT(TRIM(CAST(zip_code AS VARCHAR)), 5), 5, '0') AS zip_code,
       FROM IDENTIFIER($city_src))
 GROUP BY zip_code;
 
---14 the layout
+--14 the originals of each ZIP and territory channel: one row per holder with the holder's home, then one row per source x ZIP x channel with the holders
+--joined with ' / ' in key order (a name with no key last), a holder with no home shown as '-' in its place
+CREATE OR REPLACE TEMPORARY TABLE ssdb_integration.lr_strategy.tmp_l_oh AS
+SELECT *, COALESCE(city, '-') AS city_f, COALESCE(st, '-') AS st_f, COALESCE(zip, '-') AS zip_f
+FROM (SELECT t.source, t.zip_code, t.ch, t.nm, t.holder, COALESCE(k.n, 2147483647) AS ord,
+             CASE WHEN o1.fk IS NOT NULL THEN o1.city ELSE o2.city END AS city,
+             CASE WHEN o1.fk IS NOT NULL THEN o1.st ELSE o2.st END AS st,
+             CASE WHEN o1.fk IS NOT NULL THEN o1.zip ELSE o2.zip END AS zip
+      FROM ssdb_integration.lr_strategy.tmp_l_t t
+      LEFT JOIN ssdb_integration.lr_strategy.tmp_l_key k ON k.source = t.source AND k.nm = t.nm
+      LEFT JOIN ssdb_integration.lr_strategy.tmp_l_fk fo ON fo.raw = t.holder
+      LEFT JOIN ssdb_integration.lr_strategy.tmp_l_home1 o1 ON o1.src = t.source AND o1.fk = fo.fk AND o1.ach = t.ch
+      LEFT JOIN ssdb_integration.lr_strategy.tmp_l_home2 o2 ON o2.src = t.source AND o2.fk = fo.fk);
+
+CREATE OR REPLACE TEMPORARY TABLE ssdb_integration.lr_strategy.tmp_l_o AS
+SELECT source, zip_code, ch, LISTAGG(holder, ' / ') WITHIN GROUP (ORDER BY ord, nm) AS holder,
+       CASE WHEN COUNT(city) = 0 THEN NULL ELSE LISTAGG(city_f, ' / ') WITHIN GROUP (ORDER BY ord, nm) END AS city,
+       CASE WHEN COUNT(st) = 0 THEN NULL ELSE LISTAGG(st_f, ' / ') WITHIN GROUP (ORDER BY ord, nm) END AS st,
+       CASE WHEN COUNT(zip) = 0 THEN NULL ELSE LISTAGG(zip_f, ' / ') WITHIN GROUP (ORDER BY ord, nm) END AS zip
+FROM ssdb_integration.lr_strategy.tmp_l_oh
+GROUP BY source, zip_code, ch;
+
+--14b the units with their WH and FI originals, the primary original (UFI 1: the FI holder, on NATIONAL and REGIONAL when there is one, else the WH
+--holder) and its territory channel PCH
+CREATE OR REPLACE TEMPORARY TABLE ssdb_integration.lr_strategy.tmp_l_uo AS
+SELECT u.source, u.zip_code, u.lc, u.mm_opp, u.st, u.o_nc, u.o_wwh, u.o_wfi, u.o_wh, u.o_fi,
+       w.holder AS w_nm, w.city AS w_city, w.st AS w_st, w.zip AS w_zip, f.holder AS f_nm, f.city AS f_city, f.st AS f_st, f.zip AS f_zip,
+       CASE WHEN u.lc <> 'WH' AND f.holder IS NOT NULL THEN 1 ELSE 0 END AS ufi,
+       CASE WHEN u.lc = 'WH' THEN 'WH' WHEN f.holder IS NOT NULL THEN 'FI' WHEN w.holder IS NOT NULL THEN 'WH' END AS pch
+FROM ssdb_integration.lr_strategy.tmp_l_unit u
+LEFT JOIN ssdb_integration.lr_strategy.tmp_l_o w ON w.source = u.source AND w.zip_code = u.zip_code AND w.ch = 'WH'
+LEFT JOIN ssdb_integration.lr_strategy.tmp_l_o f ON f.source = u.source AND f.zip_code = u.zip_code AND f.ch = 'FI';
+
+--14c the layout
 CREATE OR REPLACE TABLE IDENTIFIER($layout_tbl) AS
 SELECT (SELECT sc FROM ssdb_integration.lr_strategy.tmp_l_sc) AS scenario, u.source AS original_source, u.zip_code AS territory_zip, ci.city AS territory_city, u.st AS territory_state,
-       g.holder AS original_whslr_nm,
-       CASE WHEN o1.fk IS NOT NULL THEN o1.city ELSE o2.city END AS original_home_city,
-       CASE WHEN o1.fk IS NOT NULL THEN o1.st ELSE o2.st END AS original_home_state,
-       CASE WHEN o1.fk IS NOT NULL THEN o1.zip ELSE o2.zip END AS original_home_zip,
+       CASE WHEN u.ufi = 1 THEN u.f_nm ELSE u.w_nm END AS original_whslr_nm,
+       CASE WHEN u.ufi = 1 THEN u.f_city ELSE u.w_city END AS original_home_city,
+       CASE WHEN u.ufi = 1 THEN u.f_st ELSE u.w_st END AS original_home_state,
+       CASE WHEN u.ufi = 1 THEN u.f_zip ELSE u.w_zip END AS original_home_zip,
        r.rsource AS resolved_source, r.rname AS resolved_wholesaler,
        CASE WHEN r1.fk IS NOT NULL THEN r1.city ELSE r2.city END AS resolved_home_city,
        CASE WHEN r1.fk IS NOT NULL THEN r1.st ELSE r2.st END AS resolved_home_state,
        CASE WHEN r1.fk IS NOT NULL THEN r1.zip ELSE r2.zip END AS resolved_home_zip,
-       u.lc AS layout_channel, g.ch AS original_terr_channel, COALESCE(r.status, 'OPEN') AS resolved_status, u.mm_opp AS mm_opp,
+       u.lc AS layout_channel, COALESCE(r.status, 'OPEN') AS resolved_status,
+       u.w_nm AS original_wh_whslr, u.w_city AS original_wh_home_city, u.w_st AS original_wh_home_state, u.w_zip AS original_wh_home_zip,
+       u.f_nm AS original_fi_whslr, u.f_city AS original_fi_home_city, u.f_st AS original_fi_home_state, u.f_zip AS original_fi_home_zip,
+       u.mm_opp AS mm_opp,
        u.o_nc AS mm_opp_national_chase, u.o_wwh AS mm_opp_wells_wh, u.o_wfi AS mm_opp_wells_fi, u.o_wh AS mm_opp_wh, u.o_fi AS mm_opp_fi,
        NULLIF(TRIM(CASE WHEN u.o_nc <> 0 THEN 'NATIONAL_CHASE ' ELSE '' END || CASE WHEN u.o_wwh <> 0 THEN 'WELLS_WH ' ELSE '' END
                    || CASE WHEN u.o_wfi <> 0 THEN 'WELLS_FI ' ELSE '' END || CASE WHEN u.o_wh <> 0 THEN 'WH ' ELSE '' END
-                   || CASE WHEN u.o_fi <> 0 THEN 'FI ' ELSE '' END), '') AS subchannels
-FROM ssdb_integration.lr_strategy.tmp_l_unit u
-LEFT JOIN (SELECT t.source, t.zip_code, m.lc, t.ch, t.holder
-           FROM ssdb_integration.lr_strategy.tmp_l_t t JOIN ssdb_integration.lr_strategy.tmp_l_lc m ON m.ch = t.ch) g
-       ON g.source = u.source AND g.zip_code = u.zip_code AND g.lc = u.lc
+                   || CASE WHEN u.o_fi <> 0 THEN 'FI ' ELSE '' END), '') AS subchannels,
+       cs.cs AS counted_source, CASE WHEN u.source = cs.cs THEN u.mm_opp ELSE 0 END AS counted_estimate
+FROM ssdb_integration.lr_strategy.tmp_l_uo u
+CROSS JOIN ssdb_integration.lr_strategy.tmp_l_cs cs
 LEFT JOIN ssdb_integration.lr_strategy.tmp_l_res r ON r.source = u.source AND r.zip_code = u.zip_code AND r.lc = u.lc
-LEFT JOIN ssdb_integration.lr_strategy.tmp_l_fk fo ON fo.raw = g.holder
 LEFT JOIN ssdb_integration.lr_strategy.tmp_l_fk fr ON fr.raw = r.rname AND r.status <> 'SHARED NOT SPLIT'
-LEFT JOIN ssdb_integration.lr_strategy.tmp_l_home1 o1 ON o1.src = u.source AND o1.fk = fo.fk AND o1.ach = g.ch
-LEFT JOIN ssdb_integration.lr_strategy.tmp_l_home2 o2 ON o2.src = u.source AND o2.fk = fo.fk
-LEFT JOIN ssdb_integration.lr_strategy.tmp_l_home1 r1
-       ON r1.src = r.rsource AND r1.fk = fr.fk AND r1.ach = COALESCE(g.ch, CASE WHEN u.lc = 'WH' THEN 'WH' END)
+LEFT JOIN ssdb_integration.lr_strategy.tmp_l_home1 r1 ON r1.src = r.rsource AND r1.fk = fr.fk AND r1.ach = u.pch
 LEFT JOIN ssdb_integration.lr_strategy.tmp_l_home2 r2 ON r2.src = r.rsource AND r2.fk = fr.fk
 LEFT JOIN ssdb_integration.lr_strategy.tmp_l_city ci ON ci.zip_code = u.zip_code;
 
 --15 the one result, masked
 WITH
 l AS (SELECT * FROM IDENTIFIER($layout_tbl)),
-z AS (SELECT DISTINCT layout_channel, original_source, territory_zip, resolved_status, mm_opp, mm_opp_national_chase, mm_opp_wells_wh, mm_opp_wells_fi,
+z AS (SELECT layout_channel, original_source, territory_zip, resolved_status, mm_opp, mm_opp_national_chase, mm_opp_wells_wh, mm_opp_wells_fi,
              mm_opp_wh, mm_opp_fi FROM l),
 zu AS (SELECT layout_channel, original_source, 'NATIONAL_CHASE' AS sub, mm_opp_national_chase AS opp FROM z
        UNION ALL SELECT layout_channel, original_source, 'WELLS_WH', mm_opp_wells_wh FROM z
@@ -314,7 +362,15 @@ zt AS (SELECT layout_channel, original_source, SUM(mm_opp) AS opp FROM z GROUP B
 zs AS (SELECT layout_channel, original_source, resolved_status, COUNT(*) AS n_zips, SUM(mm_opp) AS opp
        FROM z GROUP BY layout_channel, original_source, resolved_status),
 ls AS (SELECT layout_channel, original_source, resolved_status, COUNT(*) AS n
-       FROM l GROUP BY layout_channel, original_source, resolved_status)
+       FROM l GROUP BY layout_channel, original_source, resolved_status),
+lg AS (SELECT layout_channel, SUM(counted_estimate) AS got FROM l GROUP BY layout_channel),
+cg AS (SELECT lc AS layout_channel, SUM(mm_opp) AS want FROM ssdb_integration.lr_strategy.tmp_l_cell
+       WHERE source = (SELECT cs FROM ssdb_integration.lr_strategy.tmp_l_cs) GROUP BY lc),
+ct AS (SELECT m.lc AS layout_channel, COALESCE(lg.got, 0) AS got, COALESCE(cg.want, 0) AS want
+       FROM ssdb_integration.lr_strategy.tmp_l_lc m
+       LEFT JOIN lg ON lg.layout_channel = m.lc LEFT JOIN cg ON cg.layout_channel = m.lc
+       UNION ALL
+       SELECT 'ALL', COALESCE((SELECT SUM(got) FROM lg), 0), COALESCE((SELECT SUM(want) FROM cg), 0))
 SELECT 'ROWS' AS section, layout_channel, original_source AS source, 'ROWS' AS item, n, n_zips,
        CAST(NULL AS DOUBLE) AS mm_opp, CAST(NULL AS DOUBLE) AS pct, 0 AS must_be_zero
 FROM h
@@ -336,6 +392,10 @@ UNION ALL
 SELECT 'HOME', layout_channel, original_source, 'RESOLVED HOME FOUND (PCT OF ROWS WITH ONE RESOLVED PERSON)', n_rh, NULL, NULL, 100 * n_rh / NULLIF(n_r, 0), 0 FROM h
 UNION ALL
 SELECT 'CITY', layout_channel, original_source, 'TERRITORY_CITY FILLED (PCT OF ROWS)', n_c, NULL, NULL, 100 * n_c / NULLIF(n, 0), 0 FROM h
+UNION ALL
+SELECT 'COUNTED', layout_channel, (SELECT cs FROM ssdb_integration.lr_strategy.tmp_l_cs), 'SUM COUNTED_ESTIMATE', NULL, NULL, got, NULL, 0 FROM ct
+UNION ALL
+SELECT 'COUNTED', layout_channel, (SELECT cs FROM ssdb_integration.lr_strategy.tmp_l_cs), 'TD_GAP_CELL TOTAL', NULL, NULL, want, NULL, 0 FROM ct
 UNION ALL
 SELECT 'SETTINGS', NULL, NULL, 'LAYOUT_CHANNELS: ' || UPPER(TRIM($layout_channels)), NULL, NULL, NULL, NULL, 0 FROM (SELECT 1 AS one)
 UNION ALL
@@ -362,6 +422,14 @@ UNION ALL
 SELECT 'CHECK', NULL, NULL, 'MM_OPP NOT THE SUM OF THE SUBCHANNELS', COUNT(*), NULL, NULL, NULL, 1
 FROM (SELECT DISTINCT layout_channel, original_source, territory_zip FROM l
       WHERE ABS(mm_opp - (mm_opp_national_chase + mm_opp_wells_wh + mm_opp_wells_fi + mm_opp_wh + mm_opp_fi)) > 0.000001)
+UNION ALL
+SELECT 'CHECK', NULL, NULL, 'ROW TWICE AT THE GRAIN (SCENARIO, ORIGINAL_SOURCE, TERRITORY_ZIP, LAYOUT_CHANNEL)', COUNT(*), NULL, NULL, NULL, 1
+FROM (SELECT scenario, original_source, territory_zip, layout_channel FROM l
+      GROUP BY scenario, original_source, territory_zip, layout_channel HAVING COUNT(*) > 1)
+UNION ALL
+SELECT 'CHECK', NULL, NULL, 'SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL OF THE ESTIMATE, LAYOUT CHANNEL ' || layout_channel,
+       CASE WHEN ABS(got - want) > 0.000001 THEN 1 ELSE 0 END, NULL, NULL, NULL, 1
+FROM ct
 UNION ALL
 SELECT 'CHECK', NULL, NULL, 'RESOLVED KEY WITH NO NAME', COUNT(DISTINCT CASE WHEN wholesaler IS NULL THEN k END), NULL, NULL, NULL, 1
 FROM ssdb_integration.lr_strategy.tmp_l_who

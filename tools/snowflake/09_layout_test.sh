@@ -12,10 +12,15 @@
 # and a CRBG assignee whose key order (R30 EQH, R41 CRBG) is not the alphabetical order of the sources).
 # blank (SET scenario blank: the gap table's one scenario CA1, the main answers, the SCENARIO setting says it was read) and blank2 (blank, the gap table holds
 # CA1 and CA2: two mismatch rows naming the scenarios, TD_LAYOUT empty).  TD_LAYOUT's first column is SCENARIO, the export's too.
+# GRAIN (2026-12-16): one row per scenario x source x ZIP x layout channel, the WH and FI holders are columns on every layout channel (two holders joined
+# " / " in key order, homes joined the same way, "-" for a holder with no home), ORIGINAL_WHSLR_NM and the home columns are the primary original (WH layout: the
+# WH holder, NATIONAL and REGIONAL: the FI holder if any else the WH holder), COUNTED_ESTIMATE is MM_OPP on the counted source's rows (main: CRBG, extra: EQH)
+# else 0, and the masked result's COUNTED section and checks tie its sum to the gap cells.  The main fixture has a ZIP with different WH and FI holders (02101),
+# one with two WH holders (02106), the extra run an FI-only ZIP (02180) and a two-holder ZIP whose second holder has no key and no home (EQH 02101).
 # The layout also carries the five subchannel columns (MM_OPP split by NEW_DIST) and SUBCHANNELS, and the export is the whole table by default (blank layout channel)
 # or one channel when named.  The subchannel columns of each ROW are appended to the worked rows by subs() from a hand-worked table (layout channel|source|ZIP|
 # chase|wells WH|wells FI|WH|FI, absent = 0), MM_OPP must be their sum (SUMDIFF), the summary has a SUBCHANNEL section.
-# Then the script is broken 63 ways and each broken script must fail a check.
+# Then the script is broken 84 ways and each broken script must fail a check.
 # Prints "09_layout_test: ok" or stops at the first failure.  Run from anywhere: sh 09_layout_test.sh
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -25,13 +30,15 @@ L=ssdb_integration.lr_strategy
 
 # fake names and homes, as the layout shows them
 Q='Quillzzq, Fenwick'; QW='Wrenzzq/MA/02201'; QF='Fizzq/RI/02901'
+QM="Quillzzq, Fenwick / Marshzzq, Odalys"; QMH='Wrenzzq / Aardzzq/MA / MA/02201 / 02302'
+TD='Thaddeus Fnordzzq / Dupzzq, Dee'; TDH='Fnordhamzzq / -/MA / -/02134 / -'
 M='Marshzzq, Odalys'; MH='Aardzzq/MA/02302'
 N='Nestzzq, Wren'; B='Brindlezzq, Marguerite'; BH='Brindtonzzq/NH/03101'
 T='Thaddeus Fnordzzq'; TH='Fnordhamzzq/MA/02134'; O='Outsiderzzq, Ned'; V='Valezzq, Ivo'
 SB="$B / $V"
 SH="$Q / $M"
 SS='CRBG / CRBG'; SX="$T / $V"
-COLS='scenario,original_source,territory_zip,territory_city,territory_state,original_whslr_nm,original_home_city,original_home_state,original_home_zip,resolved_source,resolved_wholesaler,resolved_home_city,resolved_home_state,resolved_home_zip,layout_channel,original_terr_channel,resolved_status,mm_opp,mm_opp_national_chase,mm_opp_wells_wh,mm_opp_wells_fi,mm_opp_wh,mm_opp_fi,subchannels'
+COLS='scenario,original_source,territory_zip,territory_city,territory_state,original_whslr_nm,original_home_city,original_home_state,original_home_zip,resolved_source,resolved_wholesaler,resolved_home_city,resolved_home_state,resolved_home_zip,layout_channel,resolved_status,original_wh_whslr,original_wh_home_city,original_wh_home_state,original_wh_home_zip,original_fi_whslr,original_fi_home_city,original_fi_home_state,original_fi_home_zip,mm_opp,mm_opp_national_chase,mm_opp_wells_wh,mm_opp_wells_fi,mm_opp_wh,mm_opp_fi,subchannels,counted_source,counted_estimate'
 RESCOLS='section,layout_channel,source,item,n,n_zips,mm_opp,pct,must_be_zero'
 
 fixture() {
@@ -43,6 +50,7 @@ INSERT INTO ssdb_integration.lr_strategy.terr_t VALUES
   ('CRBG','Quillzzq, Fenwick','02101','MA','WH',NULL,NULL), ('CRBG','Brindlezzq, Marguerite','02101','MA','FI',NULL,NULL),
   ('CRBG','MARSHZZQ, ODALYS OLD','02102','MA','WH','Marshzzq, Odalys',NULL), ('CRBG','Quillzzq, Fenwick','02103','ma','WH',NULL,NULL),
   ('CRBG','Quillzzq, Fenwick','02104','MA','WH','',NULL), ('CRBG','Quillzzq, Fenwick','02105','MA',' wh ',NULL,NULL),
+  ('CRBG','Quillzzq, Fenwick','02106','MA','WH',NULL,NULL), ('CRBG','Marshzzq, Odalys','02106','MA','WH',NULL,NULL),
   ('CRBG','Marshzzq, Odalys','02107','MA','WH','  ',NULL), ('CRBG','Outsiderzzq, Ned','02108','MA','WH',NULL,NULL),
   ('CRBG','Outsiderzzq, Ned','02109','VT','WH',NULL,NULL), ('CRBG','Nestzzq, Wren','02110','NH','WH',NULL,NULL),
   ('CRBG','Nestzzq, Wren','2111','NH','WH',NULL,NULL),
@@ -97,11 +105,11 @@ SQL
 
 # the script under test ($1) as DuckDB runs it: $2 scenario text, $3 layout channels, $4 city_tbl text, $5 the city table object
 script() {
-  sed -e "s|LISTAGG(\(DISTINCT \)\{0,1\}\([a-z_]*\), '\([^']*\)') WITHIN GROUP (ORDER BY \([a-z_]*\))|string_agg(\1\2, '\3' ORDER BY \4)|g" \
+  sed -e "s|LISTAGG(\(DISTINCT \)\{0,1\}\([a-z_]*\), '\([^']*\)') WITHIN GROUP (ORDER BY \([a-z_, ]*\))|string_agg(\1\2, '\3' ORDER BY \4)|g" \
       -e "s/\\\\\\\\s+', ' ')/\\\\s+', ' ', 'g')/g" -e '/^use /d' -e '/^SET /d' -e 's/TEMPORARY TABLE/TABLE/' \
       -e "s/^WITH\$/CREATE TABLE full_result AS WITH/" \
       -e "s/LATERAL SPLIT_TO_TABLE(\(c\.[a-z_]*\), ' ') p/LATERAL (SELECT unnest(string_split(\1, ' ')) AS value) p/" \
-      -e "s/[\$]scenario/'$2'/g" -e "s/[\$]layout_channels/'$3'/g" -e "s/[\$]city_tbl/'$4'/g" -e "s/IDENTIFIER([\$]city_src)/$5/" \
+      -e "s/[\$]scenario/'$2'/g" -e "s/[\$]layout_channels/'$3'/g" -e "s/[\$]city_tbl/'$4'/g" -e "s/[\$]counted_source/'${CS:-CRBG}'/g" -e "s/IDENTIFIER([\$]city_src)/$5/" \
       -e "s/IDENTIFIER([\$]terr_tbl)/$L.terr_t/g" -e "s/IDENTIFIER([\$]gap_tbl)/$L.gap_t/g" -e "s/IDENTIFIER([\$]person_tbl)/$L.person_t/g" \
       -e "s/IDENTIFIER([\$]assign_tbl)/$L.assign_t/g" -e "s/IDENTIFIER([\$]holder_tbl)/$L.hk_t/g" -e "s/IDENTIFIER([\$]crbg_addr_tbl)/$L.crbg_t/g" \
       -e "s/IDENTIFIER([\$]eqh_addr_tbl)/$L.eqh_t/g" -e "s/IDENTIFIER([\$]layout_tbl)/$L.td_layout/g" "$1"
@@ -114,13 +122,16 @@ CREATE MACRO hm(c, s, z) AS CASE WHEN c IS NULL AND s IS NULL AND z IS NULL THEN
 CREATE MACRO d(x) AS COALESCE(CAST(x AS VARCHAR), '-');
 SELECT 'COLS|' || string_agg(column_name, ',' ORDER BY column_index) FROM duckdb_columns() WHERE table_name = 'td_layout';
 SELECT 'SCN|' || COUNT(*) || '|' || COUNT(scenario) || '|' || COALESCE(string_agg(DISTINCT scenario, ','), '-') FROM $L.td_layout WHERE $1;
-SELECT 'ROW|' || concat_ws('|', layout_channel, original_source, territory_zip, d(territory_state), d(original_terr_channel), d(original_whslr_nm),
+SELECT 'ROW|' || concat_ws('|', layout_channel, original_source, territory_zip, d(territory_state), d(original_whslr_nm),
   hm(original_home_city, original_home_state, original_home_zip), d(resolved_source), d(resolved_wholesaler),
-  hm(resolved_home_city, resolved_home_state, resolved_home_zip), resolved_status, CAST(mm_opp AS BIGINT), d(territory_city),
+  hm(resolved_home_city, resolved_home_state, resolved_home_zip), resolved_status, CAST(mm_opp AS BIGINT),
+  d(counted_source) || ':' || CAST(counted_estimate AS BIGINT), d(original_wh_whslr), hm(original_wh_home_city, original_wh_home_state, original_wh_home_zip),
+  d(original_fi_whslr), hm(original_fi_home_city, original_fi_home_state, original_fi_home_zip), d(territory_city),
   concat_ws('/', CAST(mm_opp_national_chase AS BIGINT), CAST(mm_opp_wells_wh AS BIGINT), CAST(mm_opp_wells_fi AS BIGINT), CAST(mm_opp_wh AS BIGINT), CAST(mm_opp_fi AS BIGINT)),
   d(subchannels))
 FROM $L.td_layout WHERE $1
-ORDER BY layout_channel, original_source, territory_zip, COALESCE(original_terr_channel, ''), COALESCE(original_whslr_nm, '');
+ORDER BY layout_channel, original_source, territory_zip;
+SELECT 'DUP|' || (COUNT(*) - COUNT(DISTINCT (scenario, original_source, territory_zip, layout_channel))) FROM $L.td_layout WHERE $1;
 SELECT 'SUMDIFF|' || COUNT(*) FROM $L.td_layout WHERE $1 AND abs(mm_opp - (mm_opp_national_chase + mm_opp_wells_wh + mm_opp_wells_fi + mm_opp_wh + mm_opp_fi)) > 0.000001;
 SELECT 'RESCOLS|' || string_agg(column_name, ',' ORDER BY column_index) FROM duckdb_columns() WHERE table_name = 'full_result';
 SELECT 'RES|' || concat_ws('|', section, d(layout_channel), d(source), item, d(n), d(n_zips), d(CAST(round(mm_opp) AS BIGINT)), d(CAST(round(pct) AS BIGINT)), must_be_zero)
@@ -136,8 +147,8 @@ export_probe() {
   echo "SELECT 'EXPORT_$1|' || (SELECT COUNT(*) FROM export_$1) || '|' || (SELECT COUNT(*) FROM duckdb_columns() WHERE table_name = 'export_$1');"
   echo "SELECT 'EXPORT_${1}1|' || (SELECT column_name FROM duckdb_columns() WHERE table_name = 'export_$1' ORDER BY column_index LIMIT 1);"
   [ "$1" != ALL ] || cat <<SQL
-SELECT 'EXPORT_ALLFIRST|' || string_agg(k, ',' ORDER BY r) FROM (SELECT concat_ws(':', layout_channel, territory_state, territory_zip, original_source, COALESCE(original_terr_channel, '-')) AS k, rowid AS r FROM export_ALL ORDER BY rowid LIMIT 5);
-SELECT 'EXPORT_ALLLAST|' || string_agg(k, ',' ORDER BY r) FROM (SELECT concat_ws(':', layout_channel, territory_state, territory_zip, original_source, COALESCE(original_terr_channel, '-')) AS k, rowid AS r FROM export_ALL ORDER BY rowid DESC LIMIT 2);
+SELECT 'EXPORT_ALLFIRST|' || string_agg(k, ',' ORDER BY r) FROM (SELECT concat_ws(':', layout_channel, territory_state, territory_zip, original_source) AS k, rowid AS r FROM export_ALL ORDER BY rowid LIMIT 5);
+SELECT 'EXPORT_ALLLAST|' || string_agg(k, ',' ORDER BY r) FROM (SELECT concat_ws(':', layout_channel, territory_state, territory_zip, original_source) AS k, rowid AS r FROM export_ALL ORDER BY rowid DESC LIMIT 2);
 SQL
 }
 
@@ -167,7 +178,7 @@ check() {
 EXTRA="
 CREATE TABLE $L.city_t (zip_code TEXT, city TEXT);
 INSERT INTO $L.city_t VALUES ('02101','Cityzzq0'), ('02101','Cityzzq'), ('2102','Cityzzq2'), ('02103','  '), ('02110','Cityzzq3');
-INSERT INTO $L.terr_t VALUES ('EQH','Dupzzq, Dee','02101','MA','WH',NULL,NULL);
+INSERT INTO $L.terr_t VALUES ('EQH','Dupzzq, Dee','02101','MA','WH',NULL,NULL), ('CRBG','Brindlezzq, Marguerite','02180','MA','FI',NULL,NULL);
 INSERT INTO $L.person_t VALUES ('CA2','CRBG','R10','CRBG','WH','NH');
 INSERT INTO $L.hk_t SELECT 'CRBG', UUID_STRING('6ba7b810-9dad-11d1-80b4-00c04fd430c8', 'GHOSTZZQ, GIL'), 98;
 INSERT INTO $L.gap_t VALUES
@@ -175,124 +186,137 @@ INSERT INTO $L.gap_t VALUES
   ('CA1','CRBG','02160','MA','WELLS WH',4,'WH','R98','COVERED',1,'R98'), ('CA1','CRBG','02161','MA','OTHERZZQ',3,'WH','R99','COVERED',1,'R99'),
   ('CA1','EQH','02104','MA','WH',5,'WH','R11','COVERED',1,'R11'),
   ('CA1','CRBG','02170','MA','WH',30,'WH','R41 R30','COVERED',0,NULL);"
-XROWS="territory_zip IN ('02101','02104','02110','02160','02161','02170')"
+XROWS="territory_zip IN ('02101','02104','02106','02110','02160','02161','02170','02180')"
 
 # ---------- the answers
+# the shorthand of the rows: name|home of the original WH or FI holder (rX), "-|-" none
+rQ="$Q|$QW"; rM="$M|$MH"; rN="$N|-"; rO="$O|-"; rB="$B|$BH"; rT="$T|$TH"; rQF="$Q|$QF"; rQM="$QM|$QMH"; nil='-|-'
 cat > "$tmp/want_main0" <<EOF
 COLS|$COLS
-SCN|52|52|CA1
-ROW|NATIONAL|CRBG|02101|MA|FI|$B|$BH|EQH|$T|$TH|ASSIGNED|0|-
-ROW|NATIONAL|CRBG|02101|MA|WH|$Q|$QW|EQH|$T|$TH|ASSIGNED|0|-
-ROW|NATIONAL|CRBG|02102|MA|WH|$M|$MH|EQH|$T|$TH|ASSIGNED|0|-
-ROW|NATIONAL|CRBG|02103|MA|WH|$Q|$QW|EQH|$T|$TH|ASSIGNED|0|-
-ROW|NATIONAL|CRBG|02104|MA|WH|$Q|$QW|EQH|$T|$TH|ASSIGNED|0|-
-ROW|NATIONAL|CRBG|02105|MA|WH|$Q|$QW|EQH|$T|$TH|ASSIGNED|0|-
-ROW|NATIONAL|CRBG|02107|MA|WH|$M|$MH|EQH|$T|$TH|ASSIGNED|0|-
-ROW|NATIONAL|CRBG|02108|MA|WH|$O|-|EQH|$T|$TH|ASSIGNED|0|-
-ROW|NATIONAL|CRBG|02109|VT|WH|$O|-|-|-|-|OPEN|0|-
-ROW|NATIONAL|CRBG|02110|NH|WH|$N|-|-|-|-|OPEN|0|-
-ROW|NATIONAL|CRBG|02111|NH|WH|$N|-|-|-|-|OPEN|0|-
-ROW|NATIONAL|CRBG|02120|MA|FI|$B|$BH|EQH|$T|$TH|ASSIGNED|500|-
-ROW|NATIONAL|CRBG|02120|MA|WH|$Q|$QW|EQH|$T|$TH|ASSIGNED|500|-
-ROW|NATIONAL|CRBG|02130|MA|FI|$Q|$QF|EQH|$T|$TH|ASSIGNED|0|-
-ROW|NATIONAL|CRBG|02130|MA|WH|$B|$BH|EQH|$T|$TH|ASSIGNED|0|-
-ROW|NATIONAL|CRBG|02141|CT|-|-|-|-|-|-|OPEN|20|-
-ROW|NATIONAL|EQH|02101|MA|WH|$T|$TH|EQH|$T|$TH|ASSIGNED|0|-
-ROW|NATIONAL|EQH|02120|MA|WH|$T|$TH|EQH|$T|$TH|ASSIGNED|450|-
-ROW|REGIONAL|CRBG|02101|MA|FI|$B|$BH|CRBG|$B|$BH|ASSIGNED|0|-
-ROW|REGIONAL|CRBG|02101|MA|WH|$Q|$QW|CRBG|$B|$BH|ASSIGNED|0|-
-ROW|REGIONAL|CRBG|02102|MA|WH|$M|$MH|CRBG|$B|$BH|ASSIGNED|40|-
-ROW|REGIONAL|CRBG|02103|MA|WH|$Q|$QW|CRBG|$B|$BH|ASSIGNED|0|-
-ROW|REGIONAL|CRBG|02104|MA|WH|$Q|$QW|CRBG|$B|$BH|ASSIGNED|0|-
-ROW|REGIONAL|CRBG|02105|MA|WH|$Q|$QW|CRBG|$B|$BH|ASSIGNED|0|-
-ROW|REGIONAL|CRBG|02107|MA|WH|$M|$MH|CRBG|$B|$BH|ASSIGNED|0|-
-ROW|REGIONAL|CRBG|02108|MA|WH|$O|-|CRBG|$B|$BH|ASSIGNED|0|-
-ROW|REGIONAL|CRBG|02109|VT|WH|$O|-|$SS|$SB|-|SHARED NOT SPLIT|0|-
-ROW|REGIONAL|CRBG|02110|NH|WH|$N|-|CRBG|$B|$BH|ASSIGNED|0|-
-ROW|REGIONAL|CRBG|02111|NH|WH|$N|-|CRBG|$B|$BH|ASSIGNED|0|-
-ROW|REGIONAL|CRBG|02120|MA|FI|$B|$BH|CRBG|$B|$BH|ASSIGNED|0|-
-ROW|REGIONAL|CRBG|02120|MA|WH|$Q|$QW|CRBG|$B|$BH|ASSIGNED|0|-
-ROW|REGIONAL|CRBG|02130|MA|FI|$Q|$QF|CRBG|$B|$BH|ASSIGNED|0|-
-ROW|REGIONAL|CRBG|02130|MA|WH|$B|$BH|CRBG|$B|$BH|ASSIGNED|0|-
-ROW|REGIONAL|CRBG|02142|CT|-|-|-|-|-|-|OPEN|25|-
-ROW|REGIONAL|EQH|02101|MA|WH|$T|$TH|CRBG|$B|$BH|ASSIGNED|0|-
-ROW|REGIONAL|EQH|02120|MA|WH|$T|$TH|CRBG|$B|$BH|ASSIGNED|0|-
-ROW|WH|CRBG|02101|MA|WH|$Q|$QW|CRBG|$Q|$QW|HELD|100|-
-ROW|WH|CRBG|02102|MA|WH|$M|$MH|CRBG|$M|$MH|HELD|400|-
-ROW|WH|CRBG|02103|MA|WH|$Q|$QW|$SS|$SH|-|SHARED NOT SPLIT|300|-
-ROW|WH|CRBG|02104|MA|WH|$Q|$QW|$SS|$SH|-|SHARED NOT SPLIT|200|-
-ROW|WH|CRBG|02105|MA|WH|$Q|$QW|$SS|$SH|-|SHARED NOT SPLIT|50|-
-ROW|WH|CRBG|02107|MA|WH|$M|$MH|CRBG|$M|$MH|HELD|0|-
-ROW|WH|CRBG|02108|MA|WH|$O|-|$SS|$SH|-|SHARED NOT SPLIT|0|-
-ROW|WH|CRBG|02109|VT|WH|$O|-|-|-|-|OPEN|0|-
-ROW|WH|CRBG|02110|NH|WH|$N|-|CRBG|$N|-|ASSIGNED|60|-
-ROW|WH|CRBG|02111|NH|WH|$N|-|CRBG|$N|-|ASSIGNED|0|-
-ROW|WH|CRBG|02120|MA|WH|$Q|$QW|CRBG|$Q|$QW|HELD|0|-
-ROW|WH|CRBG|02130|MA|WH|$B|$BH|$SS|$SH|-|SHARED NOT SPLIT|0|-
-ROW|WH|CRBG|02140|VT|-|-|-|-|-|-|OPEN|40|-
-ROW|WH|EQH|02101|MA|WH|$T|$TH|CRBG|$Q|$QW|HELD|90|-
-ROW|WH|EQH|02112|MA|-|-|-|$SS|$SH|-|SHARED NOT SPLIT|70|-
-ROW|WH|EQH|02120|MA|WH|$T|$TH|CRBG|$Q|$QW|HELD|0|-
+SCN|49|49|CA1
+ROW|NATIONAL|CRBG|02101|MA|$rB|EQH|$T|$TH|ASSIGNED|0|CRBG:0|$rQ|$rB|-
+ROW|NATIONAL|CRBG|02102|MA|$rM|EQH|$T|$TH|ASSIGNED|0|CRBG:0|$rM|$nil|-
+ROW|NATIONAL|CRBG|02103|MA|$rQ|EQH|$T|$TH|ASSIGNED|0|CRBG:0|$rQ|$nil|-
+ROW|NATIONAL|CRBG|02104|MA|$rQ|EQH|$T|$TH|ASSIGNED|0|CRBG:0|$rQ|$nil|-
+ROW|NATIONAL|CRBG|02105|MA|$rQ|EQH|$T|$TH|ASSIGNED|0|CRBG:0|$rQ|$nil|-
+ROW|NATIONAL|CRBG|02106|MA|$rQM|EQH|$T|$TH|ASSIGNED|0|CRBG:0|$rQM|$nil|-
+ROW|NATIONAL|CRBG|02107|MA|$rM|EQH|$T|$TH|ASSIGNED|0|CRBG:0|$rM|$nil|-
+ROW|NATIONAL|CRBG|02108|MA|$rO|EQH|$T|$TH|ASSIGNED|0|CRBG:0|$rO|$nil|-
+ROW|NATIONAL|CRBG|02109|VT|$rO|-|-|-|OPEN|0|CRBG:0|$rO|$nil|-
+ROW|NATIONAL|CRBG|02110|NH|$rN|-|-|-|OPEN|0|CRBG:0|$rN|$nil|-
+ROW|NATIONAL|CRBG|02111|NH|$rN|-|-|-|OPEN|0|CRBG:0|$rN|$nil|-
+ROW|NATIONAL|CRBG|02120|MA|$rB|EQH|$T|$TH|ASSIGNED|500|CRBG:500|$rQ|$rB|-
+ROW|NATIONAL|CRBG|02130|MA|$rQF|EQH|$T|$TH|ASSIGNED|0|CRBG:0|$rB|$rQF|-
+ROW|NATIONAL|CRBG|02141|CT|$nil|-|-|-|OPEN|20|CRBG:20|$nil|$nil|-
+ROW|NATIONAL|EQH|02101|MA|$rT|EQH|$T|$TH|ASSIGNED|0|CRBG:0|$rT|$nil|-
+ROW|NATIONAL|EQH|02120|MA|$rT|EQH|$T|$TH|ASSIGNED|450|CRBG:0|$rT|$nil|-
+ROW|REGIONAL|CRBG|02101|MA|$rB|CRBG|$B|$BH|ASSIGNED|0|CRBG:0|$rQ|$rB|-
+ROW|REGIONAL|CRBG|02102|MA|$rM|CRBG|$B|$BH|ASSIGNED|40|CRBG:40|$rM|$nil|-
+ROW|REGIONAL|CRBG|02103|MA|$rQ|CRBG|$B|$BH|ASSIGNED|0|CRBG:0|$rQ|$nil|-
+ROW|REGIONAL|CRBG|02104|MA|$rQ|CRBG|$B|$BH|ASSIGNED|0|CRBG:0|$rQ|$nil|-
+ROW|REGIONAL|CRBG|02105|MA|$rQ|CRBG|$B|$BH|ASSIGNED|0|CRBG:0|$rQ|$nil|-
+ROW|REGIONAL|CRBG|02106|MA|$rQM|CRBG|$B|$BH|ASSIGNED|0|CRBG:0|$rQM|$nil|-
+ROW|REGIONAL|CRBG|02107|MA|$rM|CRBG|$B|$BH|ASSIGNED|0|CRBG:0|$rM|$nil|-
+ROW|REGIONAL|CRBG|02108|MA|$rO|CRBG|$B|$BH|ASSIGNED|0|CRBG:0|$rO|$nil|-
+ROW|REGIONAL|CRBG|02109|VT|$rO|$SS|$SB|-|SHARED NOT SPLIT|0|CRBG:0|$rO|$nil|-
+ROW|REGIONAL|CRBG|02110|NH|$rN|CRBG|$B|$BH|ASSIGNED|0|CRBG:0|$rN|$nil|-
+ROW|REGIONAL|CRBG|02111|NH|$rN|CRBG|$B|$BH|ASSIGNED|0|CRBG:0|$rN|$nil|-
+ROW|REGIONAL|CRBG|02120|MA|$rB|CRBG|$B|$BH|ASSIGNED|0|CRBG:0|$rQ|$rB|-
+ROW|REGIONAL|CRBG|02130|MA|$rQF|CRBG|$B|$BH|ASSIGNED|0|CRBG:0|$rB|$rQF|-
+ROW|REGIONAL|CRBG|02142|CT|$nil|-|-|-|OPEN|25|CRBG:25|$nil|$nil|-
+ROW|REGIONAL|EQH|02101|MA|$rT|CRBG|$B|$BH|ASSIGNED|0|CRBG:0|$rT|$nil|-
+ROW|REGIONAL|EQH|02120|MA|$rT|CRBG|$B|$BH|ASSIGNED|0|CRBG:0|$rT|$nil|-
+ROW|WH|CRBG|02101|MA|$rQ|CRBG|$Q|$QW|HELD|100|CRBG:100|$rQ|$rB|-
+ROW|WH|CRBG|02102|MA|$rM|CRBG|$M|$MH|HELD|400|CRBG:400|$rM|$nil|-
+ROW|WH|CRBG|02103|MA|$rQ|$SS|$SH|-|SHARED NOT SPLIT|300|CRBG:300|$rQ|$nil|-
+ROW|WH|CRBG|02104|MA|$rQ|$SS|$SH|-|SHARED NOT SPLIT|200|CRBG:200|$rQ|$nil|-
+ROW|WH|CRBG|02105|MA|$rQ|$SS|$SH|-|SHARED NOT SPLIT|50|CRBG:50|$rQ|$nil|-
+ROW|WH|CRBG|02106|MA|$rQM|$SS|$SH|-|SHARED NOT SPLIT|0|CRBG:0|$rQM|$nil|-
+ROW|WH|CRBG|02107|MA|$rM|CRBG|$M|$MH|HELD|0|CRBG:0|$rM|$nil|-
+ROW|WH|CRBG|02108|MA|$rO|$SS|$SH|-|SHARED NOT SPLIT|0|CRBG:0|$rO|$nil|-
+ROW|WH|CRBG|02109|VT|$rO|-|-|-|OPEN|0|CRBG:0|$rO|$nil|-
+ROW|WH|CRBG|02110|NH|$rN|CRBG|$N|-|ASSIGNED|60|CRBG:60|$rN|$nil|-
+ROW|WH|CRBG|02111|NH|$rN|CRBG|$N|-|ASSIGNED|0|CRBG:0|$rN|$nil|-
+ROW|WH|CRBG|02120|MA|$rQ|CRBG|$Q|$QW|HELD|0|CRBG:0|$rQ|$rB|-
+ROW|WH|CRBG|02130|MA|$rB|$SS|$SH|-|SHARED NOT SPLIT|0|CRBG:0|$rB|$rQF|-
+ROW|WH|CRBG|02140|VT|$nil|-|-|-|OPEN|40|CRBG:40|$nil|$nil|-
+ROW|WH|EQH|02101|MA|$rT|CRBG|$Q|$QW|HELD|90|CRBG:0|$rT|$nil|-
+ROW|WH|EQH|02112|MA|$nil|$SS|$SH|-|SHARED NOT SPLIT|70|CRBG:0|$nil|$nil|-
+ROW|WH|EQH|02120|MA|$rT|CRBG|$Q|$QW|HELD|0|CRBG:0|$rT|$nil|-
+DUP|0
 SUMDIFF|0
 RESCOLS|$RESCOLS
 RES|CHECK|-|-|MM_OPP NOT THE SUM OF THE SUBCHANNELS|0|-|-|-|1
 RES|CHECK|-|-|NO city_tbl: TERRITORY_CITY IS NULL ON EVERY ROW (INFORMATION)|1|-|-|-|0
 RES|CHECK|-|-|RESOLVED KEY WITH NO NAME|0|-|-|-|1
+RES|CHECK|-|-|ROW TWICE AT THE GRAIN (SCENARIO, ORIGINAL_SOURCE, TERRITORY_ZIP, LAYOUT_CHANNEL)|0|-|-|-|1
 RES|CHECK|-|-|SCENARIO MISMATCH: SET [CA1] GAP TABLE [CA1]|0|-|-|-|1
 RES|CHECK|-|-|SCENARIO MISMATCH: SET [CA1] PERSON TABLE [CA1]|0|-|-|-|1
+RES|CHECK|-|-|SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL OF THE ESTIMATE, LAYOUT CHANNEL ALL|0|-|-|-|1
+RES|CHECK|-|-|SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL OF THE ESTIMATE, LAYOUT CHANNEL NATIONAL|0|-|-|-|1
+RES|CHECK|-|-|SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL OF THE ESTIMATE, LAYOUT CHANNEL REGIONAL|0|-|-|-|1
+RES|CHECK|-|-|SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL OF THE ESTIMATE, LAYOUT CHANNEL WH|0|-|-|-|1
 RES|CHECK|-|-|TD_GAP_PERSON ROWS OF ANOTHER SCENARIO|0|-|-|-|1
 RES|CHECK|-|-|TD_LAYOUT HAS NO ROWS|0|-|-|-|1
 RES|CHECK|-|-|ZIP X LAYOUT CHANNEL WITH TWO RESOLVED VALUES ACROSS SOURCES|0|-|-|-|1
-RES|CHECK|-|-|ZIP X TERRITORY CHANNEL WITH 2 OR MORE HOLDERS (INFORMATION)|0|-|-|-|0
+RES|CHECK|-|-|ZIP X TERRITORY CHANNEL WITH 2 OR MORE HOLDERS (INFORMATION)|1|-|-|-|0
 RES|CITY|NATIONAL|CRBG|TERRITORY_CITY FILLED (PCT OF ROWS)|0|-|-|0|0
 RES|CITY|NATIONAL|EQH|TERRITORY_CITY FILLED (PCT OF ROWS)|0|-|-|0|0
 RES|CITY|REGIONAL|CRBG|TERRITORY_CITY FILLED (PCT OF ROWS)|0|-|-|0|0
 RES|CITY|REGIONAL|EQH|TERRITORY_CITY FILLED (PCT OF ROWS)|0|-|-|0|0
 RES|CITY|WH|CRBG|TERRITORY_CITY FILLED (PCT OF ROWS)|0|-|-|0|0
 RES|CITY|WH|EQH|TERRITORY_CITY FILLED (PCT OF ROWS)|0|-|-|0|0
-RES|HOME|NATIONAL|CRBG|ORIGINAL HOME FOUND (PCT OF ROWS WITH AN ORIGINAL)|11|-|-|73|0
-RES|HOME|NATIONAL|CRBG|RESOLVED HOME FOUND (PCT OF ROWS WITH ONE RESOLVED PERSON)|12|-|-|100|0
+RES|COUNTED|ALL|CRBG|SUM COUNTED_ESTIMATE|-|-|1735|-|0
+RES|COUNTED|ALL|CRBG|TD_GAP_CELL TOTAL|-|-|1735|-|0
+RES|COUNTED|NATIONAL|CRBG|SUM COUNTED_ESTIMATE|-|-|520|-|0
+RES|COUNTED|NATIONAL|CRBG|TD_GAP_CELL TOTAL|-|-|520|-|0
+RES|COUNTED|REGIONAL|CRBG|SUM COUNTED_ESTIMATE|-|-|65|-|0
+RES|COUNTED|REGIONAL|CRBG|TD_GAP_CELL TOTAL|-|-|65|-|0
+RES|COUNTED|WH|CRBG|SUM COUNTED_ESTIMATE|-|-|1150|-|0
+RES|COUNTED|WH|CRBG|TD_GAP_CELL TOTAL|-|-|1150|-|0
+RES|HOME|NATIONAL|CRBG|ORIGINAL HOME FOUND (PCT OF ROWS WITH AN ORIGINAL)|9|-|-|69|0
+RES|HOME|NATIONAL|CRBG|RESOLVED HOME FOUND (PCT OF ROWS WITH ONE RESOLVED PERSON)|10|-|-|100|0
 RES|HOME|NATIONAL|EQH|ORIGINAL HOME FOUND (PCT OF ROWS WITH AN ORIGINAL)|2|-|-|100|0
 RES|HOME|NATIONAL|EQH|RESOLVED HOME FOUND (PCT OF ROWS WITH ONE RESOLVED PERSON)|2|-|-|100|0
-RES|HOME|REGIONAL|CRBG|ORIGINAL HOME FOUND (PCT OF ROWS WITH AN ORIGINAL)|11|-|-|73|0
-RES|HOME|REGIONAL|CRBG|RESOLVED HOME FOUND (PCT OF ROWS WITH ONE RESOLVED PERSON)|14|-|-|100|0
+RES|HOME|REGIONAL|CRBG|ORIGINAL HOME FOUND (PCT OF ROWS WITH AN ORIGINAL)|9|-|-|69|0
+RES|HOME|REGIONAL|CRBG|RESOLVED HOME FOUND (PCT OF ROWS WITH ONE RESOLVED PERSON)|12|-|-|100|0
 RES|HOME|REGIONAL|EQH|ORIGINAL HOME FOUND (PCT OF ROWS WITH AN ORIGINAL)|2|-|-|100|0
 RES|HOME|REGIONAL|EQH|RESOLVED HOME FOUND (PCT OF ROWS WITH ONE RESOLVED PERSON)|2|-|-|100|0
-RES|HOME|WH|CRBG|ORIGINAL HOME FOUND (PCT OF ROWS WITH AN ORIGINAL)|8|-|-|67|0
+RES|HOME|WH|CRBG|ORIGINAL HOME FOUND (PCT OF ROWS WITH AN ORIGINAL)|9|-|-|69|0
 RES|HOME|WH|CRBG|RESOLVED HOME FOUND (PCT OF ROWS WITH ONE RESOLVED PERSON)|4|-|-|67|0
 RES|HOME|WH|EQH|ORIGINAL HOME FOUND (PCT OF ROWS WITH AN ORIGINAL)|2|-|-|100|0
 RES|HOME|WH|EQH|RESOLVED HOME FOUND (PCT OF ROWS WITH ONE RESOLVED PERSON)|2|-|-|100|0
-RES|PEOPLE|NATIONAL|CRBG|DISTINCT ORIGINALS|5|-|-|-|0
+RES|PEOPLE|NATIONAL|CRBG|DISTINCT ORIGINALS|6|-|-|-|0
 RES|PEOPLE|NATIONAL|CRBG|DISTINCT RESOLVED|1|-|-|-|0
 RES|PEOPLE|NATIONAL|EQH|DISTINCT ORIGINALS|1|-|-|-|0
 RES|PEOPLE|NATIONAL|EQH|DISTINCT RESOLVED|1|-|-|-|0
-RES|PEOPLE|REGIONAL|CRBG|DISTINCT ORIGINALS|5|-|-|-|0
+RES|PEOPLE|REGIONAL|CRBG|DISTINCT ORIGINALS|6|-|-|-|0
 RES|PEOPLE|REGIONAL|CRBG|DISTINCT RESOLVED|2|-|-|-|0
 RES|PEOPLE|REGIONAL|EQH|DISTINCT ORIGINALS|1|-|-|-|0
 RES|PEOPLE|REGIONAL|EQH|DISTINCT RESOLVED|1|-|-|-|0
-RES|PEOPLE|WH|CRBG|DISTINCT ORIGINALS|5|-|-|-|0
+RES|PEOPLE|WH|CRBG|DISTINCT ORIGINALS|6|-|-|-|0
 RES|PEOPLE|WH|CRBG|DISTINCT RESOLVED|4|-|-|-|0
 RES|PEOPLE|WH|EQH|DISTINCT ORIGINALS|1|-|-|-|0
 RES|PEOPLE|WH|EQH|DISTINCT RESOLVED|2|-|-|-|0
-RES|ROWS|NATIONAL|CRBG|ROWS|16|13|-|-|0
+RES|ROWS|NATIONAL|CRBG|ROWS|14|14|-|-|0
 RES|ROWS|NATIONAL|EQH|ROWS|2|2|-|-|0
-RES|ROWS|REGIONAL|CRBG|ROWS|16|13|-|-|0
+RES|ROWS|REGIONAL|CRBG|ROWS|14|14|-|-|0
 RES|ROWS|REGIONAL|EQH|ROWS|2|2|-|-|0
-RES|ROWS|WH|CRBG|ROWS|13|13|-|-|0
+RES|ROWS|WH|CRBG|ROWS|14|14|-|-|0
 RES|ROWS|WH|EQH|ROWS|3|3|-|-|0
 RES|SETTINGS|-|-|LAYOUT_CHANNELS: NATIONAL WH REGIONAL|-|-|-|-|0
 RES|SETTINGS|-|-|SCENARIO: CA1|-|-|-|-|0
-RES|STATUS|NATIONAL|CRBG|ASSIGNED|12|9|500|96|0
+RES|STATUS|NATIONAL|CRBG|ASSIGNED|10|10|500|96|0
 RES|STATUS|NATIONAL|CRBG|OPEN|4|4|20|4|0
 RES|STATUS|NATIONAL|EQH|ASSIGNED|2|2|450|100|0
-RES|STATUS|REGIONAL|CRBG|ASSIGNED|14|11|40|62|0
+RES|STATUS|REGIONAL|CRBG|ASSIGNED|12|12|40|62|0
 RES|STATUS|REGIONAL|CRBG|OPEN|1|1|25|38|0
 RES|STATUS|REGIONAL|CRBG|SHARED NOT SPLIT|1|1|0|0|0
 RES|STATUS|REGIONAL|EQH|ASSIGNED|2|2|0|-|0
 RES|STATUS|WH|CRBG|ASSIGNED|2|2|60|5|0
 RES|STATUS|WH|CRBG|HELD|4|4|500|43|0
 RES|STATUS|WH|CRBG|OPEN|2|2|40|3|0
-RES|STATUS|WH|CRBG|SHARED NOT SPLIT|5|5|550|48|0
+RES|STATUS|WH|CRBG|SHARED NOT SPLIT|6|6|550|48|0
 RES|STATUS|WH|EQH|HELD|2|2|90|56|0
 RES|STATUS|WH|EQH|SHARED NOT SPLIT|1|1|70|44|0
 RES|SUBCHANNEL|NATIONAL|CRBG|NATIONAL_CHASE|-|2|305|-|0
@@ -302,28 +326,42 @@ RES|SUBCHANNEL|REGIONAL|CRBG|FI|-|2|65|-|0
 RES|SUBCHANNEL|WH|CRBG|WH|-|7|1150|-|0
 RES|SUBCHANNEL|WH|EQH|WH|-|2|160|-|0
 MASK|0
-EXPORT_ALL|52|24
+EXPORT_ALL|49|33
 EXPORT_ALL1|scenario
-EXPORT_ALLFIRST|NATIONAL:CT:02141:CRBG:-,NATIONAL:MA:02101:CRBG:FI,NATIONAL:MA:02101:CRBG:WH,NATIONAL:MA:02101:EQH:WH,NATIONAL:MA:02102:CRBG:WH
-EXPORT_ALLLAST|WH:VT:02109:CRBG:WH,WH:VT:02140:CRBG:-
-EXPORT_WH|16|24
+EXPORT_ALLFIRST|NATIONAL:CT:02141:CRBG,NATIONAL:MA:02101:CRBG,NATIONAL:MA:02101:EQH,NATIONAL:MA:02102:CRBG,NATIONAL:MA:02103:CRBG
+EXPORT_ALLLAST|WH:VT:02109:CRBG,WH:VT:02140:CRBG
+EXPORT_WH|17|33
 EXPORT_WH1|scenario
 EOF
 
 cat > "$tmp/want_mismatch" <<EOF
 COLS|$COLS
 SCN|0|0|-
+DUP|0
 SUMDIFF|0
 RESCOLS|$RESCOLS
 RES|CHECK|-|-|MM_OPP NOT THE SUM OF THE SUBCHANNELS|0|-|-|-|1
 RES|CHECK|-|-|NO city_tbl: TERRITORY_CITY IS NULL ON EVERY ROW (INFORMATION)|1|-|-|-|0
 RES|CHECK|-|-|RESOLVED KEY WITH NO NAME|0|-|-|-|1
+RES|CHECK|-|-|ROW TWICE AT THE GRAIN (SCENARIO, ORIGINAL_SOURCE, TERRITORY_ZIP, LAYOUT_CHANNEL)|0|-|-|-|1
 RES|CHECK|-|-|SCENARIO MISMATCH: SET [CA2] GAP TABLE [CA1]|1|-|-|-|1
 RES|CHECK|-|-|SCENARIO MISMATCH: SET [CA2] PERSON TABLE [CA1]|1|-|-|-|1
+RES|CHECK|-|-|SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL OF THE ESTIMATE, LAYOUT CHANNEL ALL|1|-|-|-|1
+RES|CHECK|-|-|SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL OF THE ESTIMATE, LAYOUT CHANNEL NATIONAL|1|-|-|-|1
+RES|CHECK|-|-|SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL OF THE ESTIMATE, LAYOUT CHANNEL REGIONAL|1|-|-|-|1
+RES|CHECK|-|-|SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL OF THE ESTIMATE, LAYOUT CHANNEL WH|1|-|-|-|1
 RES|CHECK|-|-|TD_GAP_PERSON ROWS OF ANOTHER SCENARIO|14|-|-|-|1
 RES|CHECK|-|-|TD_LAYOUT HAS NO ROWS|1|-|-|-|1
 RES|CHECK|-|-|ZIP X LAYOUT CHANNEL WITH TWO RESOLVED VALUES ACROSS SOURCES|0|-|-|-|1
-RES|CHECK|-|-|ZIP X TERRITORY CHANNEL WITH 2 OR MORE HOLDERS (INFORMATION)|0|-|-|-|0
+RES|CHECK|-|-|ZIP X TERRITORY CHANNEL WITH 2 OR MORE HOLDERS (INFORMATION)|1|-|-|-|0
+RES|COUNTED|ALL|CRBG|SUM COUNTED_ESTIMATE|-|-|0|-|0
+RES|COUNTED|ALL|CRBG|TD_GAP_CELL TOTAL|-|-|1735|-|0
+RES|COUNTED|NATIONAL|CRBG|SUM COUNTED_ESTIMATE|-|-|0|-|0
+RES|COUNTED|NATIONAL|CRBG|TD_GAP_CELL TOTAL|-|-|520|-|0
+RES|COUNTED|REGIONAL|CRBG|SUM COUNTED_ESTIMATE|-|-|0|-|0
+RES|COUNTED|REGIONAL|CRBG|TD_GAP_CELL TOTAL|-|-|65|-|0
+RES|COUNTED|WH|CRBG|SUM COUNTED_ESTIMATE|-|-|0|-|0
+RES|COUNTED|WH|CRBG|TD_GAP_CELL TOTAL|-|-|1150|-|0
 RES|SETTINGS|-|-|LAYOUT_CHANNELS: NATIONAL WH REGIONAL|-|-|-|-|0
 RES|SETTINGS|-|-|SCENARIO: CA2|-|-|-|-|0
 MASK|0
@@ -332,17 +370,31 @@ EOF
 cat > "$tmp/want_person" <<EOF
 COLS|$COLS
 SCN|0|0|-
+DUP|0
 SUMDIFF|0
 RESCOLS|$RESCOLS
 RES|CHECK|-|-|MM_OPP NOT THE SUM OF THE SUBCHANNELS|0|-|-|-|1
 RES|CHECK|-|-|NO city_tbl: TERRITORY_CITY IS NULL ON EVERY ROW (INFORMATION)|1|-|-|-|0
 RES|CHECK|-|-|RESOLVED KEY WITH NO NAME|0|-|-|-|1
+RES|CHECK|-|-|ROW TWICE AT THE GRAIN (SCENARIO, ORIGINAL_SOURCE, TERRITORY_ZIP, LAYOUT_CHANNEL)|0|-|-|-|1
 RES|CHECK|-|-|SCENARIO MISMATCH: SET [CA1] GAP TABLE [CA1]|0|-|-|-|1
 RES|CHECK|-|-|SCENARIO MISMATCH: SET [CA1] PERSON TABLE [CA2]|1|-|-|-|1
+RES|CHECK|-|-|SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL OF THE ESTIMATE, LAYOUT CHANNEL ALL|1|-|-|-|1
+RES|CHECK|-|-|SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL OF THE ESTIMATE, LAYOUT CHANNEL NATIONAL|1|-|-|-|1
+RES|CHECK|-|-|SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL OF THE ESTIMATE, LAYOUT CHANNEL REGIONAL|1|-|-|-|1
+RES|CHECK|-|-|SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL OF THE ESTIMATE, LAYOUT CHANNEL WH|1|-|-|-|1
 RES|CHECK|-|-|TD_GAP_PERSON ROWS OF ANOTHER SCENARIO|14|-|-|-|1
 RES|CHECK|-|-|TD_LAYOUT HAS NO ROWS|1|-|-|-|1
 RES|CHECK|-|-|ZIP X LAYOUT CHANNEL WITH TWO RESOLVED VALUES ACROSS SOURCES|0|-|-|-|1
-RES|CHECK|-|-|ZIP X TERRITORY CHANNEL WITH 2 OR MORE HOLDERS (INFORMATION)|0|-|-|-|0
+RES|CHECK|-|-|ZIP X TERRITORY CHANNEL WITH 2 OR MORE HOLDERS (INFORMATION)|1|-|-|-|0
+RES|COUNTED|ALL|CRBG|SUM COUNTED_ESTIMATE|-|-|0|-|0
+RES|COUNTED|ALL|CRBG|TD_GAP_CELL TOTAL|-|-|1735|-|0
+RES|COUNTED|NATIONAL|CRBG|SUM COUNTED_ESTIMATE|-|-|0|-|0
+RES|COUNTED|NATIONAL|CRBG|TD_GAP_CELL TOTAL|-|-|520|-|0
+RES|COUNTED|REGIONAL|CRBG|SUM COUNTED_ESTIMATE|-|-|0|-|0
+RES|COUNTED|REGIONAL|CRBG|TD_GAP_CELL TOTAL|-|-|65|-|0
+RES|COUNTED|WH|CRBG|SUM COUNTED_ESTIMATE|-|-|0|-|0
+RES|COUNTED|WH|CRBG|TD_GAP_CELL TOTAL|-|-|1150|-|0
 RES|SETTINGS|-|-|LAYOUT_CHANNELS: NATIONAL WH REGIONAL|-|-|-|-|0
 RES|SETTINGS|-|-|SCENARIO: CA1|-|-|-|-|0
 MASK|0
@@ -384,17 +436,31 @@ sed -e 's/^RES|SETTINGS|-|-|SCENARIO: CA1|/RES|SETTINGS|-|-|SCENARIO: CA1 (SET s
 cat > "$tmp/want_blank2" <<EOF
 COLS|$COLS
 SCN|0|0|-
+DUP|0
 SUMDIFF|0
 RESCOLS|$RESCOLS
 RES|CHECK|-|-|MM_OPP NOT THE SUM OF THE SUBCHANNELS|0|-|-|-|1
 RES|CHECK|-|-|NO city_tbl: TERRITORY_CITY IS NULL ON EVERY ROW (INFORMATION)|1|-|-|-|0
 RES|CHECK|-|-|RESOLVED KEY WITH NO NAME|0|-|-|-|1
+RES|CHECK|-|-|ROW TWICE AT THE GRAIN (SCENARIO, ORIGINAL_SOURCE, TERRITORY_ZIP, LAYOUT_CHANNEL)|0|-|-|-|1
 RES|CHECK|-|-|SCENARIO MISMATCH: SET scenario blank and the gap table holds [CA1, CA2]|1|-|-|-|1
 RES|CHECK|-|-|SCENARIO MISMATCH: SET scenario blank and the person table holds [CA1]|1|-|-|-|1
+RES|CHECK|-|-|SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL OF THE ESTIMATE, LAYOUT CHANNEL ALL|1|-|-|-|1
+RES|CHECK|-|-|SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL OF THE ESTIMATE, LAYOUT CHANNEL NATIONAL|1|-|-|-|1
+RES|CHECK|-|-|SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL OF THE ESTIMATE, LAYOUT CHANNEL REGIONAL|1|-|-|-|1
+RES|CHECK|-|-|SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL OF THE ESTIMATE, LAYOUT CHANNEL WH|1|-|-|-|1
 RES|CHECK|-|-|TD_GAP_PERSON ROWS OF ANOTHER SCENARIO|0|-|-|-|1
 RES|CHECK|-|-|TD_LAYOUT HAS NO ROWS|1|-|-|-|1
 RES|CHECK|-|-|ZIP X LAYOUT CHANNEL WITH TWO RESOLVED VALUES ACROSS SOURCES|0|-|-|-|1
-RES|CHECK|-|-|ZIP X TERRITORY CHANNEL WITH 2 OR MORE HOLDERS (INFORMATION)|0|-|-|-|0
+RES|CHECK|-|-|ZIP X TERRITORY CHANNEL WITH 2 OR MORE HOLDERS (INFORMATION)|1|-|-|-|0
+RES|COUNTED|ALL|CRBG|SUM COUNTED_ESTIMATE|-|-|0|-|0
+RES|COUNTED|ALL|CRBG|TD_GAP_CELL TOTAL|-|-|1736|-|0
+RES|COUNTED|NATIONAL|CRBG|SUM COUNTED_ESTIMATE|-|-|0|-|0
+RES|COUNTED|NATIONAL|CRBG|TD_GAP_CELL TOTAL|-|-|520|-|0
+RES|COUNTED|REGIONAL|CRBG|SUM COUNTED_ESTIMATE|-|-|0|-|0
+RES|COUNTED|REGIONAL|CRBG|TD_GAP_CELL TOTAL|-|-|65|-|0
+RES|COUNTED|WH|CRBG|SUM COUNTED_ESTIMATE|-|-|0|-|0
+RES|COUNTED|WH|CRBG|TD_GAP_CELL TOTAL|-|-|1151|-|0
 RES|SETTINGS|-|-|LAYOUT_CHANNELS: NATIONAL WH REGIONAL|-|-|-|-|0
 RES|SETTINGS|-|-|SCENARIO: (NONE) (SET scenario blank, read from the gap table)|-|-|-|-|0
 MASK|0
@@ -402,47 +468,56 @@ EOF
 
 cat > "$tmp/want_extra0" <<EOF
 COLS|$COLS
-SCN|9|9|CA1
-ROW|WH|CRBG|02101|MA|WH|$Q|$QW|CRBG|$Q|$QW|HELD|100|Cityzzq
-ROW|WH|CRBG|02104|MA|WH|$Q|$QW|$SS|$SH|-|SHARED NOT SPLIT|200|-
-ROW|WH|CRBG|02110|NH|WH|$N|-|CRBG|$N|-|ASSIGNED|60|Cityzzq3
-ROW|WH|CRBG|02160|MA|-|-|-|-|-|-|ASSIGNED|14|-
-ROW|WH|CRBG|02161|MA|-|-|-|-|-|-|ASSIGNED|10|-
-ROW|WH|CRBG|02170|MA|-|-|-|EQH / CRBG|$SX|-|SHARED NOT SPLIT|30|-
-ROW|WH|EQH|02101|MA|WH|Dupzzq, Dee|-|CRBG|$Q|$QW|HELD|90|Cityzzq
-ROW|WH|EQH|02101|MA|WH|$T|$TH|CRBG|$Q|$QW|HELD|90|Cityzzq
-ROW|WH|EQH|02104|MA|-|-|-|CRBG|$M|$MH|ASSIGNED|5|-
+SCN|10|10|CA1
+ROW|WH|CRBG|02101|MA|$rQ|CRBG|$Q|$QW|HELD|100|EQH:0|$rQ|$rB|Cityzzq
+ROW|WH|CRBG|02104|MA|$rQ|$SS|$SH|-|SHARED NOT SPLIT|200|EQH:0|$rQ|$nil|-
+ROW|WH|CRBG|02106|MA|$rQM|$SS|$SH|-|SHARED NOT SPLIT|0|EQH:0|$rQM|$nil|-
+ROW|WH|CRBG|02110|NH|$rN|CRBG|$N|-|ASSIGNED|60|EQH:0|$rN|$nil|Cityzzq3
+ROW|WH|CRBG|02160|MA|$nil|-|-|-|ASSIGNED|14|EQH:0|$nil|$nil|-
+ROW|WH|CRBG|02161|MA|$nil|-|-|-|ASSIGNED|10|EQH:0|$nil|$nil|-
+ROW|WH|CRBG|02170|MA|$nil|EQH / CRBG|$SX|-|SHARED NOT SPLIT|30|EQH:0|$nil|$nil|-
+ROW|WH|CRBG|02180|MA|$nil|$SS|$SH|-|SHARED NOT SPLIT|0|EQH:0|$nil|$rB|-
+ROW|WH|EQH|02101|MA|$TD|$TDH|CRBG|$Q|$QW|HELD|90|EQH:90|$TD|$TDH|$nil|Cityzzq
+ROW|WH|EQH|02104|MA|$nil|CRBG|$M|$MH|ASSIGNED|5|EQH:5|$nil|$nil|-
+DUP|0
 SUMDIFF|1
 RESCOLS|$RESCOLS
 RES|CHECK|-|-|MM_OPP NOT THE SUM OF THE SUBCHANNELS|1|-|-|-|1
 RES|CHECK|-|-|NO city_tbl: TERRITORY_CITY IS NULL ON EVERY ROW (INFORMATION)|0|-|-|-|0
 RES|CHECK|-|-|RESOLVED KEY WITH NO NAME|2|-|-|-|1
+RES|CHECK|-|-|ROW TWICE AT THE GRAIN (SCENARIO, ORIGINAL_SOURCE, TERRITORY_ZIP, LAYOUT_CHANNEL)|0|-|-|-|1
 RES|CHECK|-|-|SCENARIO MISMATCH: SET [CA1] GAP TABLE [CA1]|0|-|-|-|1
 RES|CHECK|-|-|SCENARIO MISMATCH: SET [CA1] PERSON TABLE [CA1]|0|-|-|-|1
+RES|CHECK|-|-|SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL OF THE ESTIMATE, LAYOUT CHANNEL ALL|0|-|-|-|1
+RES|CHECK|-|-|SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL OF THE ESTIMATE, LAYOUT CHANNEL WH|0|-|-|-|1
 RES|CHECK|-|-|TD_GAP_PERSON ROWS OF ANOTHER SCENARIO|1|-|-|-|1
 RES|CHECK|-|-|TD_LAYOUT HAS NO ROWS|0|-|-|-|1
 RES|CHECK|-|-|ZIP X LAYOUT CHANNEL WITH TWO RESOLVED VALUES ACROSS SOURCES|1|-|-|-|1
-RES|CHECK|-|-|ZIP X TERRITORY CHANNEL WITH 2 OR MORE HOLDERS (INFORMATION)|1|-|-|-|0
-RES|CITY|WH|CRBG|TERRITORY_CITY FILLED (PCT OF ROWS)|3|-|-|19|0
-RES|CITY|WH|EQH|TERRITORY_CITY FILLED (PCT OF ROWS)|2|-|-|40|0
-RES|HOME|WH|CRBG|ORIGINAL HOME FOUND (PCT OF ROWS WITH AN ORIGINAL)|8|-|-|67|0
+RES|CHECK|-|-|ZIP X TERRITORY CHANNEL WITH 2 OR MORE HOLDERS (INFORMATION)|2|-|-|-|0
+RES|CITY|WH|CRBG|TERRITORY_CITY FILLED (PCT OF ROWS)|3|-|-|17|0
+RES|CITY|WH|EQH|TERRITORY_CITY FILLED (PCT OF ROWS)|1|-|-|25|0
+RES|COUNTED|ALL|EQH|SUM COUNTED_ESTIMATE|-|-|165|-|0
+RES|COUNTED|ALL|EQH|TD_GAP_CELL TOTAL|-|-|165|-|0
+RES|COUNTED|WH|EQH|SUM COUNTED_ESTIMATE|-|-|165|-|0
+RES|COUNTED|WH|EQH|TD_GAP_CELL TOTAL|-|-|165|-|0
+RES|HOME|WH|CRBG|ORIGINAL HOME FOUND (PCT OF ROWS WITH AN ORIGINAL)|9|-|-|69|0
 RES|HOME|WH|CRBG|RESOLVED HOME FOUND (PCT OF ROWS WITH ONE RESOLVED PERSON)|4|-|-|50|0
-RES|HOME|WH|EQH|ORIGINAL HOME FOUND (PCT OF ROWS WITH AN ORIGINAL)|2|-|-|67|0
-RES|HOME|WH|EQH|RESOLVED HOME FOUND (PCT OF ROWS WITH ONE RESOLVED PERSON)|4|-|-|100|0
-RES|PEOPLE|WH|CRBG|DISTINCT ORIGINALS|5|-|-|-|0
+RES|HOME|WH|EQH|ORIGINAL HOME FOUND (PCT OF ROWS WITH AN ORIGINAL)|2|-|-|100|0
+RES|HOME|WH|EQH|RESOLVED HOME FOUND (PCT OF ROWS WITH ONE RESOLVED PERSON)|3|-|-|100|0
+RES|PEOPLE|WH|CRBG|DISTINCT ORIGINALS|6|-|-|-|0
 RES|PEOPLE|WH|CRBG|DISTINCT RESOLVED|5|-|-|-|0
 RES|PEOPLE|WH|EQH|DISTINCT ORIGINALS|2|-|-|-|0
 RES|PEOPLE|WH|EQH|DISTINCT RESOLVED|3|-|-|-|0
-RES|ROWS|WH|CRBG|ROWS|16|16|-|-|0
-RES|ROWS|WH|EQH|ROWS|5|4|-|-|0
+RES|ROWS|WH|CRBG|ROWS|18|18|-|-|0
+RES|ROWS|WH|EQH|ROWS|4|4|-|-|0
 RES|SETTINGS|-|-|LAYOUT_CHANNELS: WH|-|-|-|-|0
 RES|SETTINGS|-|-|SCENARIO: CA1|-|-|-|-|0
 RES|STATUS|WH|CRBG|ASSIGNED|4|4|84|7|0
 RES|STATUS|WH|CRBG|HELD|4|4|500|42|0
 RES|STATUS|WH|CRBG|OPEN|2|2|40|3|0
-RES|STATUS|WH|CRBG|SHARED NOT SPLIT|6|6|580|48|0
+RES|STATUS|WH|CRBG|SHARED NOT SPLIT|8|8|580|48|0
 RES|STATUS|WH|EQH|ASSIGNED|1|1|5|3|0
-RES|STATUS|WH|EQH|HELD|3|2|90|55|0
+RES|STATUS|WH|EQH|HELD|2|2|90|55|0
 RES|STATUS|WH|EQH|SHARED NOT SPLIT|1|1|70|42|0
 RES|SUBCHANNEL|WH|CRBG|WELLS_WH|-|1|4|-|0
 RES|SUBCHANNEL|WH|CRBG|WH|-|10|1197|-|0
@@ -459,7 +534,9 @@ all_runs() {
   check "person" "$1" ' ca1 ' 'NATIONAL WH REGIONAL' '' "UPDATE $L.person_t SET scenario = 'CA2';" '1 = 1' "$tmp/want_person" 0
   check "blank" "$1" '  ' 'NATIONAL WH REGIONAL' '' '' '1 = 1' "$tmp/want_blank" 1
   check "blank2" "$1" '' 'NATIONAL WH REGIONAL' '' "INSERT INTO $L.gap_t VALUES ('CA2','CRBG','02999','MA','WH',1,'WH',NULL,'OPEN SEAT UNHELD',0,NULL);" '1 = 1' "$tmp/want_blank2" 0
+  CS=EQH
   check "extra" "$1" ' ca1 ' ' wh ' 'ssdb_integration.lr_strategy.city_t' "$EXTRA" "$XROWS" "$tmp/want_extra" 0
+  CS=CRBG
 }
 EXPORT_SQL="$here/09_layout_export.sql"
 all_runs "$here/09_layout.sql"
@@ -484,13 +561,14 @@ done
 grep -v '^--' "$here/09_layout.sql" | grep -iE 'mobile|address1|address2|[^a-z_]ad[^a-z_]' && { echo "09_layout_test: a private column is read"; exit 1; }
 # the header shows how to keep a copy per scenario
 grep -q '^--CREATE TABLE .*td_layout_<scenario> CLONE .*td_layout$' "$here/09_layout.sql" || { echo "09_layout_test: the per-scenario copy example is missing"; exit 1; }
-# the export's order is the owner's (a tie between a ZIP's WH and FI rows has no stable order to test in DuckDB, so the line is checked as text)
-grep -q '^ORDER BY scenario, layout_channel, territory_state, territory_zip, original_source, original_terr_channel;$' "$here/09_layout_export.sql" || { echo "09_layout_test: the export's ORDER BY is not the owner's"; exit 1; }
+# the export's order is the owner's (the line is checked as text as well as by the first and last rows)
+grep -q '^ORDER BY scenario, layout_channel, territory_state, territory_zip, original_source;$' "$here/09_layout_export.sql" || { echo "09_layout_test: the export's ORDER BY is not the owner's"; exit 1; }
 # the export names its content as private
 grep -q "OWNER'S SCREEN ONLY" "$here/09_layout_export.sql" || { echo "09_layout_test: the export header lacks the screen-only notice"; exit 1; }
 echo "09_layout_test: static checks ok"
 
 # ---------- mutations: each broken script must fail a check ("got ... want"), not a syntax error
+flagged_by() { grep -q "$1" "$tmp/out" || { echo "09_layout_test: the broken script was not flagged by $1:"; cat "$tmp/out"; exit 1; }; }
 mut() { # name, sed expression, optional file (default 09_layout.sql)
   f=${3:-09_layout.sql}
   sed -e "$2" "$here/$f" > "$tmp/$1.sql"
@@ -504,10 +582,10 @@ mut no_flip "s/POSITION(',' IN s.v) > 0/POSITION(',' IN s.v) > 99/"
 mut no_nbsp "s/CHR(160)/CHR(161)/"
 mut eqh_postal_unpadded "s/LPAD(CAST(CAST(postal AS BIGINT) AS VARCHAR), 5, '0')/CAST(CAST(postal AS BIGINT) AS VARCHAR)/"
 mut crbg_postal_unpadded "s/LPAD(LEFT(NULLIF(TRIM(postal), ''), 5), 5, '0')/LEFT(NULLIF(TRIM(postal), ''), 5)/"
-mut no_channel_preference "s/o1.ach = g.ch/1 = 0/"
+mut no_channel_preference "s/o1.ach = t.ch/1 = 0/"
 mut fallback_not_min "s/PARTITION BY src, fk ORDER BY ach, city/PARTITION BY src, fk ORDER BY ach DESC, city/"
 mut eqh_rows_under_crbg "s/SELECT 'EQH', TRIM(wh), ''/SELECT 'CRBG', TRIM(wh), ''/"
-mut home_ignores_source "s/o2.src = u.source AND //"
+mut home_ignores_source "s/o2.src = t.source AND //"
 mut resolved_home_from_holder_source "s/r1.src = r.rsource/r1.src = u.source/"
 mut held_takes_many "s/(c.n_h = 1 AND w.is_h = 1)/(c.n_h >= 1 AND w.is_h = 1)/"
 mut holder_not_an_assignee "s/ AND h.lc = a.lc AND h.k = a.k/ AND h.lc = a.lc/"
@@ -525,12 +603,11 @@ mut shared_sources_distinct "s/LISTAGG(psource, ' \\/ ') WITHIN GROUP (ORDER BY 
 mut stray_scenario_persons "s/= (SELECT sc FROM ssdb_integration.lr_strategy.tmp_l_sc)) p/IS NOT NULL) p/"
 mut persons_not_distinct "s/SELECT DISTINCT UPPER(TRIM(holder)) AS k/SELECT UPPER(TRIM(holder)) AS k/"
 mut no_zero_dollar_rows "s/WHERE u.has_cell = 0) w/WHERE 1 = 0) w/"
-mut no_held_units "s/JOIN ssdb_integration.lr_strategy.tmp_l_lc m ON m.ch = t.ch) u/JOIN ssdb_integration.lr_strategy.tmp_l_lc m ON 1 = 0) u/"
+mut no_held_units "s/tmp_l_lc m ON 1 = 1) u/tmp_l_lc m ON 1 = 0) u/"
 mut zero_dollar_holder_any_channel "s/CASE WHEN u.lc = 'WH' THEN COALESCE(hd.h_wh, 0) ELSE COALESCE(hd.h_any, 0) END/COALESCE(hd.h_any, 0)/"
 mut state_from_cells_only "s/COALESCE(ts.st, c.st) AS st/c.st AS st/"
 mut mm_max_not_sum "s/SELECT source, zip_code, lc, SUM(mm_opp) AS mm_opp, MIN(st) AS st/SELECT source, zip_code, lc, MAX(mm_opp) AS mm_opp, MIN(st) AS st/"
 mut estimate_of_one_source "s/UPPER(TRIM(est_source)) AS source/'CRBG' AS source/"
-mut dollars_per_row "s/z AS (SELECT DISTINCT layout_channel/z AS (SELECT layout_channel/"
 mut result_leaks_a_name "s/'LAYOUT_CHANNELS: ' || UPPER(TRIM(\$layout_channels))/'LAYOUT_CHANNELS: ' || (SELECT MIN(original_whslr_nm) FROM l)/"
 mut city_zip_unpadded "s/SELECT LPAD(LEFT(TRIM(CAST(zip_code AS VARCHAR)), 5), 5, '0') AS zip_code, NULLIF(TRIM(city), '')/SELECT TRIM(CAST(zip_code AS VARCHAR)) AS zip_code, NULLIF(TRIM(city), '')/"
 mut home_rate_of_all_rows "s/100 \* n_oh \/ NULLIF(n_o, 0)/100 * n_oh \/ NULLIF(n, 0)/"
@@ -556,6 +633,31 @@ mut sum_check_blind "s/> 0.000001)\$/> 1000000000)/"
 mut sub_summary_zero_rows "s/FROM zu WHERE opp <> 0/FROM zu WHERE opp IS NOT NULL/"
 mut sub_summary_max_not_sum "s/sub, NULL, COUNT(\*), SUM(opp)/sub, NULL, COUNT(*), MAX(opp)/"
 mut sub_summary_zips_not_counted "s/sub, NULL, COUNT(\*), SUM(opp)/sub, NULL, 1, SUM(opp)/"
+# the one-row grain: two holders joined in key order with aligned homes, WH and FI columns on every channel, the primary original, the held ZIPs of both channels
+mut grain_row_per_holder "s/^GROUP BY source, zip_code, ch;/GROUP BY source, zip_code, ch, nm;/"
+flagged_by 'ROW TWICE AT THE GRAIN[^|]*|[1-9]'
+mut holders_alphabetical "s/WITHIN GROUP (ORDER BY ord, nm) AS holder/WITHIN GROUP (ORDER BY nm) AS holder/"
+mut holders_unkeyed_first "s/COALESCE(k.n, 2147483647) AS ord/COALESCE(k.n, 0) AS ord/"
+mut homes_not_aligned "s/LISTAGG(city_f, /LISTAGG(city, /"
+mut homes_zip_not_aligned "s/LISTAGG(zip_f, /LISTAGG(zip, /"
+mut holders_joined_by_comma "s/LISTAGG(holder, ' \/ ')/LISTAGG(holder, ', ')/"
+mut primary_fi_on_wh_layout "s/WHEN u.lc <> 'WH' AND f.holder IS NOT NULL THEN 1/WHEN f.holder IS NOT NULL THEN 1/"
+mut primary_wh_first "s/CASE WHEN u.lc <> 'WH' AND f.holder IS NOT NULL THEN 1 ELSE 0 END AS ufi/0 AS ufi/"
+mut primary_fi_only "s/CASE WHEN u.ufi = 1 THEN u.f_nm ELSE u.w_nm END/u.f_nm/"
+mut primary_home_wh_only "s/CASE WHEN u.ufi = 1 THEN u.f_city ELSE u.w_city END/u.w_city/"
+mut fi_blank_on_wh_layout "s/u.f_nm AS original_fi_whslr/CASE WHEN u.lc = 'WH' THEN NULL ELSE u.f_nm END AS original_fi_whslr/"
+mut wh_blank_on_national "s/u.w_nm AS original_wh_whslr/CASE WHEN u.lc = 'NATIONAL' THEN NULL ELSE u.w_nm END AS original_wh_whslr/"
+mut wh_set_has_fi_home "s/u.f_st AS original_fi_home_state/u.w_st AS original_fi_home_state/"
+mut wh_layout_only_wh_held "s/tmp_l_lc m ON 1 = 1) u/tmp_l_lc m ON (m.lc <> 'WH' OR t.ch = 'WH')) u/"
+mut counted_on_eqh_rows "s/CASE WHEN u.source = cs.cs THEN u.mm_opp ELSE 0 END/u.mm_opp/"
+mut counted_source_fixed "s/SELECT UPPER(TRIM(\$counted_source)) AS cs/SELECT 'CRBG' AS cs/"
+mut counted_not_zero_elsewhere "s/ELSE 0 END AS counted_estimate/ELSE 1 END AS counted_estimate/"
+mut counted_is_the_other_source "s/WHEN u.source = cs.cs THEN/WHEN u.source <> cs.cs THEN/"
+mut tie_gap_total_all_sources "s/WHERE source = (SELECT cs FROM ssdb_integration.lr_strategy.tmp_l_cs) GROUP BY lc/GROUP BY lc/"
+mut tie_check_blind "s/CASE WHEN ABS(got - want) > 0.000001 THEN 1 ELSE 0 END/0/"
+mut tie_all_row_missing "s/SELECT 'ALL', COALESCE((SELECT SUM(got) FROM lg), 0), COALESCE((SELECT SUM(want) FROM cg), 0))/SELECT 'ALL', 0, 0)/"
+mut tie_counts_every_source "s/SUM(counted_estimate) AS got/SUM(mm_opp) AS got/"
+flagged_by 'SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL[^|]*|1|'
 mut blank_not_read "s/<> '' THEN MIN(sc) END/<> '' THEN NULL END/"
 mut blank_several_takes_one "s/COUNT(DISTINCT sc) = 1 AND MIN(sc) <> ''/COUNT(DISTINCT sc) >= 1/"
 mut blank_mismatch_item_plain "s/WHEN want IS NULL THEN 'SET scenario blank and the ' || LOWER(tbl) || ' holds \[' || COALESCE(lst, '') || '\]'/WHEN want IS NULL THEN 'SET scenario blank'/"
