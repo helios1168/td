@@ -434,7 +434,7 @@ def counterpart_list(fig, x, y, title, rows, numbers_loaded, width=3.95):
     body = [[(l if len(l) <= 31 else l[:30] + "…"), cnt(n), mm(o) if numbers_loaded else ""] for l, n, o, s in shown]
     if len(rows) > TOP:
         rest = rows[TOP:]
-        body.append([f"{len(rest)} others", cnt(sum(r[1] for r in rest)), mm(sum(r[2] for r in rest)) if numbers_loaded else ""])
+        body.append([f"{len(rest)} other{'s' if len(rest) > 1 else ''}", cnt(sum(r[1] for r in rest)), mm(sum(r[2] for r in rest)) if numbers_loaded else ""])
     w = [width - 1.05 - (0.75 if numbers_loaded else 0.0), 0.5 + (0.0 if numbers_loaded else 0.55), 0.75 if numbers_loaded else 0.0]
     return table(fig, x, y, [v for v in w if v > 0], [r if numbers_loaded else r[:2] for r in body], head=["Person", "ZIPs"] + (["Opp $MM"] if numbers_loaded else []), row_h=0.17, size=7.5)
 
