@@ -336,14 +336,14 @@ def test_reconciliation_page_and_notes():
     assert len(figs) == 2 and len(it.cover_pages(mine, N, "CRBG", "", "when")) == 1 and len(it.cover_pages(mine, None, "CRBG", "", "when", rec)) == 1     # a rec page only with numbers
     rows = [r for r in fig_rows(figs[1])]
     flat = [r[0] for r in rows if r]
-    assert "Every ZIP once (the layout's ZIPs and the numbers file's)" in flat and "Lines 2 to 5 added up: TIES" in flat and flat.count("The two lines above added up: TIES") == 2
-    by_label = {r[0]: r[1:] for r in rows if r and r[0] in ("Every ZIP once (the layout's ZIPs and the numbers file's)", "Sum of the people's current totals", "plus the extra copies: the book of ZIPs held by two or more people",
-                                                                                                    "plus the extra copies: the book of ZIPs lost by two or more people")}
+    assert "1. Every ZIP once (the layout's ZIPs and the numbers file's)" in flat and "Line 2 - line 3 + lines 4 and 5, against line 1: TIES" in flat and flat.count("Lines 2 + 3, against line 1: TIES") == 2
+    by_label = {r[0]: r[1:] for r in rows if r and r[0] in ("1. Every ZIP once (the layout's ZIPs and the numbers file's)", "1. Sum of the people's current totals", "3. plus the extra copies: the book of ZIPs held by two or more people",
+                                                                                                    "3. plus the extra copies: the book of ZIPs lost by two or more people")}
     #  ZIPs, opp $MM, sales IFA | IFA/IMO | Total $MM (K = $10,000: 22,825K is $228.25MM)
-    assert by_label["Every ZIP once (the layout's ZIPs and the numbers file's)"] == ["10", "325.0", "211.48", "16.77", "228.25"]
-    assert by_label["Sum of the people's current totals"] == ["10", "455.0", "183.98", "21.52", "205.50"]
-    assert by_label["plus the extra copies: the book of ZIPs held by two or more people"] == ["2", "140.0", "50.00", "5.57", "55.57"]
-    assert by_label["plus the extra copies: the book of ZIPs lost by two or more people"] == ["1", "40.0", "40.00", "3.22", "43.22"]
+    assert by_label["1. Every ZIP once (the layout's ZIPs and the numbers file's)"] == ["10", "325.0", "211.48", "16.77", "228.25"]
+    assert by_label["1. Sum of the people's current totals"] == ["10", "455.0", "183.98", "21.52", "205.50"]
+    assert by_label["3. plus the extra copies: the book of ZIPs held by two or more people"] == ["2", "140.0", "50.00", "5.57", "55.57"]
+    assert by_label["3. plus the extra copies: the book of ZIPs lost by two or more people"] == ["1", "40.0", "40.00", "3.22", "43.22"]
     text = " ".join(t.get_text() for t in figs[1].texts)
     assert "2 ZIPs are held by two or more people today" in text and "That is not an error" in text and "Holders today" in text
     d, res = pack()

@@ -592,7 +592,8 @@ def reconcile_page(rec, N, opp_source, watermark, when):
     y = 1.4
     for g in rec.groups:
         text(fig, 0.4, y, g.title, 9.5, VIOLET, weight="bold")
-        rows = [line(l, t) for l, t in g.rows] + [line(("Lines 2 to 5 added up" if g.code == "new" else "The two lines above added up") + (": TIES" if g.ties else ": DOES NOT TIE"), g.calc)]
+        formula = "Line 2 - line 3 + lines 4 and 5, against line 1" if g.code == "new" else "Lines 2 + 3, against line 1"
+        rows = [line(f"{i}. {l}", t) for i, (l, t) in enumerate(g.rows, 1)] + [line(formula + (": TIES" if g.ties else ": DOES NOT TIE"), g.calc)]
         y = table(fig, 0.4, y + 0.2, w, rows, head=hd, row_h=0.19, size=7.5, bold=(len(rows) - 1,)) + 0.3
     two = rec.two
     note = (f"A ZIP held today by two people (a CRBG holder and an EQH holder) is in both people's current totals, because the owner ruled \"a ZIP's whole IFA sales book moves with the ZIP, whoever sold it\": "
@@ -768,7 +769,7 @@ def run(file, numbers_path=None, out_root=None, geo_dir=None, geo=None, watermar
     if rec is not None and not rec.ok:
         raise Stop("the reconciliation does not tie, so something is counted twice or dropped (nothing is written): " + rec_problem(rec))
     if rec is not None:
-        log("reconciliation ties: " + "; ".join(f"{g.title} {g.calc[0]:,} ZIPs" for g in rec.groups) + f"; {rec.two['cur']:,} ZIPs held by two or more people today")
+        log(f"reconciliation ties (new layout, today, lost); every ZIP once is {rec.groups[0].want[0]:,} ZIPs, {rec.two['cur']:,} of them held by two or more people today (in both holders' totals)")
     pg = [p for p in people if p.page]
     if not pg:
         raise Stop("no resolved wholesaler in the file: no page to draw")
