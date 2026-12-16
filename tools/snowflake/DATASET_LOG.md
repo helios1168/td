@@ -2287,7 +2287,7 @@ What was built (worker's readings are marked, not the owner's):
 - **Worker's reading: header names.** `mask_layout.REQUIRED` reads `original_whslr` from a column named `original_whslr_nm` (what 09 exports) and writes it as `original_whslr`; the pack accepts both.
 - **Colours (Corebridge, `pm/docs/brand.md` section 1):** kept Violet `#4F00CA` (primary), gained Blue `#42ACF6` and lost Dark Orange `#EC602F` (secondary, which the guidelines allow for data visualization), the home marker a Dark Violet
   `#20113E` star with a white edge, state lines 60% Black, land 5% Black, titles Dark Violet, table heads Light Violet `#E0E0FB`, Arial. Under simulated deuteranopia, protanopia and tritanopia every pair of the three (and each against the
-  land) is more than 40 apart in CIE Lab (the smallest, kept against gained under deuteranopia, is 50); `tests/test_ifa_transition.py` checks it.
+  land) is more than 40 apart in CIE Lab (the smallest, gained against the land under tritanopia, is 47, kept against gained under deuteranopia 50); `tests/test_ifa_transition.py` checks it.
 - **Run on the masked copy of the layout (83,956 rows, `layout_2026-12-15/x`) with made-up numbers:** 90 people, 48 with a page (4 of them new seats with no `resolved_source`: W64 to W67), 42,413 ZIPs, 9,126 of them with no
   ZCTA polygon (not drawn, counted), 769 ZIPs with no new holder, none with two. W66 has 130 rows with `resolved_source` CRBG and 1,663 with none: the pack shows the sources it finds (CRBG). Open for the owner: is that a seat
   with a source, or a new seat?
