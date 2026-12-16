@@ -12,3 +12,4 @@ pyogrio==0.13.0
 pyproj==3.7.2
 matplotlib==3.11.1
 pyscipopt==6.2.1
+openpyxl==3.1.5
