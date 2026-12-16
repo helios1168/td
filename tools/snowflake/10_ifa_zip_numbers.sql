@@ -1,3 +1,6 @@
+use role rl_ssdb_Integration_Lr_Strategy_Rw;
+use database ssdb_Integration;
+use schema lr_strategy;
 --IFA opportunity and IFA sales per ZIP, for the IFA transition pack (tools/ifa/ifa_transition.py).  One Run All file, read only, one result.
 --It reads one table (SET union_tbl) and creates and changes nothing.  Save the result as data\safe\last.csv: it holds SALES, so it is for your screen only,
 --and the pack reads it with -Numbers.  Owner, 2026-12-16: "all IFA sales in the ZIPs. A ZIP's whole IFA sales book moves with the ZIP, whoever sold it."
