@@ -104,6 +104,7 @@ def _load(name: str, path: str):
 
 
 ml = _load("mask_layout", os.path.join(ROOT, "tools", "layout", "mask_layout.py"))   # read_table, norm_name, zip5, hkey, NOT_PEOPLE: the masker's own rules
+ex = _load("ifa_extract", os.path.join(HERE, "extract.py"))                           # the teammates' extract: reader and 10's rules in Python
 look = _load("look", os.path.join(MAPS, "look.py"))                                  # the shared look: no_zcta_land, exec_fill_gaps, colouring, place_labels, metro_name (no td import)
 
 
@@ -202,6 +203,27 @@ def read_numbers(path: str, opp_source: str | None = None):
         header, body = ml.read_table(path)
     except ml.Stop as e:
         raise Stop(str(e))
+    return parse_numbers(header, body, path, opp_source)
+
+
+def read_extract_numbers(path: str, opp_source: str | None = None, log=print):
+    """The teammates' extract (tools/ifa/extract.py) as the numbers: `ex.build_numbers` is 10_ifa_zip_numbers.sql in Python, and its table goes through the same `parse_numbers` as 10's file, so every MUST_BE_ZERO
+    check refuses it the same way (a cell with unequal positive MM_OPP among them: the extract lacks 10's full cell key, owner to decide).  N.origin says where the numbers came from; N.years its FISCAL_YR values."""
+    try:
+        X, rows = ex.open_extract(path, log)
+        ex.need(X, ex.PACK_FIELDS)
+        T = ex.build_numbers(rows, opp_source or "CRBG")
+    except ex.Stop as e:
+        raise Stop(str(e))
+    if X.bad_amounts:
+        raise Stop(f"{path}: {X.bad_amounts:,} amount cell(s) in MM_OPP, ACTUAL_SALES_AMOUNT or SALES_AMOUNT are not numbers: fix them in the extract (nothing is guessed)")
+    N = parse_numbers(T.header, T.body, X.name, opp_source)
+    N.origin, N.years, N.rows = f"the extract {X.name}, {T.rows:,} rows", T.years, T.rows
+    return N
+
+
+def parse_numbers(header, body, path: str, opp_source: str | None = None):
+    """The table of 10_ifa_zip_numbers.sql (read from its file, or built from the extract) as the numbers; `path` only names it in a message."""
     k = {}
     for i, h in enumerate(header):
         k.setdefault(ml.hkey(str(h)), i)
@@ -221,7 +243,7 @@ def read_numbers(path: str, opp_source: str | None = None):
     col = "mmopp" + src.lower()
     if col not in k:
         raise Stop(f"{path}: no column MM_OPP_{src}\nfound columns: {found}")
-    N = SimpleNamespace(opp={}, opp_fixed={}, sales={}, sales_fixed={}, sales_imo={}, source=src)
+    N = SimpleNamespace(opp={}, opp_fixed={}, sales={}, sales_fixed={}, sales_imo={}, source=src, origin="", years=[], rows=0)
     for r in rows:
         if part(r) not in ("", "ZIP"):
             continue
@@ -640,6 +662,8 @@ def footer(fig, opp_source, N, watermark):
                "Sales: all of them in the ZIP, both sources, whoever sold them, so a ZIP's whole book moves with the ZIP. "
                "IFA = DIST_CH IFA, IFA/IMO = DIST_CH IFA/IMO or IMO, IFA + IFA/IMO = Total (sales only: opportunity has no IFA/IMO split); FI/IMO is not in the pack. "
                "A sum over people counts a ZIP held by two people for each of them: the Reconciliation page. ")
+        if getattr(N, "origin", ""):
+            msg += f"Numbers from {N.origin}. "
         tail = "SCREEN ONLY: names and sales, do not send."
     msg += ("Kept = in the person's current and new territory, gained = new only, lost = current only, net = new - current = gained - lost. "
             "Areas with no ZIP filled for display (the ledger and the counts are unchanged). " + tail)
@@ -1087,6 +1111,8 @@ def notes_rows(N, opp_source, when, rec=None):
             ["SCREEN ONLY: this workbook holds names" + (" and sales" if N else "") + ". Do not send it."],
             [f"Built {when} by tools/ifa/ifa_transition.py. The numbers are the script's: Copilot or anyone else only writes words around them."],
             [(f"Opportunity is the {src} estimate only. CRBG and EQH are two estimates of the same market and are never added." if N else "Numbers not loaded: ZIP counts only, no opportunity or sales.")],
+            *([[f"Numbers from {N.origin} (tools/ifa/extract.py builds 10_ifa_zip_numbers.sql's per-ZIP numbers from it, rule for rule), not from Snowflake's sales_opp. Its FISCAL_YR values: "
+                f"{', '.join(N.years) or 'none'}" + (": opportunity and sales are summed over all of them." if len(N.years) > 1 else ".")]] if N and getattr(N, "origin", "") else []),
             ["Sales are all of the family's sales in the ZIP, both sources added (actual dollars), whoever sold them: a ZIP's whole IFA sales book moves with the ZIP. Dollars (accounting format), not millions."],
             ["RIVI = every product except FIXED (a blank product is RIVI); Fixed = PRODUCT_V2 FIXED; Total = both. In sales, IFA = DIST_CH IFA, IFA/IMO = DIST_CH IFA/IMO or IMO, IFA + IFA/IMO = Total. "
              "Opportunity has no IFA/IMO split. FI/IMO is not in the pack."],
@@ -1153,6 +1179,8 @@ def masked_summary(people, L, N, geo, opp_source, rec=None):
     S += [("person_zip_rows", s, sum(len(p.sets[s]) for p in people)) for s in STATUSES]
     S += [("people_in_division", d, sum(1 for p in people if p.division == d)) for _, d in (*DIVISIONS, OTHER) if any(p.division == d for p in people)]
     S.append(("numbers_loaded", "", "Y" if N else "N"))
+    if N and getattr(N, "origin", ""):
+        S += [("numbers_from", "", "extract"), ("extract_rows", "", N.rows), ("extract_fiscal_yr_values", "", len(N.years))]
     if N:
         S.append(("opportunity_source", "", N.source))
         for metric, f in (("opportunity_usd_mm", lambda t: t[OPP]), ("opportunity_rivi_usd_mm", lambda t: t[OPP] - t[OPPF]), ("opportunity_fixed_usd_mm", lambda t: t[OPPF])):
@@ -1169,13 +1197,18 @@ def masked_summary(people, L, N, geo, opp_source, rec=None):
     return S
 
 
-def run(file, numbers_path=None, out_root=None, geo_dir=None, geo=None, watermark="", opp_source=None, stamp=None, log=print, zip_outlines=False):
+def run(file, numbers_path=None, out_root=None, geo_dir=None, geo=None, watermark="", opp_source=None, stamp=None, log=print, zip_outlines=False, extract_path=None):
     """Reads `file`, draws and writes the pack; -> {'folder', 'files' [(path, kind)], 'pages', 'people', 'cover_pages', 'area_pages'}.  `geo` overrides the cached shapes (tests)."""
     L = read_layout(file)
     if not L.new and not L.orig:
         raise Stop(f"{file}: no ZIP rows")
     N = None
-    if numbers_path and os.path.exists(numbers_path):
+    if extract_path:      # owner, 2026-12-16: the extract instead of the Snowflake table; -Extract replaces -Numbers
+        N = read_extract_numbers(extract_path, opp_source, log)
+        log(f"numbers: {len(N.opp):,} ZIPs from {N.origin} ({os.path.abspath(extract_path)}), opportunity {N.source}")
+        if len(N.years) > 1:
+            log(f"WARNING: the extract has {len(N.years)} FISCAL_YR values ({', '.join(N.years)}): opportunity and sales are summed over all of them, as 10_ifa_zip_numbers.sql did. Filter the extract to one year if that is not wanted")
+    elif numbers_path and os.path.exists(numbers_path):
         N = read_numbers(numbers_path, opp_source)
         log(f"numbers: {len(N.opp):,} ZIPs from {os.path.abspath(numbers_path)}, opportunity {N.source}")
     else:
@@ -1265,6 +1298,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("file", help="the IFA layout file, CSV UTF-8 or .xlsx")
     ap.add_argument("--numbers", default=os.path.join(ROOT, "data", "safe", "last.csv"), help="the result of 10_ifa_zip_numbers.sql saved as CSV (default data/safe/last.csv)")
+    ap.add_argument("--extract", default=None, help="the teammates' sales_opp extract (.xlsx or CSV UTF-8): the numbers are built from it, in place of --numbers")
     ap.add_argument("--opp-source", default=None, choices=("CRBG", "EQH"), help="the opportunity estimate (default the numbers file's OPP_SOURCE, else CRBG)")
     ap.add_argument("--out", default=None, help="the folder the dated run folder goes in (default data/safe/ifa)")
     ap.add_argument("--geo-dir", default=None, help="scenario_maps.py's shape cache (default data/safe/geo)")
@@ -1273,7 +1307,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(errors="replace")   # a name the Windows console cannot show is a ?, never a crash
     try:
-        run(a.file, a.numbers, a.out, a.geo_dir, None, a.watermark, a.opp_source, zip_outlines=a.zip_outlines)
+        run(a.file, a.numbers, a.out, a.geo_dir, None, a.watermark, a.opp_source, zip_outlines=a.zip_outlines, extract_path=a.extract)
     except Stop as e:
         print("STOP: " + str(e))
         return 1
