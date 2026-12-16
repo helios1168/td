@@ -27,6 +27,11 @@ With tools/snowflake/07_overlap_gap.sql (issue #148) each scenario also runs it 
 row is not 0, and writes next to the PDF gap_cell.csv, gap_pair.csv, gap_person.csv, gap_summary.csv, gap_load.csv (masked: holder
 keys R<n> only, safe to send to an agent; one file each for the run, as above) and the view D pages after the maps in maps.pdf
 (a summary page, one seat-fit page per estimate, then geography x channel x estimate pages).
+With 07 each scenario also runs tools/snowflake/09_layout.sql right after it (same login, `SET scenario` rewritten as for 07): the territory layout of the
+main-map channels, ONE FLAT TABLE TD_LAYOUT of every scenario (owner, 2026-12-16: "for each scenario are we only adding additional rows relevent for the
+scenario? this should all be one flat file").  Its masked summary (every scenario in the table, SCENARIO first; rows, counted totals, CHANGED_VS_BASE counts and
+dollars, the checks) is layout_summary.csv, safe to send.  After all scenarios 09_layout_export.sql runs once and layout_names.csv in the run folder is the flat file
+of every scenario in the table (-Scenario X updates X's rows only): names and home addresses, your screen only.  A failing 09 prints a WARNING and the run goes on.
 With tools/snowflake/08_seat_fit.sql (issue #151) each scenario also runs it after 07 (after creating td_state_adj from the state
 shapes, two states adjacent when their shapes buffered by 1,000 m meet), refuses its seat output when a TIE row is not 0, and writes
 seat_fit.csv (masked: the open-seat ranking of 08 plus an opportunity-only LOAD_BAND, safe to send) and seat_fit_names.csv (names and
@@ -88,6 +93,8 @@ SQL03 = os.path.join(ROOT, "tools", "snowflake", "03_assignments.sql")
 SQL04 = os.path.join(ROOT, "tools", "snowflake", "04_assigned_coverage.sql")
 SQL07 = os.path.join(ROOT, "tools", "snowflake", "07_overlap_gap.sql")
 SQL08 = os.path.join(ROOT, "tools", "snowflake", "08_seat_fit.sql")
+SQL09 = os.path.join(ROOT, "tools", "snowflake", "09_layout.sql")
+SQL09X = os.path.join(ROOT, "tools", "snowflake", "09_layout_export.sql")
 EDITS = os.path.join(ROOT, "data", "safe", "03_edits.sql")
 GEO_DIR = os.path.join(ROOT, "data", "safe", "geo")
 MAPS_DIR = os.path.join(ROOT, "data", "safe", "maps")
@@ -359,6 +366,45 @@ def fetch_seat(conn, scenario, sql08, split):
         print(f"{scenario}: SEAT OUTPUT NOT WRITTEN, 08's must-be-zero checks not 0: " + "; ".join(bad))
         return None
     return {"result": res, "fit": query_cols(conn, f"SELECT * FROM {DB}.td_seat_fit WHERE scenario = '{scenario}'")}
+
+
+def fetch_layout(conn, scenario, sql09, split):
+    """Run 09 for `scenario` (right after 07, in the same session): its masked result (every scenario in TD_LAYOUT) as (columns, rows), or None.
+    The maps do not need the layout: a failure or a MUST_BE_ZERO row not 0 is a WARNING and the run goes on (a result with a failing check is still returned,
+    it is masked and names the check)."""
+    try:
+        res = run_sql(conn, scenario_sql(sql09, scenario), split)
+        bad = [] if res is None else gap_failures(res, ("N",), lambda r: f"{r['SCENARIO']} {r['ITEM']}")
+    except Exception as e:                       # a Snowflake error or a result of another shape: no layout for this scenario, the rest of the run is fine
+        print(f"{scenario}: WARNING: 09_layout.sql failed, no layout rows for it: {e!r}", flush=True)
+        return None
+    if res is None:
+        print(f"{scenario}: WARNING: 09_layout.sql gave no result, no layout rows for it", flush=True)
+        return None
+    if bad:
+        print(f"{scenario}: WARNING: 09's must-be-zero checks not 0: " + "; ".join(bad), flush=True)
+    return res
+
+
+def fetch_layout_names(conn, sql09x, split):
+    """Run 09_layout_export.sql (every scenario in TD_LAYOUT, once): (columns, rows) with names and home addresses, or None after a WARNING."""
+    try:
+        res = run_sql(conn, sql09x, split)
+    except Exception as e:
+        print(f"WARNING: 09_layout_export.sql failed, no layout_names.csv: {e}", flush=True)
+        return None
+    if res is None:
+        print("WARNING: 09_layout_export.sql gave no result, no layout_names.csv", flush=True)
+    return res
+
+
+def write_plain_csv(path, result):
+    """(columns, rows) as one CSV, rows as the query gave them (the layout already holds every scenario, each row once).  The path."""
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(result[0])
+        w.writerows(result[1])
+    return path
 
 
 # Area-adjusted load (owner, 2026-11-18: "the larger your territory is by area the more opportunity you're allowed to have
@@ -1360,6 +1406,14 @@ def main(argv=None):
             sql07 = f.read()
     else:
         print("07_overlap_gap.sql is not in this checkout: no overlap and gap output")
+    sql09 = sql09x = None
+    if os.path.exists(SQL09) and os.path.exists(SQL09X):
+        with open(SQL09, encoding="utf-8") as f:
+            sql09 = f.read()
+        with open(SQL09X, encoding="utf-8") as f:
+            sql09x = f.read()
+    else:
+        print("09_layout.sql or 09_layout_export.sql is not in this checkout: no territory layout")
     edits = None
     if os.path.exists(EDITS):
         with open(EDITS, encoding="utf-8") as f:
@@ -1371,7 +1425,7 @@ def main(argv=None):
     out = os.path.join(MAPS_DIR, datetime.datetime.now().strftime("%Y-%m-%d-%H%M") + run_suffix(exclude))
     os.makedirs(out, exist_ok=True)
     jobs = args.jobs or max(1, min((os.cpu_count() or 2) - 1, 8))   # ponytail: 8 at most, each worker holds the shapes
-    send = []
+    send, layout, lay_send, lay_screen = [], None, [], []
     t0, refused, futs, pool, n_pages, started, gaps, adj, sales = time.time(), [], {}, None, None, {}, {}, None, None
     with connect() as conn:
         for name in chosen:
@@ -1383,6 +1437,8 @@ def main(argv=None):
             gap = fetch_gap(conn, name, sql07, split_statements) if sql07 else None   # right after 04: 07 reads its temp tables
             if sql07 and gap is None:
                 refused.append(name + " (gap output only)")
+            if gap and sql09:                   # right after 07, before 08: 09 reads TD_GAP_CELL and TD_GAP_PERSON as 07 left them; a failure is a WARNING
+                layout = fetch_layout(conn, name, sql09, split_statements) or layout
             if gap:                             # the dashboard's today views and sales: 04's tables are this scenario's until the next 04
                 gap.update(fetch_today(conn, name))
                 if gap["nokey"]:
@@ -1429,6 +1485,11 @@ def main(argv=None):
                 gaps[name] = (gd, skipped, gap)
                 for lo, hi in chunks(len(gap_all(geo, gd))):
                     futs[name + "_gaps", lo] = submit(draw_gap_chunk, name, gd, lo, hi)
+        if layout:                              # the last 09 run saw every scenario in the table; the export is the one flat file of all of them
+            lay_names = fetch_layout_names(conn, sql09x, split_statements)
+            lay_send.append(write_plain_csv(os.path.join(out, "layout_summary.csv"), layout))
+            if lay_names:
+                lay_screen.append(write_plain_csv(os.path.join(out, "layout_names.csv"), lay_names))
     maps, per = [s for s in chosen if s in started], {}
     for name in maps:
         parts = sorted(futs[k].result() for k in futs if k[0] == name)
@@ -1445,8 +1506,9 @@ def main(argv=None):
     if gaps:
         send = write_gap_csvs(out, {name: gap for name, (_, _, gap) in gaps.items()})
         send += [write_dedup_csv(os.path.join(out, f), {name: gap[k] for name, (_, _, gap) in gaps.items()}) for k, f in TODAY_FILES.items()]
+    send += lay_send
     seats = {name: gd.seat for name, (gd, _, _) in gaps.items() if gd.seat}
-    screen = []
+    screen = list(lay_screen)
     if seats:
         masked, names_csv = write_seat_csvs(out, seats)
         send.append(masked)
@@ -1471,7 +1533,8 @@ def main(argv=None):
     if screen:
         print("names and sales: your screen only:")
         for p in screen:
-            print(f"  {os.path.abspath(p)}" + ("   (the dashboard: open it in Chrome)" if p.endswith("dashboard.html") else ""))
+            print(f"  {os.path.abspath(p)}" + ("   (the dashboard: open it in Chrome)" if p.endswith("dashboard.html") else
+                                                 "   (the flat layout of every scenario, names and home addresses: screen only)" if p.endswith("layout_names.csv") else ""))
     return 1 if refused else 0
 
 

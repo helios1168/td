@@ -2245,3 +2245,23 @@ plain SUM never double counts:
   COUNTED section and `MUST_BE_ZERO` checks that tie the sum to the `TD_GAP_CELL` total per layout channel and for all.
 - **Worker's reading, not the owner's:** every layout channel's ZIP set takes the ZIPs held in WH or FI, so a ZIP held
   only in FI also gets a WH-layout row (blank primary original, FI columns filled).
+
+2026-12-16, one flat file of every scenario. Owner, 2026-12-16: "for each scenario are we only adding additional rows
+relevent for the scenario? this should all be one flat file". The session's design, built as written:
+- **One table, every scenario stacked.** `TD_LAYOUT` keeps the rows of every scenario run, each a complete layout at the
+  grain (SCENARIO × ORIGINAL_SOURCE × TERRITORY_ZIP × LAYOUT_CHANNEL), so one scenario sums on its own. A 09 run DELETEs
+  that scenario's rows and INSERTs them again (a scenario gate mismatch leaves the table alone); the table is created when
+  missing and made again, empty, when its columns differ (a CHECK row says so). The CLONE-per-scenario example is gone.
+- **CHANGED_VS_BASE, BASE_RESOLVED_WHOLESALER** (last two columns): against `SET base_scenario` (default `CA1_R105R`) on the
+  same source × ZIP × layout channel. Y when RESOLVED_WHOLESALER, RESOLVED_SOURCE or RESOLVED_STATUS differs, N when the same,
+  blank when the base is not in the table yet or the row has no base row. Set over the whole table after every run, so the
+  order of the runs does not matter.
+- **Summing rule:** filter one SCENARIO, then SUM(COUNTED_ESTIMATE); across scenarios the market is counted once per
+  scenario. The masked summary (SCENARIO first) reports every scenario in the table: rows, counted total, CHANGED_VS_BASE
+  counts and the counted $ affected, and the checks per scenario.
+- **One F5 export:** `09_layout_export.sql` exports every scenario (`SET scenario` blank), a scenario or channel name narrows it.
+  `scenario_maps.ps1` runs 09 right after 07 for each scenario (failure: a WARNING, the maps finish), then the export once:
+  `layout_summary.csv` (masked) and `layout_names.csv` (names and home addresses, screen only) in the run folder.
+- **Worker's reading, not the owner's:** a run whose scenario gate fails leaves `TD_LAYOUT` untouched (the session's text said
+  the rows are deleted then inserted; deleting first would erase good rows of a scenario on a mismatch); the summary of a
+  run covers all scenarios in the table, and `layout_summary.csv` is the last successful run's.

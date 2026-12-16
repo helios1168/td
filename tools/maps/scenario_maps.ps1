@@ -1,4 +1,6 @@
 # The scenario maps (issue #147): runs 03, 04 and 07 per scenario in one Snowflake login, then draws data\safe\maps\<run>\maps.pdf.
+# 09_layout.sql runs for each scenario right after 07 (a failure is a WARNING, the run goes on) and 09_layout_export.sql once at the end: the flat file of every scenario in TD_LAYOUT is
+# data\safe\maps\<run>\layout_names.csv (names and home addresses: your screen only), its masked summary layout_summary.csv.  -Scenario X updates X's rows and writes the file with every scenario in the table.
 # From the repo root:  .\tools\maps\scenario_maps.ps1 -List   |   -All   |   -Scenario CA1_R105N,CA2_R105N   (add -Divisions for the division pages)
 # The draft assignment (issue #152): -Draft results\draft\2026-11-19 [-Scenario ...] draws data\safe\maps\<run>\draft.pdf with names (no 03, 04 or 07).
 # The dashboard again, no Snowflake (#153): -DashboardOnly builds dashboard.html of the newest run folder again with this checkout's dashboard (the WH plan view,

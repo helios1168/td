@@ -3,25 +3,33 @@ use database ssdb_Integration;
 use schema lr_strategy;
 
 --The territory layout of the main-map channels, in the column layout of the IFA extract another team uses.  One Run All file, run after
---03, 04 and 07 of one scenario (for example .\tools\maps\scenario_maps.ps1 -Scenario CA1_R105R) and after 02 (td_holder_key).  It reads
---TD_GAP_CELL and TD_GAP_PERSON as 07 left them (both are permanent tables, so 09 may run in another session than 07), but the scenario
---must be the last one 07 ran: SET scenario is checked against the SCENARIO column of both tables, TD_GAP_CELL (all its rows) and TD_GAP_PERSON
---(at least one row).  If either differs, TD_LAYOUT is replaced by an empty table and the result shows the CHECK row SCENARIO MISMATCH with N 1
+--03, 04 and 07 of one scenario (scenario_maps.ps1 runs it for each scenario right after 07, and then 09_layout_export.sql once) and after 02
+--(td_holder_key).  It reads TD_GAP_CELL and TD_GAP_PERSON as 07 left them (both are permanent tables, so 09 may run in another session than 07),
+--but the scenario must be the last one 07 ran: SET scenario is checked against the SCENARIO column of both tables, TD_GAP_CELL (all its rows) and
+--TD_GAP_PERSON (at least one row).  If either differs, TD_LAYOUT is left as it is and the result shows the CHECK row SCENARIO MISMATCH with N 1
 --for each table that differs, the row naming it (GAP TABLE or PERSON TABLE).
 --A BLANK SET scenario (the default) means the scenario 07 last ran: the one scenario TD_GAP_CELL holds, then checked against TD_GAP_PERSON as
 --above.  If TD_GAP_CELL holds several or none, it is a SCENARIO MISMATCH row for each table, the ITEM "SET scenario blank and the gap table
---holds [CA1, CA2]" (or "person table"), and TD_LAYOUT is empty.  scenario_maps.ps1 only rewrites the SET lines of 03, 04 and 07, so leave it blank.
---The scenario used is the first column of TD_LAYOUT, SCENARIO, and a SETTINGS row of the result.  One scenario per build: TD_LAYOUT is replaced
---on each run.  To keep a copy per scenario (to stack them in Tableau or Excel), run one such statement after the build, without the semicolon:
---CREATE TABLE ssdb_integration.lr_strategy.td_layout_<scenario> CLONE ssdb_integration.lr_strategy.td_layout
---(CREATE OR REPLACE TABLE ... CLONE ... when the copy exists)
+--holds [CA1, CA2]" (or "person table"), and TD_LAYOUT is left as it is.  scenario_maps.ps1 rewrites the SET scenario line of 03, 04, 07 and 09.
+--ONE FLAT DATASET OF EVERY SCENARIO.  Owner, 2026-12-16: "for each scenario are we only adding additional rows relevent for the scenario? this should all be one flat file".
+--TD_LAYOUT keeps the rows of every scenario run, stacked, each scenario a COMPLETE layout at the grain below, so any one scenario sums on its own.
+--A run DELETEs that scenario's rows and INSERTs them again: the other scenarios stay, the order of the runs does not matter.
+--The table is made when it is missing and made again, empty, when its columns differ from the layout below (the other scenarios are then gone, a
+--CHECK row says so, build them again).  There is no table per scenario to keep.
+--THE SUMMING RULE: filter ONE SCENARIO, then SUM(COUNTED_ESTIMATE).  Summing across scenarios counts the market once per scenario.
+--CHANGED_VS_BASE and BASE_RESOLVED_WHOLESALER (the last two columns): SET base_scenario (default CA1_R105R) is the scenario to compare with.  A row is
+--Y when its RESOLVED_WHOLESALER, RESOLVED_SOURCE or RESOLVED_STATUS differs from the base scenario's row of the same ORIGINAL_SOURCE x TERRITORY_ZIP x
+--LAYOUT_CHANNEL, N when all three are the same (the base scenario's own rows are N), blank when the base scenario is not in the table yet or the row has no
+--base row.  BASE_RESOLVED_WHOLESALER is the base row's RESOLVED_WHOLESALER, for reading side by side.  Both are set over the whole table after each
+--run, so a scenario built before the base is filled in when the base is built.
+--The scenario used is the first column of TD_LAYOUT, SCENARIO, and a SETTINGS row of the result.
 --TD_LAYOUT HOLDS WHOLESALER NAMES AND HOME ADDRESSES (city, state, ZIP) and stays in Snowflake.  The one result is MASKED and safe to send: no
 --name, no home city, state or ZIP, only counts, dollars and rates.  09_layout_export.sql shows TD_LAYOUT for the owner's screen only.
 --TD_LAYOUT columns, in this order: SCENARIO, ORIGINAL_SOURCE, TERRITORY_ZIP, TERRITORY_CITY, TERRITORY_STATE, ORIGINAL_WHSLR_NM, ORIGINAL_HOME_CITY,
 --ORIGINAL_HOME_STATE, ORIGINAL_HOME_ZIP, RESOLVED_SOURCE, RESOLVED_WHOLESALER, RESOLVED_HOME_CITY, RESOLVED_HOME_STATE, RESOLVED_HOME_ZIP,
 --then our extras LAYOUT_CHANNEL (NATIONAL, WH or REGIONAL), RESOLVED_STATUS, ORIGINAL_WH_WHSLR, ORIGINAL_WH_HOME_CITY, ORIGINAL_WH_HOME_STATE,
 --ORIGINAL_WH_HOME_ZIP, ORIGINAL_FI_WHSLR, ORIGINAL_FI_HOME_CITY, ORIGINAL_FI_HOME_STATE, ORIGINAL_FI_HOME_ZIP, MM_OPP, then the subchannels
---MM_OPP_NATIONAL_CHASE, MM_OPP_WELLS_WH, MM_OPP_WELLS_FI, MM_OPP_WH, MM_OPP_FI, SUBCHANNELS, COUNTED_SOURCE and COUNTED_ESTIMATE.  All layout channels
+--MM_OPP_NATIONAL_CHASE, MM_OPP_WELLS_WH, MM_OPP_WELLS_FI, MM_OPP_WH, MM_OPP_FI, SUBCHANNELS, COUNTED_SOURCE, COUNTED_ESTIMATE, CHANGED_VS_BASE and BASE_RESOLVED_WHOLESALER.  All layout channels
 --are in the one table, so one run of this file builds the one dataset (the three channels, each with its subchannels as columns), and one run of
 --09_layout_export.sql exports it.
 --THE GRAIN (decided 2026-12-16): ONE ROW PER SCENARIO x ORIGINAL_SOURCE x TERRITORY_ZIP x LAYOUT_CHANNEL.  The territory holders are columns, not rows:
@@ -68,8 +76,10 @@ use schema lr_strategy;
 --  estimate in that layout channel on that ZIP for that fine channel, 0 when absent.  MM_OPP is their sum (a CHECK row counts the units where it
 --  is not, a NEW_DIST outside the five).  Which subchannels a layout channel holds is TD_GAP_CELL's CHANNEL rule (rule 1 for an OPEN cell), not
 --  re-derived here.  SUBCHANNELS lists the non-zero ones in that order, for example WH FI, NULL when none.  Like MM_OPP, once per row.
---Result, one row per part: SECTION, LAYOUT_CHANNEL, SOURCE, ITEM, N, N_ZIPS, MM_OPP, PCT, MUST_BE_ZERO.  SOURCE is ORIGINAL_SOURCE.
---  ROWS      N rows and N_ZIPS distinct ZIPs of TD_LAYOUT per layout channel x source (equal, one row per ZIP)
+--Result, one row per part, MASKED: SCENARIO, SECTION, LAYOUT_CHANNEL, SOURCE, ITEM, N, N_ZIPS, MM_OPP, PCT, MUST_BE_ZERO.  SOURCE is ORIGINAL_SOURCE.  It reports
+--  EVERY SCENARIO IN TD_LAYOUT (each with its own rows, so one run shows them side by side), the run's own parts (SETTINGS and the checks of this
+--  run's inputs) under the scenario it built.
+--  ROWS      N rows and N_ZIPS distinct ZIPs of TD_LAYOUT per scenario x layout channel x source (equal, one row per ZIP)
 --  PEOPLE    DISTINCT ORIGINALS and DISTINCT RESOLVED (a shared value counts as one), blank not counted
 --  STATUS    per RESOLVED_STATUS: N rows, N_ZIPS, MM_OPP, PCT of the layout channel x source's MM_OPP
 --  SUBCHANNEL  per layout channel x source x subchannel (ITEM is the column suffix, for example WELLS_FI): N_ZIPS the ZIPs with a non-zero
@@ -77,15 +87,19 @@ use schema lr_strategy;
 --  HOME      N rows with a home found (a city, state or ZIP), PCT of the rows with an original, and of the rows with one resolved person
 --            (ASSIGNED or HELD)
 --  CITY      N rows with a TERRITORY_CITY, PCT of the rows
---  COUNTED   SOURCE is SET counted_source.  Per emitted layout channel and for ALL of them (LAYOUT_CHANNEL ALL), two rows: SUM COUNTED_ESTIMATE
---            (MM_OPP the plain sum over the rows of TD_LAYOUT) and TD_GAP_CELL TOTAL (MM_OPP the cells of that estimate, an OPEN cell in its
---            layout channel)
---  SETTINGS  the layout channels emitted, the scenario used (and whether SET scenario was blank)
---  CHECK     MUST_BE_ZERO 1 rows must have N 0: SCENARIO MISMATCH (SET scenario against each gap table, one row per table), TD_GAP_PERSON rows of
---            another scenario, TD_LAYOUT has no rows, a ZIP x layout channel with two different resolved values across sources, a resolved key
---            with no name (not in td_holder_key and td_assignments), units whose MM_OPP is not the sum of the five subchannels, a row twice at the grain, SUM(COUNTED_ESTIMATE)
---            not the TD_GAP_CELL total of that estimate (one row per layout channel and one for all of them, also N 1 when the scenario check fails).  Information rows (MUST_BE_ZERO 0): NO city_tbl (N 1 when TERRITORY_CITY
---            is NULL on every row), ZIP x territory channel with 2 or more holders.
+--  COUNTED   SOURCE is SET counted_source.  Per scenario, per layout channel and for ALL of them (LAYOUT_CHANNEL ALL), SUM COUNTED_ESTIMATE
+--            (MM_OPP the plain sum over that scenario's rows: the scenario's counted total), and for the scenario this run built also TD_GAP_CELL TOTAL
+--            (MM_OPP the cells of that estimate, an OPEN cell in its layout channel)
+--  CHANGED   per scenario x layout channel (and ALL), per CHANGED_VS_BASE value (Y, N or (BLANK)): N rows, N_ZIPS, MM_OPP the SUM of COUNTED_ESTIMATE of
+--            those rows (the dollars affected), PCT of the layout channel's counted total
+--  SETTINGS  the layout channels emitted, the scenario used (and whether SET scenario was blank), the base scenario (and whether it is in TD_LAYOUT)
+--  CHECK     MUST_BE_ZERO 1 rows must have N 0.  Per scenario in TD_LAYOUT: a ZIP x layout channel with two different resolved values across sources,
+--            units whose MM_OPP is not the sum of the five subchannels, a row twice at the grain, rows with another COUNTED_SOURCE than SET counted_source.
+--            For the scenario this run built: SCENARIO MISMATCH (SET scenario against each gap table, one row per table), TD_GAP_PERSON rows of
+--            another scenario, TD_LAYOUT has no rows of the scenario, a resolved key with no name (not in td_holder_key and td_assignments),
+--            SUM(COUNTED_ESTIMATE) not the TD_GAP_CELL total of that estimate (one row per layout channel and one for all of them, also N 1 when the
+--            scenario check fails).  Information rows (MUST_BE_ZERO 0): NO city_tbl (N 1 when TERRITORY_CITY is NULL on every row), ZIP x territory
+--            channel with 2 or more holders, TD_LAYOUT made again because its columns differed (N 1, the other scenarios are gone).
 
 SET scenario        = '';
 SET layout_channels = 'NATIONAL WH REGIONAL';
@@ -99,6 +113,7 @@ SET eqh_addr_tbl    = 'ssdb_integration.lr_strategy.EQH_WH_ADDR';
 SET counted_source  = 'CRBG';
 SET city_tbl        = '';
 SET layout_tbl      = 'ssdb_integration.lr_strategy.td_layout';
+SET base_scenario   = 'CA1_R105R';
 SET city_src        = COALESCE(NULLIF(TRIM($city_tbl), ''), 'ssdb_integration.lr_strategy.tmp_l_city0');
 
 --0 an empty city table, read when city_tbl is empty
@@ -312,8 +327,8 @@ FROM ssdb_integration.lr_strategy.tmp_l_unit u
 LEFT JOIN ssdb_integration.lr_strategy.tmp_l_o w ON w.source = u.source AND w.zip_code = u.zip_code AND w.ch = 'WH'
 LEFT JOIN ssdb_integration.lr_strategy.tmp_l_o f ON f.source = u.source AND f.zip_code = u.zip_code AND f.ch = 'FI';
 
---14c the layout
-CREATE OR REPLACE TABLE IDENTIFIER($layout_tbl) AS
+--14c this run's rows of the scenario (the base columns are set in 14f, over the whole table)
+CREATE OR REPLACE TEMPORARY TABLE ssdb_integration.lr_strategy.tmp_l_new AS
 SELECT (SELECT sc FROM ssdb_integration.lr_strategy.tmp_l_sc) AS scenario, u.source AS original_source, u.zip_code AS territory_zip, ci.city AS territory_city, u.st AS territory_state,
        CASE WHEN u.ufi = 1 THEN u.f_nm ELSE u.w_nm END AS original_whslr_nm,
        CASE WHEN u.ufi = 1 THEN u.f_city ELSE u.w_city END AS original_home_city,
@@ -331,7 +346,8 @@ SELECT (SELECT sc FROM ssdb_integration.lr_strategy.tmp_l_sc) AS scenario, u.sou
        NULLIF(TRIM(CASE WHEN u.o_nc <> 0 THEN 'NATIONAL_CHASE ' ELSE '' END || CASE WHEN u.o_wwh <> 0 THEN 'WELLS_WH ' ELSE '' END
                    || CASE WHEN u.o_wfi <> 0 THEN 'WELLS_FI ' ELSE '' END || CASE WHEN u.o_wh <> 0 THEN 'WH ' ELSE '' END
                    || CASE WHEN u.o_fi <> 0 THEN 'FI ' ELSE '' END), '') AS subchannels,
-       cs.cs AS counted_source, CASE WHEN u.source = cs.cs THEN u.mm_opp ELSE 0 END AS counted_estimate
+       cs.cs AS counted_source, CASE WHEN u.source = cs.cs THEN u.mm_opp ELSE 0 END AS counted_estimate,
+       CAST(NULL AS VARCHAR) AS changed_vs_base, CAST(NULL AS VARCHAR) AS base_resolved_wholesaler
 FROM ssdb_integration.lr_strategy.tmp_l_uo u
 CROSS JOIN ssdb_integration.lr_strategy.tmp_l_cs cs
 LEFT JOIN ssdb_integration.lr_strategy.tmp_l_res r ON r.source = u.source AND r.zip_code = u.zip_code AND r.lc = u.lc
@@ -340,104 +356,170 @@ LEFT JOIN ssdb_integration.lr_strategy.tmp_l_home1 r1 ON r1.src = r.rsource AND 
 LEFT JOIN ssdb_integration.lr_strategy.tmp_l_home2 r2 ON r2.src = r.rsource AND r2.fk = fr.fk
 LEFT JOIN ssdb_integration.lr_strategy.tmp_l_city ci ON ci.zip_code = u.zip_code;
 
---15 the one result, masked
+--14d the table's columns against the layout's: HAS_TBL 1 when TD_LAYOUT exists, SAME 1 when its columns are these, in this order
+CREATE OR REPLACE TEMPORARY TABLE ssdb_integration.lr_strategy.tmp_l_sch AS
+SELECT CASE WHEN COUNT(*) = 0 THEN 0 ELSE 1 END AS has_tbl,
+       CASE WHEN UPPER(LISTAGG(column_name, ',') WITHIN GROUP (ORDER BY ordinal_position)) =
+                 'SCENARIO,ORIGINAL_SOURCE,TERRITORY_ZIP,TERRITORY_CITY,TERRITORY_STATE,ORIGINAL_WHSLR_NM,ORIGINAL_HOME_CITY,ORIGINAL_HOME_STATE,ORIGINAL_HOME_ZIP,RESOLVED_SOURCE,RESOLVED_WHOLESALER,RESOLVED_HOME_CITY,RESOLVED_HOME_STATE,RESOLVED_HOME_ZIP,LAYOUT_CHANNEL,RESOLVED_STATUS,ORIGINAL_WH_WHSLR,ORIGINAL_WH_HOME_CITY,ORIGINAL_WH_HOME_STATE,ORIGINAL_WH_HOME_ZIP,ORIGINAL_FI_WHSLR,ORIGINAL_FI_HOME_CITY,ORIGINAL_FI_HOME_STATE,ORIGINAL_FI_HOME_ZIP,MM_OPP,MM_OPP_NATIONAL_CHASE,MM_OPP_WELLS_WH,MM_OPP_WELLS_FI,MM_OPP_WH,MM_OPP_FI,SUBCHANNELS,COUNTED_SOURCE,COUNTED_ESTIMATE,CHANGED_VS_BASE,BASE_RESOLVED_WHOLESALER' THEN 1 ELSE 0 END AS same
+FROM ssdb_integration.information_schema.columns
+WHERE UPPER(table_schema) = UPPER(SPLIT_PART($layout_tbl, '.', 2)) AND UPPER(table_name) = UPPER(SPLIT_PART($layout_tbl, '.', 3));
+
+--14e a table with other columns is dropped (its rows are gone, run the scenarios again), a missing one is made, and the scenario's rows are replaced
+--when the scenario gate holds (a mismatch leaves the table as it is, and the CHECK row says so)
+SET drop_tbl = (SELECT CASE WHEN has_tbl = 1 AND same = 0 THEN $layout_tbl ELSE 'ssdb_integration.lr_strategy.tmp_l_none' END AS v FROM ssdb_integration.lr_strategy.tmp_l_sch);
+DROP TABLE IF EXISTS IDENTIFIER($drop_tbl);
+CREATE TABLE IF NOT EXISTS IDENTIFIER($layout_tbl) AS SELECT * FROM ssdb_integration.lr_strategy.tmp_l_new WHERE 1 = 0;
+DELETE FROM IDENTIFIER($layout_tbl)
+WHERE scenario = (SELECT sc FROM ssdb_integration.lr_strategy.tmp_l_sc) AND (SELECT MIN(ok) FROM ssdb_integration.lr_strategy.tmp_l_scen) = 1;
+INSERT INTO IDENTIFIER($layout_tbl) SELECT * FROM ssdb_integration.lr_strategy.tmp_l_new;
+
+--14f the base comparison, over the whole table after every run, so the order in which the scenarios run does not matter: no base row to compare with is blank
+UPDATE IDENTIFIER($layout_tbl) SET changed_vs_base = NULL, base_resolved_wholesaler = NULL;
+UPDATE IDENTIFIER($layout_tbl) SET base_resolved_wholesaler = b.b_wh,
+    changed_vs_base = CASE WHEN resolved_wholesaler IS NOT DISTINCT FROM b.b_wh AND resolved_source IS NOT DISTINCT FROM b.b_src
+                            AND resolved_status IS NOT DISTINCT FROM b.b_status THEN 'N' ELSE 'Y' END
+FROM (SELECT original_source AS b_source, territory_zip AS b_zip, layout_channel AS b_lc, resolved_wholesaler AS b_wh, resolved_source AS b_src,
+             resolved_status AS b_status
+      FROM IDENTIFIER($layout_tbl) WHERE scenario = UPPER(TRIM($base_scenario))) b
+WHERE original_source = b.b_source AND territory_zip = b.b_zip AND layout_channel = b.b_lc;
+
+--15 the one result, masked: every scenario in TD_LAYOUT (SCENARIO first), the run's own checks under the scenario it built
 WITH
 l AS (SELECT * FROM IDENTIFIER($layout_tbl)),
-z AS (SELECT layout_channel, original_source, territory_zip, resolved_status, mm_opp, mm_opp_national_chase, mm_opp_wells_wh, mm_opp_wells_fi,
+cur AS (SELECT COALESCE(sc, '(NONE)') AS scenario FROM ssdb_integration.lr_strategy.tmp_l_sc),
+scs AS (SELECT scenario FROM l UNION SELECT scenario FROM cur),
+z AS (SELECT scenario, layout_channel, original_source, territory_zip, resolved_status, mm_opp, mm_opp_national_chase, mm_opp_wells_wh, mm_opp_wells_fi,
              mm_opp_wh, mm_opp_fi FROM l),
-zu AS (SELECT layout_channel, original_source, 'NATIONAL_CHASE' AS sub, mm_opp_national_chase AS opp FROM z
-       UNION ALL SELECT layout_channel, original_source, 'WELLS_WH', mm_opp_wells_wh FROM z
-       UNION ALL SELECT layout_channel, original_source, 'WELLS_FI', mm_opp_wells_fi FROM z
-       UNION ALL SELECT layout_channel, original_source, 'WH', mm_opp_wh FROM z
-       UNION ALL SELECT layout_channel, original_source, 'FI', mm_opp_fi FROM z),
-h AS (SELECT layout_channel, original_source, COUNT(*) AS n, COUNT(DISTINCT territory_zip) AS n_zips,
+zu AS (SELECT scenario, layout_channel, original_source, 'NATIONAL_CHASE' AS sub, mm_opp_national_chase AS opp FROM z
+       UNION ALL SELECT scenario, layout_channel, original_source, 'WELLS_WH', mm_opp_wells_wh FROM z
+       UNION ALL SELECT scenario, layout_channel, original_source, 'WELLS_FI', mm_opp_wells_fi FROM z
+       UNION ALL SELECT scenario, layout_channel, original_source, 'WH', mm_opp_wh FROM z
+       UNION ALL SELECT scenario, layout_channel, original_source, 'FI', mm_opp_fi FROM z),
+h AS (SELECT scenario, layout_channel, original_source, COUNT(*) AS n, COUNT(DISTINCT territory_zip) AS n_zips,
              COUNT(original_whslr_nm) AS n_o, COUNT(DISTINCT original_whslr_nm) AS d_o, COUNT(DISTINCT resolved_wholesaler) AS d_r,
              COUNT(CASE WHEN COALESCE(original_home_city, original_home_state, original_home_zip) IS NOT NULL THEN 1 END) AS n_oh,
              COUNT(CASE WHEN resolved_status IN ('ASSIGNED', 'HELD') THEN 1 END) AS n_r,
              COUNT(CASE WHEN resolved_status IN ('ASSIGNED', 'HELD')
                          AND COALESCE(resolved_home_city, resolved_home_state, resolved_home_zip) IS NOT NULL THEN 1 END) AS n_rh,
              COUNT(territory_city) AS n_c
-      FROM l GROUP BY layout_channel, original_source),
-zt AS (SELECT layout_channel, original_source, SUM(mm_opp) AS opp FROM z GROUP BY layout_channel, original_source),
-zs AS (SELECT layout_channel, original_source, resolved_status, COUNT(*) AS n_zips, SUM(mm_opp) AS opp
-       FROM z GROUP BY layout_channel, original_source, resolved_status),
-ls AS (SELECT layout_channel, original_source, resolved_status, COUNT(*) AS n
-       FROM l GROUP BY layout_channel, original_source, resolved_status),
-lg AS (SELECT layout_channel, SUM(counted_estimate) AS got FROM l GROUP BY layout_channel),
+      FROM l GROUP BY scenario, layout_channel, original_source),
+zt AS (SELECT scenario, layout_channel, original_source, SUM(mm_opp) AS opp FROM z GROUP BY scenario, layout_channel, original_source),
+zs AS (SELECT scenario, layout_channel, original_source, resolved_status, COUNT(*) AS n_zips, SUM(mm_opp) AS opp
+       FROM z GROUP BY scenario, layout_channel, original_source, resolved_status),
+ls AS (SELECT scenario, layout_channel, original_source, resolved_status, COUNT(*) AS n
+       FROM l GROUP BY scenario, layout_channel, original_source, resolved_status),
+lg AS (SELECT scenario, layout_channel, SUM(counted_estimate) AS got FROM l GROUP BY scenario, layout_channel),
 cg AS (SELECT lc AS layout_channel, SUM(mm_opp) AS want FROM ssdb_integration.lr_strategy.tmp_l_cell
        WHERE source = (SELECT cs FROM ssdb_integration.lr_strategy.tmp_l_cs) GROUP BY lc),
-ct AS (SELECT m.lc AS layout_channel, COALESCE(lg.got, 0) AS got, COALESCE(cg.want, 0) AS want
-       FROM ssdb_integration.lr_strategy.tmp_l_lc m
-       LEFT JOIN lg ON lg.layout_channel = m.lc LEFT JOIN cg ON cg.layout_channel = m.lc
+ctc AS (SELECT s.scenario, s.layout_channel, COALESCE(lg.got, 0) AS got,
+               CASE WHEN s.scenario = (SELECT scenario FROM cur) THEN COALESCE(cg.want, 0) END AS want
+        FROM (SELECT scenario, layout_channel FROM lg
+              UNION SELECT c.scenario, m.lc FROM cur c JOIN ssdb_integration.lr_strategy.tmp_l_lc m ON 1 = 1) s
+        LEFT JOIN lg ON lg.scenario = s.scenario AND lg.layout_channel = s.layout_channel
+        LEFT JOIN cg ON cg.layout_channel = s.layout_channel),
+ct AS (SELECT scenario, layout_channel, got, want FROM ctc
        UNION ALL
-       SELECT 'ALL', COALESCE((SELECT SUM(got) FROM lg), 0), COALESCE((SELECT SUM(want) FROM cg), 0))
-SELECT 'ROWS' AS section, layout_channel, original_source AS source, 'ROWS' AS item, n, n_zips,
+       SELECT scenario, 'ALL', SUM(got), CASE WHEN MIN(want) IS NULL THEN NULL ELSE SUM(want) END FROM ctc GROUP BY scenario),
+lx AS (SELECT scenario, layout_channel, territory_zip, COALESCE(changed_vs_base, '(BLANK)') AS cv, counted_estimate FROM l
+       UNION ALL SELECT scenario, 'ALL', territory_zip, COALESCE(changed_vs_base, '(BLANK)'), counted_estimate FROM l),
+cx AS (SELECT scenario, layout_channel, cv, COUNT(*) AS n, COUNT(DISTINCT territory_zip) AS n_zips, SUM(counted_estimate) AS opp
+       FROM lx GROUP BY scenario, layout_channel, cv)
+SELECT scenario, 'ROWS' AS section, layout_channel, original_source AS source, 'ROWS' AS item, n, n_zips,
        CAST(NULL AS DOUBLE) AS mm_opp, CAST(NULL AS DOUBLE) AS pct, 0 AS must_be_zero
 FROM h
 UNION ALL
-SELECT 'PEOPLE', layout_channel, original_source, 'DISTINCT ORIGINALS', d_o, NULL, NULL, NULL, 0 FROM h
+SELECT scenario, 'PEOPLE', layout_channel, original_source, 'DISTINCT ORIGINALS', d_o, NULL, NULL, NULL, 0 FROM h
 UNION ALL
-SELECT 'PEOPLE', layout_channel, original_source, 'DISTINCT RESOLVED', d_r, NULL, NULL, NULL, 0 FROM h
+SELECT scenario, 'PEOPLE', layout_channel, original_source, 'DISTINCT RESOLVED', d_r, NULL, NULL, NULL, 0 FROM h
 UNION ALL
-SELECT 'STATUS', zs.layout_channel, zs.original_source, zs.resolved_status, ls.n, zs.n_zips, zs.opp, 100 * zs.opp / NULLIF(zt.opp, 0), 0
+SELECT zs.scenario, 'STATUS', zs.layout_channel, zs.original_source, zs.resolved_status, ls.n, zs.n_zips, zs.opp, 100 * zs.opp / NULLIF(zt.opp, 0), 0
 FROM zs
-JOIN ls ON ls.layout_channel = zs.layout_channel AND ls.original_source = zs.original_source AND ls.resolved_status = zs.resolved_status
-JOIN zt ON zt.layout_channel = zs.layout_channel AND zt.original_source = zs.original_source
+JOIN ls ON ls.scenario = zs.scenario AND ls.layout_channel = zs.layout_channel AND ls.original_source = zs.original_source
+       AND ls.resolved_status = zs.resolved_status
+JOIN zt ON zt.scenario = zs.scenario AND zt.layout_channel = zs.layout_channel AND zt.original_source = zs.original_source
 UNION ALL
-SELECT 'SUBCHANNEL', layout_channel, original_source, sub, NULL, COUNT(*), SUM(opp), NULL, 0
-FROM zu WHERE opp <> 0 GROUP BY layout_channel, original_source, sub
+SELECT scenario, 'SUBCHANNEL', layout_channel, original_source, sub, NULL, COUNT(*), SUM(opp), NULL, 0
+FROM zu WHERE opp <> 0 GROUP BY scenario, layout_channel, original_source, sub
 UNION ALL
-SELECT 'HOME', layout_channel, original_source, 'ORIGINAL HOME FOUND (PCT OF ROWS WITH AN ORIGINAL)', n_oh, NULL, NULL, 100 * n_oh / NULLIF(n_o, 0), 0 FROM h
+SELECT scenario, 'HOME', layout_channel, original_source, 'ORIGINAL HOME FOUND (PCT OF ROWS WITH AN ORIGINAL)', n_oh, NULL, NULL, 100 * n_oh / NULLIF(n_o, 0), 0 FROM h
 UNION ALL
-SELECT 'HOME', layout_channel, original_source, 'RESOLVED HOME FOUND (PCT OF ROWS WITH ONE RESOLVED PERSON)', n_rh, NULL, NULL, 100 * n_rh / NULLIF(n_r, 0), 0 FROM h
+SELECT scenario, 'HOME', layout_channel, original_source, 'RESOLVED HOME FOUND (PCT OF ROWS WITH ONE RESOLVED PERSON)', n_rh, NULL, NULL, 100 * n_rh / NULLIF(n_r, 0), 0 FROM h
 UNION ALL
-SELECT 'CITY', layout_channel, original_source, 'TERRITORY_CITY FILLED (PCT OF ROWS)', n_c, NULL, NULL, 100 * n_c / NULLIF(n, 0), 0 FROM h
+SELECT scenario, 'CITY', layout_channel, original_source, 'TERRITORY_CITY FILLED (PCT OF ROWS)', n_c, NULL, NULL, 100 * n_c / NULLIF(n, 0), 0 FROM h
 UNION ALL
-SELECT 'COUNTED', layout_channel, (SELECT cs FROM ssdb_integration.lr_strategy.tmp_l_cs), 'SUM COUNTED_ESTIMATE', NULL, NULL, got, NULL, 0 FROM ct
+SELECT scenario, 'COUNTED', layout_channel, (SELECT cs FROM ssdb_integration.lr_strategy.tmp_l_cs), 'SUM COUNTED_ESTIMATE', NULL, NULL, got, NULL, 0 FROM ct
 UNION ALL
-SELECT 'COUNTED', layout_channel, (SELECT cs FROM ssdb_integration.lr_strategy.tmp_l_cs), 'TD_GAP_CELL TOTAL', NULL, NULL, want, NULL, 0 FROM ct
+SELECT scenario, 'COUNTED', layout_channel, (SELECT cs FROM ssdb_integration.lr_strategy.tmp_l_cs), 'TD_GAP_CELL TOTAL', NULL, NULL, want, NULL, 0 FROM ct WHERE want IS NOT NULL
 UNION ALL
-SELECT 'SETTINGS', NULL, NULL, 'LAYOUT_CHANNELS: ' || UPPER(TRIM($layout_channels)), NULL, NULL, NULL, NULL, 0 FROM (SELECT 1 AS one)
+SELECT scenario, 'CHANGED', layout_channel, (SELECT cs FROM ssdb_integration.lr_strategy.tmp_l_cs), 'CHANGED_VS_BASE ' || cv, n, n_zips, opp,
+       100 * opp / NULLIF(SUM(opp) OVER (PARTITION BY scenario, layout_channel), 0), 0
+FROM cx
 UNION ALL
-SELECT 'SETTINGS', NULL, NULL, 'SCENARIO: ' || COALESCE(sc, '(NONE)') || CASE WHEN UPPER(TRIM($scenario)) = '' THEN ' (SET scenario blank, read from the gap table)' ELSE '' END,
+SELECT scenario, 'SETTINGS', NULL, NULL, 'LAYOUT_CHANNELS: ' || UPPER(TRIM($layout_channels)), NULL, NULL, NULL, NULL, 0 FROM cur
+UNION ALL
+SELECT scenario, 'SETTINGS', NULL, NULL, 'SCENARIO: ' || COALESCE(sc, '(NONE)') || CASE WHEN UPPER(TRIM($scenario)) = '' THEN ' (SET scenario blank, read from the gap table)' ELSE '' END,
        NULL, NULL, NULL, NULL, 0
-FROM ssdb_integration.lr_strategy.tmp_l_sc
+FROM cur JOIN ssdb_integration.lr_strategy.tmp_l_sc ON 1 = 1
 UNION ALL
-SELECT 'CHECK', NULL, NULL,
+SELECT scenario, 'SETTINGS', NULL, NULL, 'BASE_SCENARIO: ' || UPPER(TRIM($base_scenario))
+       || CASE WHEN (SELECT COUNT(*) FROM l WHERE scenario = UPPER(TRIM($base_scenario))) > 0 THEN ' (IN TD_LAYOUT)' ELSE ' (NOT IN TD_LAYOUT YET: CHANGED_VS_BASE BLANK)' END,
+       NULL, NULL, NULL, NULL, 0
+FROM cur
+UNION ALL
+SELECT c.scenario, 'CHECK', NULL, NULL,
        'SCENARIO MISMATCH: ' || CASE WHEN want IS NULL THEN 'SET scenario blank and the ' || LOWER(tbl) || ' holds [' || COALESCE(lst, '') || ']'
                                      ELSE 'SET [' || want || '] ' || tbl || ' [' || got || ']' END, 1 - ok, NULL, NULL, NULL, 1
-FROM ssdb_integration.lr_strategy.tmp_l_scen
+FROM ssdb_integration.lr_strategy.tmp_l_scen JOIN cur c ON 1 = 1
 UNION ALL
-SELECT 'CHECK', NULL, NULL, 'TD_GAP_PERSON ROWS OF ANOTHER SCENARIO', COUNT(CASE WHEN COALESCE(UPPER(TRIM(scenario)), '') <> (SELECT sc FROM ssdb_integration.lr_strategy.tmp_l_sc) THEN 1 END),
-       NULL, NULL, NULL, 1
-FROM IDENTIFIER($person_tbl)
+SELECT scenario, 'CHECK', NULL, NULL, 'TD_GAP_PERSON ROWS OF ANOTHER SCENARIO',
+       (SELECT COUNT(CASE WHEN COALESCE(UPPER(TRIM(scenario)), '') <> (SELECT sc FROM ssdb_integration.lr_strategy.tmp_l_sc) THEN 1 END)
+        FROM IDENTIFIER($person_tbl)), NULL, NULL, NULL, 1
+FROM cur
 UNION ALL
-SELECT 'CHECK', NULL, NULL, 'TD_LAYOUT HAS NO ROWS', CASE WHEN COUNT(*) = 0 THEN 1 ELSE 0 END, NULL, NULL, NULL, 1 FROM l
+SELECT c.scenario, 'CHECK', NULL, NULL, 'TD_LAYOUT HAS NO ROWS OF THE SCENARIO', CASE WHEN COUNT(l.scenario) = 0 THEN 1 ELSE 0 END, NULL, NULL, NULL, 1
+FROM cur c LEFT JOIN l ON l.scenario = c.scenario GROUP BY c.scenario
 UNION ALL
-SELECT 'CHECK', NULL, NULL, 'ZIP X LAYOUT CHANNEL WITH TWO RESOLVED VALUES ACROSS SOURCES', COUNT(*), NULL, NULL, NULL, 1
-FROM (SELECT layout_channel, territory_zip
-      FROM (SELECT DISTINCT layout_channel, territory_zip, COALESCE(resolved_wholesaler, '') AS r FROM l)
-      GROUP BY layout_channel, territory_zip HAVING COUNT(*) > 1)
+SELECT s.scenario, 'CHECK', NULL, NULL, 'ZIP X LAYOUT CHANNEL WITH TWO RESOLVED VALUES ACROSS SOURCES', COUNT(x.scenario), NULL, NULL, NULL, 1
+FROM scs s
+LEFT JOIN (SELECT scenario, layout_channel, territory_zip
+           FROM (SELECT DISTINCT scenario, layout_channel, territory_zip, COALESCE(resolved_wholesaler, '') AS r FROM l)
+           GROUP BY scenario, layout_channel, territory_zip HAVING COUNT(*) > 1) x ON x.scenario = s.scenario
+GROUP BY s.scenario
 UNION ALL
-SELECT 'CHECK', NULL, NULL, 'MM_OPP NOT THE SUM OF THE SUBCHANNELS', COUNT(*), NULL, NULL, NULL, 1
-FROM (SELECT DISTINCT layout_channel, original_source, territory_zip FROM l
-      WHERE ABS(mm_opp - (mm_opp_national_chase + mm_opp_wells_wh + mm_opp_wells_fi + mm_opp_wh + mm_opp_fi)) > 0.000001)
+SELECT s.scenario, 'CHECK', NULL, NULL, 'MM_OPP NOT THE SUM OF THE SUBCHANNELS', COUNT(x.scenario), NULL, NULL, NULL, 1
+FROM scs s
+LEFT JOIN (SELECT DISTINCT scenario, layout_channel, original_source, territory_zip FROM l
+           WHERE ABS(mm_opp - (mm_opp_national_chase + mm_opp_wells_wh + mm_opp_wells_fi + mm_opp_wh + mm_opp_fi)) > 0.000001) x ON x.scenario = s.scenario
+GROUP BY s.scenario
 UNION ALL
-SELECT 'CHECK', NULL, NULL, 'ROW TWICE AT THE GRAIN (SCENARIO, ORIGINAL_SOURCE, TERRITORY_ZIP, LAYOUT_CHANNEL)', COUNT(*), NULL, NULL, NULL, 1
-FROM (SELECT scenario, original_source, territory_zip, layout_channel FROM l
-      GROUP BY scenario, original_source, territory_zip, layout_channel HAVING COUNT(*) > 1)
+SELECT s.scenario, 'CHECK', NULL, NULL, 'ROW TWICE AT THE GRAIN (SCENARIO, ORIGINAL_SOURCE, TERRITORY_ZIP, LAYOUT_CHANNEL)', COUNT(x.scenario), NULL, NULL, NULL, 1
+FROM scs s
+LEFT JOIN (SELECT scenario, original_source, territory_zip, layout_channel FROM l
+           GROUP BY scenario, original_source, territory_zip, layout_channel HAVING COUNT(*) > 1) x ON x.scenario = s.scenario
+GROUP BY s.scenario
 UNION ALL
-SELECT 'CHECK', NULL, NULL, 'SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL OF THE ESTIMATE, LAYOUT CHANNEL ' || layout_channel,
+SELECT s.scenario, 'CHECK', NULL, NULL, 'ROWS WITH ANOTHER COUNTED_SOURCE THAN SET counted_source (BUILD THE SCENARIO AGAIN)', COUNT(x.scenario), NULL, NULL, NULL, 1
+FROM scs s
+LEFT JOIN (SELECT scenario FROM l WHERE counted_source <> (SELECT cs FROM ssdb_integration.lr_strategy.tmp_l_cs)) x ON x.scenario = s.scenario
+GROUP BY s.scenario
+UNION ALL
+SELECT scenario, 'CHECK', NULL, NULL, 'SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL OF THE ESTIMATE, LAYOUT CHANNEL ' || layout_channel,
        CASE WHEN ABS(got - want) > 0.000001 THEN 1 ELSE 0 END, NULL, NULL, NULL, 1
-FROM ct
+FROM ct WHERE want IS NOT NULL
 UNION ALL
-SELECT 'CHECK', NULL, NULL, 'RESOLVED KEY WITH NO NAME', COUNT(DISTINCT CASE WHEN wholesaler IS NULL THEN k END), NULL, NULL, NULL, 1
-FROM ssdb_integration.lr_strategy.tmp_l_who
+SELECT scenario, 'CHECK', NULL, NULL, 'RESOLVED KEY WITH NO NAME',
+       (SELECT COUNT(DISTINCT CASE WHEN wholesaler IS NULL THEN k END) FROM ssdb_integration.lr_strategy.tmp_l_who), NULL, NULL, NULL, 1
+FROM cur
 UNION ALL
-SELECT 'CHECK', NULL, NULL, 'NO city_tbl: TERRITORY_CITY IS NULL ON EVERY ROW (INFORMATION)', CASE WHEN NULLIF(TRIM($city_tbl), '') IS NULL THEN 1 ELSE 0 END,
+SELECT scenario, 'CHECK', NULL, NULL, 'NO city_tbl: TERRITORY_CITY IS NULL ON EVERY ROW (INFORMATION)', CASE WHEN NULLIF(TRIM($city_tbl), '') IS NULL THEN 1 ELSE 0 END,
        NULL, NULL, NULL, 0
-FROM (SELECT 1 AS one)
+FROM cur
 UNION ALL
-SELECT 'CHECK', NULL, NULL, 'ZIP X TERRITORY CHANNEL WITH 2 OR MORE HOLDERS (INFORMATION)', COUNT(*), NULL, NULL, NULL, 0
-FROM (SELECT source, zip_code, ch FROM ssdb_integration.lr_strategy.tmp_l_t GROUP BY source, zip_code, ch HAVING COUNT(*) > 1)
-ORDER BY section, layout_channel, source, item;
+SELECT scenario, 'CHECK', NULL, NULL, 'ZIP X TERRITORY CHANNEL WITH 2 OR MORE HOLDERS (INFORMATION)',
+       (SELECT COUNT(*) FROM (SELECT source, zip_code, ch FROM ssdb_integration.lr_strategy.tmp_l_t GROUP BY source, zip_code, ch HAVING COUNT(*) > 1)), NULL, NULL, NULL, 0
+FROM cur
+UNION ALL
+SELECT scenario, 'CHECK', NULL, NULL, 'TD_LAYOUT HAD OTHER COLUMNS AND WAS MADE AGAIN: THE OTHER SCENARIOS ARE GONE, BUILD THEM AGAIN (INFORMATION)',
+       CASE WHEN has_tbl = 1 AND same = 0 THEN 1 ELSE 0 END, NULL, NULL, NULL, 0
+FROM cur JOIN ssdb_integration.lr_strategy.tmp_l_sch ON 1 = 1
+ORDER BY scenario, section, layout_channel, source, item;

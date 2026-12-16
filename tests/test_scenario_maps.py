@@ -8,6 +8,7 @@ import io
 import itertools
 import os
 import pathlib
+import re
 import sys
 import tempfile
 
@@ -585,14 +586,35 @@ def _seat(names=NAMES):
     return sm.seat_prepare({"result": (SEAT_COLS, fake_seat_result()), "fit": (FIT_COLS, fake_fit())}, names, fake_load(), SEAT_KM2)
 
 
+LAYOUT_COLS = ["SCENARIO", "SECTION", "LAYOUT_CHANNEL", "SOURCE", "ITEM", "N", "N_ZIPS", "MM_OPP", "PCT", "MUST_BE_ZERO"]
+LAYOUT_NAMES_COLS = ["SCENARIO", "ORIGINAL_SOURCE", "TERRITORY_ZIP", "ORIGINAL_WHSLR_NM", "RESOLVED_WHOLESALER", "CHANGED_VS_BASE"]
+
+
+def fake_layout_result(sql, bad=False):
+    """09's masked result as the fake Snowflake gives it for the scenario in the SQL's `SET scenario` line (and the earlier ones, as the table holds them)."""
+    sc = re.search(r"SET scenario\s*=\s*'(\w*)'", sql).group(1)
+    return [(sc, "COUNTED", "ALL", "CRBG", "SUM COUNTED_ESTIMATE", None, None, 100.0, None, 0),
+            (sc, "CHECK", None, None, "ROW TWICE AT THE GRAIN", 3 if bad else 0, None, None, None, 1)]
+
+
 class GapConn(Conn):
     """07's result on execute_stream, the TD_GAP tables and the names on cursor().execute."""
-    def __init__(self, summary, seat=None, fit=None, person=None):
+    def __init__(self, summary, seat=None, fit=None, person=None, layout=None, layout_names=None):
         super().__init__([])
-        self.summary, self.seat, self.fit, self.person = summary, seat, fit, person
+        self.summary, self.seat, self.fit, self.person, self.layout, self.layout_names = summary, seat, fit, person, layout, layout_names
 
     def execute_stream(self, stream):
         self.streams.append(stream.read())
+        if "fake 09 export" in self.streams[-1]:            # 09_layout_export.sql: every scenario of the flat table, names and addresses
+            if isinstance(self.layout_names, Exception):
+                raise self.layout_names
+            return [Cur(LAYOUT_NAMES_COLS, self.layout_names if self.layout_names is not None else
+                        [("CA1_R105N", "CRBG", "02101", "Ann N", "Bo R", "N"), ("CA2_R105N", "CRBG", "02101", "Ann N", "Cy W", "Y")])]
+        if "fake 09" in self.streams[-1]:                   # 09_layout.sql: its masked result, or a failure
+            got = self.layout(self.streams[-1]) if self.layout else fake_layout_result(self.streams[-1])
+            if isinstance(got, Exception):
+                raise got
+            return [Cur(LAYOUT_COLS, got)]
         if "fake 08" in self.streams[-1]:                   # 08's one result
             return [Cur(SEAT_COLS, self.seat(self.streams[-1]) if callable(self.seat) else self.seat if self.seat is not None else fake_seat_result())]
         return [Cur(SUMMARY_COLS, self.summary(self.streams[-1]) if callable(self.summary) else self.summary)]
@@ -808,7 +830,7 @@ def test_main_writes_the_four_csvs_and_the_gaps_pdf_and_skips_when_07_is_missing
     fake["snowflake.connector.util_text"].split_statements = _split
     saved = {k: sys.modules.get(k) for k in fake}
     sys.modules.update(fake)
-    keep = {k: getattr(sm, k) for k in ("connect", "load_geo", "fetch_scenario", "MAPS_DIR", "SQL07", "SQL08", "EDITS", "CHUNK", "assemble")}
+    keep = {k: getattr(sm, k) for k in ("connect", "load_geo", "fetch_scenario", "MAPS_DIR", "SQL07", "SQL08", "SQL09", "SQL09X", "EDITS", "CHUNK", "assemble")}
     labels = []
     sm.assemble = lambda path, pages: (labels.extend(l for _, l in pages), keep["assemble"](path, pages))[1]
 
@@ -817,10 +839,14 @@ def test_main_writes_the_four_csvs_and_the_gaps_pdf_and_skips_when_07_is_missing
         def __enter__(self): return self.conn
         def __exit__(self, *a): return False
 
-    def run(summary, sql07, scen="CA1_R105N", roster=None, sql08=os.path.join(tempfile.gettempdir(), "08_does_not_exist.sql"), seat=None, extra=(), fit=None, person=None):
+    no09 = os.path.join(tempfile.gettempdir(), "09_does_not_exist.sql")
+
+    def run(summary, sql07, scen="CA1_R105N", roster=None, sql08=os.path.join(tempfile.gettempdir(), "08_does_not_exist.sql"), seat=None, extra=(), fit=None, person=None,
+            sql09=no09, sql09x=no09, layout=None, layout_names=None):
         with tempfile.TemporaryDirectory() as d:
-            sm.MAPS_DIR, sm.SQL07, sm.SQL08, sm.EDITS = d, sql07, sql08, os.path.join(d, "none.sql")
-            sm.connect = lambda: Ctx(GapConn(summary, seat, fit, person))
+            sm.MAPS_DIR, sm.SQL07, sm.SQL08, sm.SQL09, sm.SQL09X, sm.EDITS = d, sql07, sql08, sql09, sql09x, os.path.join(d, "none.sql")
+            run.conn = GapConn(summary, seat, fit, person, layout, layout_names)
+            sm.connect = lambda: Ctx(run.conn)
             sm.load_geo = lambda conn: fake_geo()
             sm.fetch_scenario = lambda conn, name, *a: (roster(name) if roster else ROSTER, fake_pieces())
             buf = type("Out", (io.StringIO,), {"reconfigure": lambda self, **kw: None})()
@@ -909,6 +935,54 @@ def test_main_writes_the_four_csvs_and_the_gaps_pdf_and_skips_when_07_is_missing
         rc, out, files, pdfs, csvs = run(GOOD, f07, sql08=f08, person=sheet)
         assert rc == 1 and files == want and pdfs == {"maps.pdf": 12 + 13} and out.count("SEAT PLAN NOT MADE: CA1_R105N: 50 people on the sheet > 49") == 1, (rc, files, pdfs, out)
         assert csvs["seat_plan.csv"] == 1 and "re-adds" not in out, csvs
+        # 09 (owner, 2026-12-16: one flat file of every scenario): run right after 07 of each scenario (before 08) with its SET scenario rewritten, and 09_layout_export.sql ONCE at the end
+        f09, f09x = os.path.join(tempfile.gettempdir(), "09_fake_layout.sql"), os.path.join(tempfile.gettempdir(), "09_fake_layout_export.sql")
+        with open(f09, "w") as f:
+            f.write("SET scenario        = '';\nselect 'fake 09';\n")
+        with open(f09x, "w") as f:
+            f.write("SET scenario = '';\nselect 'fake 09 export';\n")
+        kind = lambda st: "09x" if "fake 09 export" in st else "09" if "fake 09" in st else "08" if "fake 08" in st else "07"
+        lay_files = sorted(gap_files + ["dashboard.html", "maps.pdf", "layout_summary.csv", "layout_names.csv"])
+        seat_files = ["seat_fit.csv", "seat_fit_names.csv", "seat_plan.csv", "seat_plan_names.csv"]
+        rc, out, files, pdfs, csvs = run(GOOD, f07, "CA1_R105N,CA2_R105N", sql08=f08, sql09=f09, sql09x=f09x)
+        order = [kind(st) for st in run.conn.streams]
+        assert order == ["07", "09", "08", "07", "09", "08", "09x"], (order, out)                                        # 09 right after 07 of each scenario, the export once
+        nine = [st for st in run.conn.streams if kind(st) == "09"]
+        assert [re.search(r"SET scenario\s*=\s*'(\w*)'", st).group(1) for st in nine] == ["CA1_R105N", "CA2_R105N"], nine       # the same SET-line rewriting as 07 and 08
+        assert re.search(r"SET scenario\s*=\s*''", next(st for st in run.conn.streams if kind(st) == "09x")), "the export is run for every scenario (SET scenario blank)"
+        assert rc == 0 and files == sorted(lay_files + seat_files) and pdfs == {"maps.pdf": 12 + 13}, (rc, files, pdfs, out)
+        assert run.texts["layout_summary.csv"].splitlines()[0] == ",".join(LAYOUT_COLS) and "CA2_R105N,COUNTED,ALL,CRBG,SUM COUNTED_ESTIMATE,,,100.0,,0" in run.texts["layout_summary.csv"], run.texts["layout_summary.csv"]
+        assert run.texts["layout_names.csv"].splitlines() == [",".join(LAYOUT_NAMES_COLS), "CA1_R105N,CRBG,02101,Ann N,Bo R,N", "CA2_R105N,CRBG,02101,Ann N,Cy W,Y"], run.texts["layout_names.csv"]
+        send, screen = out.split("names and sales: your screen only:")
+        assert "layout_summary.csv" in send.split("safe to send to an agent")[1] and "layout_names.csv" not in send and "layout_summary.csv" not in screen, out
+        assert re.search(r"layout_names\.csv\s+\(.*screen only", screen) and os.path.isabs(screen.split("layout_names.csv")[0].split()[-1]), screen       # the full path, "screen only" beside it
+        assert "WARNING" not in out
+        # one scenario of the table (-Scenario X): 09 runs for X only, the export is still the whole table
+        rc, out, files, pdfs, csvs = run(GOOD, f07, "CA2_R105N", sql09=f09, sql09x=f09x)
+        assert [kind(st) for st in run.conn.streams] == ["07", "09", "09x"] and files == lay_files, ([kind(st) for st in run.conn.streams], files)
+        # 09 fails for the second scenario (a Snowflake error): a WARNING, the maps and the rest are written, the exit is 0, the summary is the last one that worked
+        fail = lambda st: RuntimeError("SQL compilation error") if "'CA2_R105N'" in st else fake_layout_result(st)
+        rc, out, files, pdfs, csvs = run(GOOD, f07, "CA1_R105N,CA2_R105N", sql09=f09, sql09x=f09x, layout=fail)
+        assert rc == 0 and files == lay_files, (rc, files, pdfs)
+        assert "CA2_R105N: WARNING: 09_layout.sql failed" in out and "SQL compilation error" in out and "CA1_R105N: WARNING" not in out, out
+        assert "CA1_R105N,COUNTED" in run.texts["layout_summary.csv"] and "CA2_R105N,COUNTED" not in run.texts["layout_summary.csv"], run.texts["layout_summary.csv"]
+        assert [kind(st) for st in run.conn.streams].count("09x") == 1
+        # 09 fails for every scenario: a WARNING each, no layout files, no export, the exit 0
+        rc, out, files, pdfs, csvs = run(GOOD, f07, "CA1_R105N,CA2_R105N", sql09=f09, sql09x=f09x, layout=lambda st: RuntimeError("boom"))
+        assert rc == 0 and files == sorted(gap_files + ["dashboard.html", "maps.pdf"]) and out.count("WARNING: 09_layout.sql failed") == 2, (rc, files, out)
+        assert "09x" not in [kind(st) for st in run.conn.streams]
+        # a MUST_BE_ZERO row not 0: a WARNING naming the check, the masked result is still written
+        rc, out, files, pdfs, csvs = run(GOOD, f07, sql09=f09, sql09x=f09x, layout=lambda st: fake_layout_result(st, bad=True))
+        assert rc == 0 and "CA1_R105N: WARNING: 09's must-be-zero checks not 0: CA1_R105N ROW TWICE AT THE GRAIN" in out and "layout_summary.csv" in files, out
+        # the export fails: a WARNING, no layout_names.csv, the masked summary and everything else is written
+        rc, out, files, pdfs, csvs = run(GOOD, f07, sql09=f09, sql09x=f09x, layout_names=RuntimeError("no such table"))
+        assert rc == 0 and "WARNING: 09_layout_export.sql failed" in out and "layout_names.csv" not in files and "layout_summary.csv" in files and "layout_names.csv" not in out.replace("no layout_names.csv", ""), (files, out)
+        # 07 refused: no gap output, so no 09 (it would read the refused scenario's tables)
+        rc, out, files, pdfs, csvs = run(BAD, f07, sql09=f09, sql09x=f09x)
+        assert rc == 1 and files == ["maps.pdf"] and [kind(st) for st in run.conn.streams] == ["07"], (files, [kind(st) for st in run.conn.streams])
+        # a checkout without 09 says so and runs as before
+        rc, out, files, pdfs, csvs = run(GOOD, f07)
+        assert rc == 0 and "09_layout.sql or 09_layout_export.sql is not in this checkout" in out and not any("layout" in f for f in files), (files, out)
         rc, out, files, pdfs, csvs = run(BAD, f07, sql08=f08)               # 07 refused: 08 does not run, the table is not made
         assert rc == 1 and files == ["maps.pdf"] and pdfs == {"maps.pdf": 12} and "td_state_adj" not in out, (files, out)
         rc, out, files, pdfs, csvs = run(BAD, f07)                           # refused gap output, the maps still drawn, exit 1
