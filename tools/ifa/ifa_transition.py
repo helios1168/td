@@ -663,7 +663,7 @@ def footer(fig, opp_source, N, watermark):
                "IFA = DIST_CH IFA, IFA/IMO = DIST_CH IFA/IMO or IMO, IFA + IFA/IMO = Total (sales only: opportunity has no IFA/IMO split); FI/IMO is not in the pack. "
                "A sum over people counts a ZIP held by two people for each of them: the Reconciliation page. ")
         if getattr(N, "origin", ""):
-            msg += f"Numbers from {N.origin}. "
+            msg += f"Numbers from {N.origin if len(N.origin) <= 90 else N.origin[:89] + '…'}. "      # five lines at most: a long file name must not push the last one off the page
         tail = "SCREEN ONLY: names and sales, do not send."
     msg += ("Kept = in the person's current and new territory, gained = new only, lost = current only, net = new - current = gained - lost. "
             "Areas with no ZIP filled for display (the ledger and the counts are unchanged). " + tail)

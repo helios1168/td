@@ -287,6 +287,6 @@ def build_numbers(rows, opp_source: str = "CRBG"):
                info("LEFT OUT, DIST_CH NULL WITH NEW_DIST IFA: SALES", S("nul"))]
     num = lambda x: repr(float(x))
     pick = {"CRBG": 0, "EQH": 1}.get(osrc)
-    body = [["ZIP", k, osrc, "" if pick is None else num(v[pick]), *(num(x) for x in v)] for k, v in sorted(zr.items())]
+    body = [["ZIP", k, osrc, "" if pick is None else num(v[pick]), *(num(x) for x in v), "", "", ""] for k, v in sorted(zr.items())]
     body += [["CHECK", "", "", "", "", "", "", "", "", "", "", n, num(v), str(m)] for n, v, m in checks]
     return SimpleNamespace(header=NUM_HEAD, body=body, rows=n_rows, years=sorted(years))
