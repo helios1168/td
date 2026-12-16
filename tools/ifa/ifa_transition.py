@@ -56,7 +56,7 @@ STATUSES = ("KEPT", "GAINED", "LOST")
 WORDS = {"KEPT": "Kept", "GAINED": "Gained", "LOST": "Lost"}
 matplotlib.rcParams.update({"font.family": ["Arial", "Helvetica", "DejaVu Sans"], "pdf.fonttype": 42})   # Arial is the brand's type, 42: the text stays text in the PDF
 PAGE = (11.0, 8.5)            # inches, landscape letter
-COVER_ROWS = 34               # people per cover page
+COVER_ROWS = 38               # people per cover page
 TOP = 6                       # counterparts listed on a person page
 HOME_NOTE = {"none": "no home ZIP in the file", "map": "home ZIP not on the map", "view": "home ZIP is outside this map"}
 OWNER_QUOTES = [
@@ -329,14 +329,14 @@ def box(fig, x, y, w, h, face):
     fig.add_artist(Rectangle((fx(x), fy(y + h)), w / PAGE[0], h / PAGE[1], transform=fig.transFigure, facecolor=face, edgecolor="none"))
 
 
-def table(fig, x, y, widths, rows, head=None, row_h=0.2, size=8, bold=(), span=None):
-    """A table at inches (x, y from the top): first column left, the rest right aligned, a Light Violet head, 5% Black on alternate rows.  `span` = (first column, text): the cells of that column
+def table(fig, x, y, widths, rows, head=None, row_h=0.2, size=8, bold=(), span=None, left=(0,)):
+    """A table at inches (x, y from the top): the `left` columns left aligned, the rest right aligned, a Light Violet head, 5% Black on alternate rows.  `span` = (first column, text): the cells of that column
     and the next of every body row are one centred grey note instead.  Returns the y below it."""
     xs = np.concatenate([[x], x + np.cumsum(widths)])
     if head:
         box(fig, x, y, sum(widths), row_h * 1.15, LIGHT_VIOLET)
         for j, h in enumerate(head):
-            text(fig, xs[j] + 0.05 if j == 0 else xs[j + 1] - 0.05, y + row_h * 0.575, h, size, DARK_VIOLET, "left" if j == 0 else "right", weight="bold")
+            text(fig, xs[j] + 0.05 if j in left else xs[j + 1] - 0.05, y + row_h * 0.575, h, size, DARK_VIOLET, "left" if j in left else "right", weight="bold")
         y += row_h * 1.15
     for i, r in enumerate(rows):
         if i % 2:
@@ -347,7 +347,7 @@ def table(fig, x, y, widths, rows, head=None, row_h=0.2, size=8, bold=(), span=N
             elif span and j == span[0] + 1:
                 continue
             else:
-                text(fig, xs[j] + 0.05 if j == 0 else xs[j + 1] - 0.05, y + row_h / 2, c, size, DARK_VIOLET, "left" if j == 0 else "right", weight="bold" if i in bold else "normal")
+                text(fig, xs[j] + 0.05 if j in left else xs[j + 1] - 0.05, y + row_h / 2, c, size, DARK_VIOLET, "left" if j in left else "right", weight="bold" if i in bold else "normal")
         y += row_h
     return y
 
@@ -401,7 +401,8 @@ def draw_map(fig, p, geo, home_raw):
     for s in STATUSES:                    # kept first, so a gained or lost ZIP on its edge is on top
         pth = compound(zs[s])
         if pth is not None:
-            ax.add_patch(PathPatch(pth, facecolor=COLOURS[s], edgecolor="white", linewidth=0.12, zorder=2, rasterized=True))
+            ax.add_patch(PathPatch(pth, facecolor=COLOURS[s], edgecolor="white" if len(allg) < 800 else COLOURS[s], linewidth=0.12 if len(allg) < 800 else 0.25,
+                                   zorder=2, rasterized=True))   # ZIP outlines where they can be told apart, none (no seams) on a page of thousands
     ax.add_collection(LineCollection([np.asarray(r.coords)[:, :2] for g in sts.values() for r in shapely.get_rings(shapely.get_parts(g))], colors=BLACK60, linewidths=0.55, zorder=3))
     for s, g in sts.items():
         c = shapely.point_on_surface(g)
@@ -490,13 +491,12 @@ def cover_pages(people, N, opp_source, watermark, when):
                 r += [mm(tot(s, 1)) for s in STATUSES] + [mm(tot("GAINED", 1) - tot("LOST", 1), 1, True)] + [mm(tot(s, 2), 2) for s in STATUSES] + [mm(tot("GAINED", 2) - tot("LOST", 2), 2, True)]
             rows.append(r)
         w = [2.05, 1.15, 0.5, 0.55, 0.5] + ([0.62, 0.62, 0.62, 0.66, 0.62, 0.62, 0.62, 0.66] if loaded else [])
-        hd = ["Person", "New source", "Kept", "Gained", "Lost"] + (["Opp kept", "Opp gained", "Opp lost", "Opp net", "Sales kept", "Sales gained", "Sales lost", "Sales net"] if loaded else [])
+        hd = ["Person", "New source", "Kept", "Gained", "Lost"] + (["Kept", "Gained", "Lost", "Net", "Kept", "Gained", "Lost", "Net"] if loaded else [])
         y = 1.45
-        if loaded:
-            text(fig, 0.4 + sum(w[:2]), 1.32, "ZIPs", 7.5, VIOLET, weight="bold")
-            text(fig, 0.4 + sum(w[:5]), 1.32, "Opportunity $MM (one estimate)", 7.5, VIOLET, weight="bold")
-            text(fig, 0.4 + sum(w[:9]), 1.32, "IFA sales $MM", 7.5, VIOLET, weight="bold")
-        table(fig, 0.4, y, w, rows, head=hd, row_h=0.158, size=7, bold=(len(rows) - 1,) if last else ())
+        for a, b, label in ((2, 5, "ZIPs"), (5, 9, f"Opportunity $MM ({opp_source} estimate)"), (9, 13, "IFA sales $MM")):
+            if b <= len(w):
+                text(fig, 0.4 + (sum(w[:a]) + sum(w[:b])) / 2, 1.32, label, 7.5, VIOLET, "center", weight="bold")
+        table(fig, 0.4, y, w, rows, head=hd, row_h=0.158, size=7, bold=(len(rows) - 1,) if last else (), left=(0, 1))
         if not loaded:
             text(fig, 0.4, 7.62, "Opportunity and sales: numbers not loaded.", 8, BLACK60, style="italic")
         footer(fig, opp_source, loaded, watermark)
@@ -649,13 +649,13 @@ def run(file, numbers_path=None, out_root=None, geo_dir=None, geo=None, watermar
         n_pages += len(covers)
         for p in pg:
             fig = person_page(p, geo, N, src, watermark)
-            fig.savefig(pdf, format="pdf", dpi=200)
+            fig.savefig(pdf, format="pdf", dpi=150)
             nm = safe_name(p.name)
             while nm.lower() in used:
                 nm += "_2"
             used.add(nm.lower())
             pp = os.path.join(folder, "ifa_people", nm + ".pdf")
-            fig.savefig(pp, format="pdf", dpi=200)
+            fig.savefig(pp, format="pdf", dpi=150)
             files.append((pp, sens))
             n_pages += 1
     files.insert(0, (main_pdf, sens))
