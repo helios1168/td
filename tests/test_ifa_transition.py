@@ -826,6 +826,18 @@ def test_zip_outlines_option_changes_the_edge():
     assert lw(a) == {0.25} and lw(b) == {it.ZIP_EDGE_LW}
 
 
+def test_area_map_draws_everyone_elses_territory_in_grey_so_blocks_stay_solid():
+    L, N, by = people()
+    geo_ = fake_geo()
+    mine, rest = [by[B]], [by[P], by[NEW]]
+    fig = it.new_fig()
+    it.area_map(fig, (0.35, 1.3, 4, 6), ["ZZ"], mine, it.people_colours(mine, it.shaper(geo_, None)), geo_, None, False, 4, 0, rest)
+    faces = [pa.get_facecolor()[:3] for pa in fig.axes[0].patches]
+    assert matplotlib_rgb(it.BLACK10) in faces and faces.count(matplotlib_rgb(it.BLACK10)) == 1                # one grey patch for all the others, under the person's colour
+    grey = next(pa for pa in fig.axes[0].patches if pa.get_facecolor()[:3] == matplotlib_rgb(it.BLACK10))
+    assert grey.get_path().contains_point((34000, 4000)) and grey.get_path().contains_point((64000, 4000)) and not grey.get_path().contains_point((24000, 4000))     # 44444 and 77777 (Pfeffernuss) are grey, 33333 (Blixt) is not
+
+
 # ---- cities and interstates
 
 def decorated(metros, roads, keep_clear_at=None, cities=8, routes=3):

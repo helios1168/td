@@ -766,7 +766,7 @@ def person_page(p, geo, N, opp_source, watermark, fill=None, zip_outlines=False)
     x = 5.95
     text(fig, x, 1.40, "Opportunity and Sales Impact", 9.5, VIOLET, weight="bold")
     rows, bold = impact_rows(p.tot, loaded)
-    w = [1.15] + [0.58] * 6
+    w = [1.0] + [0.57] * 5 + [0.85]       # the Net header is two lines, "(New − Current)" is the wider
     hd = ["$MM" if loaded else ""] + list(STEP_HEAD)
     y = table(fig, x, 1.60, w, rows, head=hd, row_h=0.18, size=6.8, bold=bold | {len(rows) - 1}, bold_cols={6}, rule=(6,), head_rows=2)
     if not loaded:
@@ -895,7 +895,7 @@ def people_colours(people, shape):
     return {p.key: col.get(p.key, BLACK40) for p in people}
 
 
-def area_map(fig, rect, states, people, colour, geo, fill, zip_outlines=False, cities=12, routes=6):
+def area_map(fig, rect, states, people, colour, geo, fill, zip_outlines=False, cities=12, routes=6, rest=()):
     """The map of a region or division: its states, each person's NEW territory in their colour (solid: `fill`), the person's name and the home star.  -> (people drawn, home markers drawn)."""
     ax = fig.add_axes([fx(rect[0]), fy(rect[1] + rect[3]), rect[2] / PAGE[0], rect[3] / PAGE[1]])
     ax.set_axis_off()
@@ -915,6 +915,9 @@ def area_map(fig, rect, states, people, colour, geo, fill, zip_outlines=False, c
     for s, g in sts.items():
         ax.add_patch(PathPatch(compound([g]), facecolor=BLACK5, edgecolor="none", zorder=1))
     drawn = 0
+    others = [g for p in rest for g in (shape(z) for z in sorted(p.newz)) if g is not None]       # everyone else's new territory in a neutral grey, so the blocks stay solid and the land left is land nobody holds
+    if others:
+        ax.add_patch(PathPatch(compound(others), facecolor=BLACK10, edgecolor=BLACK10, linewidth=0.25, zorder=1.5, rasterized=True))
     for p in people:
         gs = [g for g in (shape(z) for z in sorted(p.newz)) if g is not None]
         if gs:
@@ -942,8 +945,10 @@ def area_map(fig, rect, states, people, colour, geo, fill, zip_outlines=False, c
     ax.set_xlim(box_[0], box_[2])
     ax.set_ylim(box_[1], box_[3])
     decorate(ax, geo, box_, cities, routes, keep_clear=keep)
-    ax.legend(handles=[Line2D([0], [0], marker="*", markersize=10, linestyle="none", markerfacecolor=DARK_VIOLET, markeredgecolor="white", label="Home ZIP")], loc="upper center",
-              bbox_to_anchor=(0.5, -0.005), frameon=False, fontsize=7, labelcolor=DARK_VIOLET)
+    handles = [Line2D([0], [0], marker="*", markersize=10, linestyle="none", markerfacecolor=DARK_VIOLET, markeredgecolor="white", label="Home ZIP")]
+    if others:
+        handles.append(Line2D([0], [0], marker="s", markersize=8, linestyle="none", markerfacecolor=BLACK10, markeredgecolor=BLACK10, label="Others' new territory"))
+    ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.005), ncol=2, frameon=False, fontsize=7, labelcolor=DARK_VIOLET)
     return drawn, stars
 
 
@@ -952,7 +957,7 @@ AREA_HEAD = ["Person", "Current", "New"] + ["Current", "Gained", "Lost", "New", 
 CAVEAT = "Current totals count a ZIP held today by two people (a CRBG and an EQH holder) for each holder: see the reconciliation page."
 
 
-def area_page(kind, name, region, groups, geo, fill_new, N, opp_source, watermark, when, zip_outlines=False):
+def area_page(kind, name, region, groups, geo, fill_new, N, opp_source, watermark, when, zip_outlines=False, everyone=()):
     """One page for a region (`groups` = [(division, people)]) or a division (one group): the map of the area with each person's NEW territory in a colour, the table beside it (one row per person: ZIPs
     current and new, opportunity and sales current, gained, lost, new and net, a total row)."""
     fig = new_fig()
@@ -963,11 +968,12 @@ def area_page(kind, name, region, groups, geo, fill_new, N, opp_source, watermar
     dv = {division_name(d): ss for d, ss in getattr(geo, "divisions", [])}
     states = sorted({s for r, d in DIVISIONS if (r == name if kind == "region" else d == name) for s in dv.get(d, ())})
     head(fig, f"IFA transition  ·  {kind}" + (f"  ·  {region}" if kind == "division" else ""), name,
-         f"{len(people):,} people, {sum(len(p.newz) for p in people):,} ZIPs in their new territories (colours: each person's new territory). Built {when}.")
+         f"{len(people):,} people, {sum(len(p.newz) for p in people):,} ZIPs in their new territories (a colour each; a grey swatch: no new territory). Built {when}.")
     w = AREA_W if loaded else AREA_W[:3]
     tw = sum(w)
     rect = (0.35, 1.30, PAGE[0] - 0.35 - 0.35 - tw - 0.15, 5.95)
-    area_map(fig, rect, states, people, colour, geo, fill_new, zip_outlines, 16 if kind == "region" else 12, 8 if kind == "region" else 6)
+    area_map(fig, rect, states, people, colour, geo, fill_new, zip_outlines, 16 if kind == "region" else 12, 8 if kind == "region" else 6,
+             [p for p in everyone if p not in people])
     x = PAGE[0] - 0.35 - tw
     rows, bold, swatch, shade = [], set(), {}, {}
     for d, ps in groups:
@@ -1216,12 +1222,12 @@ def run(file, numbers_path=None, out_root=None, geo_dir=None, geo=None, watermar
         n_pages += len(covers)
         for region, divs in order:
             log(f"region {region}")
-            area_page("region", region, region, divs, geo, fill_new, N, src, watermark, when, zip_outlines).savefig(pdf, format="pdf", dpi=150)
+            area_page("region", region, region, divs, geo, fill_new, N, src, watermark, when, zip_outlines, people).savefig(pdf, format="pdf", dpi=150)
             n_pages += 1
             n_area += 1
             seen.append(("region", region))
             for division, ps in divs:
-                area_page("division", division, region, [(division, ps)], geo, fill_new, N, src, watermark, when, zip_outlines).savefig(pdf, format="pdf", dpi=150)
+                area_page("division", division, region, [(division, ps)], geo, fill_new, N, src, watermark, when, zip_outlines, people).savefig(pdf, format="pdf", dpi=150)
                 n_pages += 1
                 n_area += 1
                 seen.append(("division", division))
