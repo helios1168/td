@@ -12,7 +12,10 @@
 # and a CRBG assignee whose key order (R30 EQH, R41 CRBG) is not the alphabetical order of the sources).
 # blank (SET scenario blank: the gap table's one scenario CA1, the main answers, the SCENARIO setting says it was read) and blank2 (blank, the gap table holds
 # CA1 and CA2: two mismatch rows naming the scenarios, TD_LAYOUT empty).  TD_LAYOUT's first column is SCENARIO, the export's too.
-# Then the script is broken 46 ways and each broken script must fail a check.
+# The layout also carries the five subchannel columns (MM_OPP split by NEW_DIST) and SUBCHANNELS, and the export is the whole table by default (blank layout channel)
+# or one channel when named.  The subchannel columns of each ROW are appended to the worked rows by subs() from a hand-worked table (layout channel|source|ZIP|
+# chase|wells WH|wells FI|WH|FI, absent = 0), MM_OPP must be their sum (SUMDIFF), the summary has a SUBCHANNEL section.
+# Then the script is broken 63 ways and each broken script must fail a check.
 # Prints "09_layout_test: ok" or stops at the first failure.  Run from anywhere: sh 09_layout_test.sh
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -28,7 +31,7 @@ T='Thaddeus Fnordzzq'; TH='Fnordhamzzq/MA/02134'; O='Outsiderzzq, Ned'; V='Valez
 SB="$B / $V"
 SH="$Q / $M"
 SS='CRBG / CRBG'; SX="$T / $V"
-COLS='scenario,original_source,territory_zip,territory_city,territory_state,original_whslr_nm,original_home_city,original_home_state,original_home_zip,resolved_source,resolved_wholesaler,resolved_home_city,resolved_home_state,resolved_home_zip,layout_channel,original_terr_channel,resolved_status,mm_opp'
+COLS='scenario,original_source,territory_zip,territory_city,territory_state,original_whslr_nm,original_home_city,original_home_state,original_home_zip,resolved_source,resolved_wholesaler,resolved_home_city,resolved_home_state,resolved_home_zip,layout_channel,original_terr_channel,resolved_status,mm_opp,mm_opp_national_chase,mm_opp_wells_wh,mm_opp_wells_fi,mm_opp_wh,mm_opp_fi,subchannels'
 RESCOLS='section,layout_channel,source,item,n,n_zips,mm_opp,pct,must_be_zero'
 
 fixture() {
@@ -113,9 +116,12 @@ SELECT 'COLS|' || string_agg(column_name, ',' ORDER BY column_index) FROM duckdb
 SELECT 'SCN|' || COUNT(*) || '|' || COUNT(scenario) || '|' || COALESCE(string_agg(DISTINCT scenario, ','), '-') FROM $L.td_layout WHERE $1;
 SELECT 'ROW|' || concat_ws('|', layout_channel, original_source, territory_zip, d(territory_state), d(original_terr_channel), d(original_whslr_nm),
   hm(original_home_city, original_home_state, original_home_zip), d(resolved_source), d(resolved_wholesaler),
-  hm(resolved_home_city, resolved_home_state, resolved_home_zip), resolved_status, CAST(mm_opp AS BIGINT), d(territory_city))
+  hm(resolved_home_city, resolved_home_state, resolved_home_zip), resolved_status, CAST(mm_opp AS BIGINT), d(territory_city),
+  concat_ws('/', CAST(mm_opp_national_chase AS BIGINT), CAST(mm_opp_wells_wh AS BIGINT), CAST(mm_opp_wells_fi AS BIGINT), CAST(mm_opp_wh AS BIGINT), CAST(mm_opp_fi AS BIGINT)),
+  d(subchannels))
 FROM $L.td_layout WHERE $1
 ORDER BY layout_channel, original_source, territory_zip, COALESCE(original_terr_channel, ''), COALESCE(original_whslr_nm, '');
+SELECT 'SUMDIFF|' || COUNT(*) FROM $L.td_layout WHERE $1 AND abs(mm_opp - (mm_opp_national_chase + mm_opp_wells_wh + mm_opp_wells_fi + mm_opp_wh + mm_opp_fi)) > 0.000001;
 SELECT 'RESCOLS|' || string_agg(column_name, ',' ORDER BY column_index) FROM duckdb_columns() WHERE table_name = 'full_result';
 SELECT 'RES|' || concat_ws('|', section, d(layout_channel), d(source), item, d(n), d(n_zips), d(CAST(round(mm_opp) AS BIGINT)), d(CAST(round(pct) AS BIGINT)), must_be_zero)
 FROM full_result ORDER BY section, layout_channel, source, item;
@@ -123,18 +129,32 @@ SELECT 'MASK|' || COUNT(*) FROM full_result f WHERE regexp_matches(CAST(f AS VAR
 SQL
 }
 
-# the export file on the same TD_LAYOUT: rows and columns of its result for layout channel ' wh '
+# the export file on the same TD_LAYOUT: $1 a name, $2 the layout channel text.  Prints rows and columns, the first column, and for the blank one the first 5 and last 2 keys
 export_probe() {
-  sed -e '/^use /d' -e '/^SET /d' -e "s/IDENTIFIER([\$]layout_tbl)/$L.td_layout/" -e "s/[\$]layout_channel/' wh '/" \
-      -e 's/^SELECT \(.*\) FROM /CREATE TABLE export_result AS SELECT \1 FROM /' "$EXPORT_SQL"
-  echo "SELECT 'EXPORT|' || (SELECT COUNT(*) FROM export_result) || '|' || (SELECT COUNT(*) FROM duckdb_columns() WHERE table_name = 'export_result');"
-  echo "SELECT 'EXPORT1|' || (SELECT column_name FROM duckdb_columns() WHERE table_name = 'export_result' ORDER BY column_index LIMIT 1);"
+  sed -e '/^use /d' -e '/^SET /d' -e "s/IDENTIFIER([\$]layout_tbl)/$L.td_layout/" -e "s/[\$]layout_channel/'$2'/g" \
+      -e "s/^SELECT \(.*\) FROM /CREATE TABLE export_$1 AS SELECT \1 FROM /" "$EXPORT_SQL"
+  echo "SELECT 'EXPORT_$1|' || (SELECT COUNT(*) FROM export_$1) || '|' || (SELECT COUNT(*) FROM duckdb_columns() WHERE table_name = 'export_$1');"
+  echo "SELECT 'EXPORT_${1}1|' || (SELECT column_name FROM duckdb_columns() WHERE table_name = 'export_$1' ORDER BY column_index LIMIT 1);"
+  [ "$1" != ALL ] || cat <<SQL
+SELECT 'EXPORT_ALLFIRST|' || string_agg(k, ',' ORDER BY r) FROM (SELECT concat_ws(':', layout_channel, territory_state, territory_zip, original_source, COALESCE(original_terr_channel, '-')) AS k, rowid AS r FROM export_ALL ORDER BY rowid LIMIT 5);
+SELECT 'EXPORT_ALLLAST|' || string_agg(k, ',' ORDER BY r) FROM (SELECT concat_ws(':', layout_channel, territory_state, territory_zip, original_source, COALESCE(original_terr_channel, '-')) AS k, rowid AS r FROM export_ALL ORDER BY rowid DESC LIMIT 2);
+SQL
+}
+
+# adds the subchannel amounts and SUBCHANNELS to the ROW lines of a want file ($2) from the hand-worked table $1: lines layout channel|source|ZIP|chase|wells WH|wells FI|WH|FI
+subs() {
+  awk -F'|' -v mapf="$1" 'BEGIN { split("NATIONAL_CHASE WELLS_WH WELLS_FI WH FI", nm, " ")
+      while ((getline l < mapf) > 0) { split(l, a, "|"); m[a[1] "|" a[2] "|" a[3]] = l } }
+    $1 == "ROW" { split(m[$2 "|" $3 "|" $4], a, "|"); s = ""; names = ""
+      for (i = 1; i <= 5; i++) { v = (a[i + 3] == "" ? 0 : a[i + 3]); s = s (i > 1 ? "/" : "") v; if (v != 0) names = names (names == "" ? "" : " ") nm[i] }
+      print $0 "|" s "|" (names == "" ? "-" : names); next }
+    { print }' "$2"
 }
 
 # one run: $1 name, $2 script file, $3 scenario, $4 layout channels, $5 city_tbl text, $6 extra SQL after the fixture, $7 WHERE for the rows, $8 the WANT file, $9 1 to add the export
 check() {
   cobj=$L.tmp_l_city0; [ -z "$5" ] || cobj=$L.city_t
-  if ! { fixture; echo "$6"; script "$2" "$3" "$4" "$5" "$cobj"; probes "$7"; [ "$9" != 1 ] || export_probe; } \
+  if ! { fixture; echo "$6"; script "$2" "$3" "$4" "$5" "$cobj"; probes "$7"; [ "$9" != 1 ] || { export_probe ALL ''; export_probe WH ' wh '; }; } \
        | duckdb -bail -noheader -list > "$tmp/got" 2> "$tmp/err"; then
     echo "09_layout_test: $1: DuckDB error"; cat "$tmp/err"; exit 1
   fi
@@ -152,12 +172,13 @@ INSERT INTO $L.person_t VALUES ('CA2','CRBG','R10','CRBG','WH','NH');
 INSERT INTO $L.hk_t SELECT 'CRBG', UUID_STRING('6ba7b810-9dad-11d1-80b4-00c04fd430c8', 'GHOSTZZQ, GIL'), 98;
 INSERT INTO $L.gap_t VALUES
   ('CA1','CRBG','02160','MA','WH',10,'WH','R98','COVERED',1,'R98'), ('CA1','CRBG','02161','MA','WH',7,'WH','R99','COVERED',1,'R99'),
+  ('CA1','CRBG','02160','MA','WELLS WH',4,'WH','R98','COVERED',1,'R98'), ('CA1','CRBG','02161','MA','OTHERZZQ',3,'WH','R99','COVERED',1,'R99'),
   ('CA1','EQH','02104','MA','WH',5,'WH','R11','COVERED',1,'R11'),
   ('CA1','CRBG','02170','MA','WH',30,'WH','R41 R30','COVERED',0,NULL);"
 XROWS="territory_zip IN ('02101','02104','02110','02160','02161','02170')"
 
 # ---------- the answers
-cat > "$tmp/want_main" <<EOF
+cat > "$tmp/want_main0" <<EOF
 COLS|$COLS
 SCN|52|52|CA1
 ROW|NATIONAL|CRBG|02101|MA|FI|$B|$BH|EQH|$T|$TH|ASSIGNED|0|-
@@ -212,7 +233,9 @@ ROW|WH|CRBG|02140|VT|-|-|-|-|-|-|OPEN|40|-
 ROW|WH|EQH|02101|MA|WH|$T|$TH|CRBG|$Q|$QW|HELD|90|-
 ROW|WH|EQH|02112|MA|-|-|-|$SS|$SH|-|SHARED NOT SPLIT|70|-
 ROW|WH|EQH|02120|MA|WH|$T|$TH|CRBG|$Q|$QW|HELD|0|-
+SUMDIFF|0
 RESCOLS|$RESCOLS
+RES|CHECK|-|-|MM_OPP NOT THE SUM OF THE SUBCHANNELS|0|-|-|-|1
 RES|CHECK|-|-|NO city_tbl: TERRITORY_CITY IS NULL ON EVERY ROW (INFORMATION)|1|-|-|-|0
 RES|CHECK|-|-|RESOLVED KEY WITH NO NAME|0|-|-|-|1
 RES|CHECK|-|-|SCENARIO MISMATCH: SET [CA1] GAP TABLE [CA1]|0|-|-|-|1
@@ -272,15 +295,27 @@ RES|STATUS|WH|CRBG|OPEN|2|2|40|3|0
 RES|STATUS|WH|CRBG|SHARED NOT SPLIT|5|5|550|48|0
 RES|STATUS|WH|EQH|HELD|2|2|90|56|0
 RES|STATUS|WH|EQH|SHARED NOT SPLIT|1|1|70|44|0
+RES|SUBCHANNEL|NATIONAL|CRBG|NATIONAL_CHASE|-|2|305|-|0
+RES|SUBCHANNEL|NATIONAL|CRBG|WELLS_FI|-|2|215|-|0
+RES|SUBCHANNEL|NATIONAL|EQH|NATIONAL_CHASE|-|1|450|-|0
+RES|SUBCHANNEL|REGIONAL|CRBG|FI|-|2|65|-|0
+RES|SUBCHANNEL|WH|CRBG|WH|-|7|1150|-|0
+RES|SUBCHANNEL|WH|EQH|WH|-|2|160|-|0
 MASK|0
-EXPORT|16|18
-EXPORT1|scenario
+EXPORT_ALL|52|24
+EXPORT_ALL1|scenario
+EXPORT_ALLFIRST|NATIONAL:CT:02141:CRBG:-,NATIONAL:MA:02101:CRBG:FI,NATIONAL:MA:02101:CRBG:WH,NATIONAL:MA:02101:EQH:WH,NATIONAL:MA:02102:CRBG:WH
+EXPORT_ALLLAST|WH:VT:02109:CRBG:WH,WH:VT:02140:CRBG:-
+EXPORT_WH|16|24
+EXPORT_WH1|scenario
 EOF
 
 cat > "$tmp/want_mismatch" <<EOF
 COLS|$COLS
 SCN|0|0|-
+SUMDIFF|0
 RESCOLS|$RESCOLS
+RES|CHECK|-|-|MM_OPP NOT THE SUM OF THE SUBCHANNELS|0|-|-|-|1
 RES|CHECK|-|-|NO city_tbl: TERRITORY_CITY IS NULL ON EVERY ROW (INFORMATION)|1|-|-|-|0
 RES|CHECK|-|-|RESOLVED KEY WITH NO NAME|0|-|-|-|1
 RES|CHECK|-|-|SCENARIO MISMATCH: SET [CA2] GAP TABLE [CA1]|1|-|-|-|1
@@ -297,7 +332,9 @@ EOF
 cat > "$tmp/want_person" <<EOF
 COLS|$COLS
 SCN|0|0|-
+SUMDIFF|0
 RESCOLS|$RESCOLS
+RES|CHECK|-|-|MM_OPP NOT THE SUM OF THE SUBCHANNELS|0|-|-|-|1
 RES|CHECK|-|-|NO city_tbl: TERRITORY_CITY IS NULL ON EVERY ROW (INFORMATION)|1|-|-|-|0
 RES|CHECK|-|-|RESOLVED KEY WITH NO NAME|0|-|-|-|1
 RES|CHECK|-|-|SCENARIO MISMATCH: SET [CA1] GAP TABLE [CA1]|0|-|-|-|1
@@ -311,6 +348,35 @@ RES|SETTINGS|-|-|SCENARIO: CA1|-|-|-|-|0
 MASK|0
 EOF
 
+# the hand-worked subchannel amounts (layout channel|source|ZIP|chase|wells WH|wells FI|WH|FI), every other ROW is 0
+cat > "$tmp/subs_main" <<EOF
+NATIONAL|CRBG|02120|300|0|200|0|0
+NATIONAL|CRBG|02141|5|0|15|0|0
+NATIONAL|EQH|02120|450|0|0|0|0
+REGIONAL|CRBG|02102|0|0|0|0|40
+REGIONAL|CRBG|02142|0|0|0|0|25
+WH|CRBG|02101|0|0|0|100|0
+WH|CRBG|02102|0|0|0|400|0
+WH|CRBG|02103|0|0|0|300|0
+WH|CRBG|02104|0|0|0|200|0
+WH|CRBG|02105|0|0|0|50|0
+WH|CRBG|02110|0|0|0|60|0
+WH|CRBG|02140|0|0|0|40|0
+WH|EQH|02101|0|0|0|90|0
+WH|EQH|02112|0|0|0|70|0
+EOF
+cat > "$tmp/subs_extra" <<EOF
+WH|CRBG|02101|0|0|0|100|0
+WH|CRBG|02104|0|0|0|200|0
+WH|CRBG|02110|0|0|0|60|0
+WH|CRBG|02160|0|4|0|10|0
+WH|CRBG|02161|0|0|0|7|0
+WH|CRBG|02170|0|0|0|30|0
+WH|EQH|02101|0|0|0|90|0
+WH|EQH|02104|0|0|0|5|0
+EOF
+subs "$tmp/subs_main" "$tmp/want_main0" > "$tmp/want_main"
+
 # blank SET scenario, the gap table holds CA1 only: the main answers, the SCENARIO setting says it was read
 sed -e 's/^RES|SETTINGS|-|-|SCENARIO: CA1|/RES|SETTINGS|-|-|SCENARIO: CA1 (SET scenario blank, read from the gap table)|/' "$tmp/want_main" > "$tmp/want_blank"
 
@@ -318,7 +384,9 @@ sed -e 's/^RES|SETTINGS|-|-|SCENARIO: CA1|/RES|SETTINGS|-|-|SCENARIO: CA1 (SET s
 cat > "$tmp/want_blank2" <<EOF
 COLS|$COLS
 SCN|0|0|-
+SUMDIFF|0
 RESCOLS|$RESCOLS
+RES|CHECK|-|-|MM_OPP NOT THE SUM OF THE SUBCHANNELS|0|-|-|-|1
 RES|CHECK|-|-|NO city_tbl: TERRITORY_CITY IS NULL ON EVERY ROW (INFORMATION)|1|-|-|-|0
 RES|CHECK|-|-|RESOLVED KEY WITH NO NAME|0|-|-|-|1
 RES|CHECK|-|-|SCENARIO MISMATCH: SET scenario blank and the gap table holds [CA1, CA2]|1|-|-|-|1
@@ -332,19 +400,21 @@ RES|SETTINGS|-|-|SCENARIO: (NONE) (SET scenario blank, read from the gap table)|
 MASK|0
 EOF
 
-cat > "$tmp/want_extra" <<EOF
+cat > "$tmp/want_extra0" <<EOF
 COLS|$COLS
 SCN|9|9|CA1
 ROW|WH|CRBG|02101|MA|WH|$Q|$QW|CRBG|$Q|$QW|HELD|100|Cityzzq
 ROW|WH|CRBG|02104|MA|WH|$Q|$QW|$SS|$SH|-|SHARED NOT SPLIT|200|-
 ROW|WH|CRBG|02110|NH|WH|$N|-|CRBG|$N|-|ASSIGNED|60|Cityzzq3
-ROW|WH|CRBG|02160|MA|-|-|-|-|-|-|ASSIGNED|10|-
-ROW|WH|CRBG|02161|MA|-|-|-|-|-|-|ASSIGNED|7|-
+ROW|WH|CRBG|02160|MA|-|-|-|-|-|-|ASSIGNED|14|-
+ROW|WH|CRBG|02161|MA|-|-|-|-|-|-|ASSIGNED|10|-
 ROW|WH|CRBG|02170|MA|-|-|-|EQH / CRBG|$SX|-|SHARED NOT SPLIT|30|-
 ROW|WH|EQH|02101|MA|WH|Dupzzq, Dee|-|CRBG|$Q|$QW|HELD|90|Cityzzq
 ROW|WH|EQH|02101|MA|WH|$T|$TH|CRBG|$Q|$QW|HELD|90|Cityzzq
 ROW|WH|EQH|02104|MA|-|-|-|CRBG|$M|$MH|ASSIGNED|5|-
+SUMDIFF|1
 RESCOLS|$RESCOLS
+RES|CHECK|-|-|MM_OPP NOT THE SUM OF THE SUBCHANNELS|1|-|-|-|1
 RES|CHECK|-|-|NO city_tbl: TERRITORY_CITY IS NULL ON EVERY ROW (INFORMATION)|0|-|-|-|0
 RES|CHECK|-|-|RESOLVED KEY WITH NO NAME|2|-|-|-|1
 RES|CHECK|-|-|SCENARIO MISMATCH: SET [CA1] GAP TABLE [CA1]|0|-|-|-|1
@@ -367,15 +437,20 @@ RES|ROWS|WH|CRBG|ROWS|16|16|-|-|0
 RES|ROWS|WH|EQH|ROWS|5|4|-|-|0
 RES|SETTINGS|-|-|LAYOUT_CHANNELS: WH|-|-|-|-|0
 RES|SETTINGS|-|-|SCENARIO: CA1|-|-|-|-|0
-RES|STATUS|WH|CRBG|ASSIGNED|4|4|77|6|0
+RES|STATUS|WH|CRBG|ASSIGNED|4|4|84|7|0
 RES|STATUS|WH|CRBG|HELD|4|4|500|42|0
 RES|STATUS|WH|CRBG|OPEN|2|2|40|3|0
 RES|STATUS|WH|CRBG|SHARED NOT SPLIT|6|6|580|48|0
 RES|STATUS|WH|EQH|ASSIGNED|1|1|5|3|0
 RES|STATUS|WH|EQH|HELD|3|2|90|55|0
 RES|STATUS|WH|EQH|SHARED NOT SPLIT|1|1|70|42|0
+RES|SUBCHANNEL|WH|CRBG|WELLS_WH|-|1|4|-|0
+RES|SUBCHANNEL|WH|CRBG|WH|-|10|1197|-|0
+RES|SUBCHANNEL|WH|EQH|WH|-|3|165|-|0
 MASK|0
 EOF
+
+subs "$tmp/subs_extra" "$tmp/want_extra0" > "$tmp/want_extra"
 
 # all runs of a script ($1) and the export file ($EXPORT_SQL)
 all_runs() {
@@ -409,6 +484,8 @@ done
 grep -v '^--' "$here/09_layout.sql" | grep -iE 'mobile|address1|address2|[^a-z_]ad[^a-z_]' && { echo "09_layout_test: a private column is read"; exit 1; }
 # the header shows how to keep a copy per scenario
 grep -q '^--CREATE TABLE .*td_layout_<scenario> CLONE .*td_layout$' "$here/09_layout.sql" || { echo "09_layout_test: the per-scenario copy example is missing"; exit 1; }
+# the export's order is the owner's (a tie between a ZIP's WH and FI rows has no stable order to test in DuckDB, so the line is checked as text)
+grep -q '^ORDER BY scenario, layout_channel, territory_state, territory_zip, original_source, original_terr_channel;$' "$here/09_layout_export.sql" || { echo "09_layout_test: the export's ORDER BY is not the owner's"; exit 1; }
 # the export names its content as private
 grep -q "OWNER'S SCREEN ONLY" "$here/09_layout_export.sql" || { echo "09_layout_test: the export header lacks the screen-only notice"; exit 1; }
 echo "09_layout_test: static checks ok"
@@ -461,7 +538,24 @@ mut scenario_check_blind "s/1 - ok, NULL, NULL, NULL, 1/0, NULL, NULL, NULL, 1/"
 mut two_values_check_blind "s/HAVING COUNT(\*) > 1)\$/HAVING COUNT(*) > 99)/"
 mut no_name_check_blind "s/COUNT(DISTINCT CASE WHEN wholesaler IS NULL THEN k END)/COUNT(DISTINCT CASE WHEN wholesaler IS NULL THEN NULL END)/"
 mut city_check_blind "s/CASE WHEN NULLIF(TRIM(\$city_tbl), '') IS NULL THEN 1 ELSE 0 END/0/"
-mut export_every_channel "s/WHERE layout_channel = UPPER(TRIM(\$layout_channel))/WHERE 1 = 1/" 09_layout_export.sql
+mut export_every_channel "s/^WHERE .*\$/WHERE 1 = 1/" 09_layout_export.sql
+mut export_blank_is_nothing "s/WHERE UPPER(TRIM(\$layout_channel)) = ''/WHERE 1 = 0/" 09_layout_export.sql
+mut export_named_is_nothing "s/ OR layout_channel = UPPER(TRIM(\$layout_channel))//" 09_layout_export.sql
+mut export_order_zip_before_state "s/territory_state, territory_zip/territory_zip, territory_state/" 09_layout_export.sql
+mut export_order_source_before_zip "s/territory_zip, original_source/original_source, territory_zip/" 09_layout_export.sql
+mut export_order_state_before_channel "s/layout_channel, territory_state/territory_state, layout_channel/" 09_layout_export.sql
+mut sub_chase_is_wells_fi "s/nd = 'NATIONAL (CHASE)'/nd = 'WELLS FI'/"
+mut sub_wells_wh_is_wh "s/nd = 'WELLS WH'/nd = 'WH'/"
+mut sub_wh_takes_wells_wh "s/CASE WHEN nd = 'WH' THEN/CASE WHEN nd IN ('WH', 'WELLS WH') THEN/"
+mut sub_fi_missing "s/nd = 'FI'/nd = 'FIZZQ'/"
+mut sub_absent_is_null "s/COALESCE(c.o_nc, 0)/c.o_nc/"
+mut subchannels_lists_zeros "s/WHEN u.o_nc <> 0/WHEN u.o_nc IS NOT NULL/"
+mut subchannels_wrong_name "s/'WELLS_WH '/'WELLS '/"
+mut subchannels_not_trimmed "s/NULLIF(TRIM(CASE WHEN u.o_nc/NULLIF((CASE WHEN u.o_nc/"
+mut sum_check_blind "s/> 0.000001)\$/> 1000000000)/"
+mut sub_summary_zero_rows "s/FROM zu WHERE opp <> 0/FROM zu WHERE opp IS NOT NULL/"
+mut sub_summary_max_not_sum "s/sub, NULL, COUNT(\*), SUM(opp)/sub, NULL, COUNT(*), MAX(opp)/"
+mut sub_summary_zips_not_counted "s/sub, NULL, COUNT(\*), SUM(opp)/sub, NULL, 1, SUM(opp)/"
 mut blank_not_read "s/<> '' THEN MIN(sc) END/<> '' THEN NULL END/"
 mut blank_several_takes_one "s/COUNT(DISTINCT sc) = 1 AND MIN(sc) <> ''/COUNT(DISTINCT sc) >= 1/"
 mut blank_mismatch_item_plain "s/WHEN want IS NULL THEN 'SET scenario blank and the ' || LOWER(tbl) || ' holds \[' || COALESCE(lst, '') || '\]'/WHEN want IS NULL THEN 'SET scenario blank'/"
