@@ -23,6 +23,7 @@ import csv
 import datetime
 import importlib.util
 import io
+import logging
 import os
 import re
 import sys
@@ -56,7 +57,8 @@ BLACK5, BLACK10, BLACK25, BLACK40, BLACK60 = "#F2F2F2", "#E5E5E5", "#BFBFBF", "#
 COLOURS = {"KEPT": VIOLET, "GAINED": BLUE, "LOST": DARK_ORANGE}
 STATUSES = ("KEPT", "GAINED", "LOST")
 WORDS = {"KEPT": "Kept", "GAINED": "Gained", "LOST": "Lost"}
-matplotlib.rcParams.update({"font.family": ["Arial", "Helvetica", "DejaVu Sans"], "pdf.fonttype": 42})   # Arial is the brand's type, 42: the text stays text in the PDF
+matplotlib.rcParams.update({"font.family": ["Arial", "DejaVu Sans"], "pdf.fonttype": 42})
+logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)   # a missing family is a fallback, not a "findfont" line on the owner's screen   # Arial is the brand's type, 42: the text stays text in the PDF
 PAGE = (11.0, 8.5)            # inches, landscape letter
 COVER_ROWS = 37               # people per cover page
 TOP = 6                       # counterparts listed on a person page
@@ -690,12 +692,14 @@ def run(file, numbers_path=None, out_root=None, geo_dir=None, geo=None, watermar
     files, used = [], set()
     main_pdf = os.path.join(folder, "ifa_transition.pdf")
     n_pages = 0
-    with PdfPages(main_pdf) as pdf:
+    part = main_pdf + ".part"   # ponytail: written whole, then renamed, so a stopped run never leaves an ifa_transition.pdf that does not open
+    with PdfPages(part) as pdf:
         covers = cover_pages(people, N, src, watermark, when)
         for fig in covers:
             fig.savefig(pdf, format="pdf")
         n_pages += len(covers)
-        for p in pg:
+        for i, p in enumerate(pg, 1):
+            log(f"page {i} of {len(pg)}")
             fig = person_page(p, geo, N, src, watermark)
             fig.savefig(pdf, format="pdf", dpi=150)
             nm = safe_name(p.name)
@@ -706,6 +710,7 @@ def run(file, numbers_path=None, out_root=None, geo_dir=None, geo=None, watermar
             fig.savefig(pp, format="pdf", dpi=150)
             files.append((pp, sens))
             n_pages += 1
+    os.replace(part, main_pdf)
     files.insert(0, (main_pdf, sens))
     for w in write_workbook(folder, people, L, N, src, when, log):
         files.append((w, sens))
