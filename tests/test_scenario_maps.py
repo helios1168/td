@@ -830,7 +830,7 @@ def test_main_writes_the_four_csvs_and_the_gaps_pdf_and_skips_when_07_is_missing
     fake["snowflake.connector.util_text"].split_statements = _split
     saved = {k: sys.modules.get(k) for k in fake}
     sys.modules.update(fake)
-    keep = {k: getattr(sm, k) for k in ("connect", "load_geo", "fetch_scenario", "MAPS_DIR", "SQL07", "SQL08", "SQL09", "SQL09X", "EDITS", "CHUNK", "assemble")}
+    keep = {k: getattr(sm, k) for k in ("connect", "load_geo", "fetch_scenario", "MAPS_DIR", "SQL07", "SQL08", "SQL09", "SQL09X", "EDITS", "CHUNK", "assemble", "write_plain_csv")}
     labels = []
     sm.assemble = lambda path, pages: (labels.extend(l for _, l in pages), keep["assemble"](path, pages))[1]
 
@@ -977,6 +977,20 @@ def test_main_writes_the_four_csvs_and_the_gaps_pdf_and_skips_when_07_is_missing
         # the export fails: a WARNING, no layout_names.csv, the masked summary and everything else is written
         rc, out, files, pdfs, csvs = run(GOOD, f07, sql09=f09, sql09x=f09x, layout_names=RuntimeError("no such table"))
         assert rc == 0 and "WARNING: 09_layout_export.sql failed" in out and "layout_names.csv" not in files and "layout_summary.csv" in files and "layout_names.csv" not in out.replace("no layout_names.csv", ""), (files, out)
+        # a layout CSV that cannot be written (open in Excel: PermissionError): one WARNING naming the file and the way out, maps.pdf is still assembled, the other files are written, the exit is 0
+        for bad_file, other in (("layout_names.csv", "layout_summary.csv"), ("layout_summary.csv", "layout_names.csv")):
+            def locked(path, result, bad_file=bad_file):
+                if os.path.basename(path) == bad_file:
+                    raise PermissionError(13, "Permission denied", path)
+                return keep["write_plain_csv"](path, result)
+            sm.write_plain_csv = locked
+            try:
+                rc, out, files, pdfs, csvs = run(GOOD, f07, sql09=f09, sql09x=f09x)
+            finally:
+                sm.write_plain_csv = keep["write_plain_csv"]
+            assert rc == 0 and pdfs == {"maps.pdf": 12 + 11} and bad_file not in files and other in files and "dashboard.html" in files, (rc, files, pdfs, out)
+            assert out.count("WARNING") == 1 and f"WARNING: {bad_file} not written (PermissionError" in out and "close it in Excel and run again" in out, out
+            assert "maps.pdf" in out and bad_file not in out.split("safe to send to an agent")[1], out
         # 07 refused: no gap output, so no 09 (it would read the refused scenario's tables)
         rc, out, files, pdfs, csvs = run(BAD, f07, sql09=f09, sql09x=f09x)
         assert rc == 1 and files == ["maps.pdf"] and [kind(st) for st in run.conn.streams] == ["07"], (files, [kind(st) for st in run.conn.streams])

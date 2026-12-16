@@ -364,28 +364,30 @@ SELECT CASE WHEN COUNT(*) = 0 THEN 0 ELSE 1 END AS has_tbl,
 FROM ssdb_integration.information_schema.columns
 WHERE UPPER(table_schema) = UPPER(SPLIT_PART($layout_tbl, '.', 2)) AND UPPER(table_name) = UPPER(SPLIT_PART($layout_tbl, '.', 3));
 
---14e a table with other columns is dropped (its rows are gone, run the scenarios again), a missing one is made, and the scenario's rows are replaced
---when the scenario gate holds (a mismatch leaves the table as it is, and the CHECK row says so)
-SET drop_tbl = (SELECT CASE WHEN has_tbl = 1 AND same = 0 THEN $layout_tbl ELSE 'ssdb_integration.lr_strategy.tmp_l_none' END AS v FROM ssdb_integration.lr_strategy.tmp_l_sch);
+--14e when the scenario gate holds: a table with other columns is dropped (its rows are gone, run the scenarios again), a missing one is made, and the
+--scenario's rows are replaced.  A mismatch changes nothing (no drop, no delete, no insert, the CHECK rows say so), and a table with other columns then
+--cannot take the delete, insert, 14f and 15, so WORK_TBL is the empty TMP_L_NEW for them (the scenario's checks are still the result)
+SET drop_tbl = (SELECT CASE WHEN has_tbl = 1 AND same = 0 AND (SELECT MIN(ok) FROM ssdb_integration.lr_strategy.tmp_l_scen) = 1 THEN $layout_tbl ELSE 'ssdb_integration.lr_strategy.tmp_l_none' END AS v FROM ssdb_integration.lr_strategy.tmp_l_sch);
+SET work_tbl = (SELECT CASE WHEN has_tbl = 1 AND same = 0 AND (SELECT MIN(ok) FROM ssdb_integration.lr_strategy.tmp_l_scen) = 0 THEN 'ssdb_integration.lr_strategy.tmp_l_new' ELSE $layout_tbl END AS v FROM ssdb_integration.lr_strategy.tmp_l_sch);
 DROP TABLE IF EXISTS IDENTIFIER($drop_tbl);
 CREATE TABLE IF NOT EXISTS IDENTIFIER($layout_tbl) AS SELECT * FROM ssdb_integration.lr_strategy.tmp_l_new WHERE 1 = 0;
-DELETE FROM IDENTIFIER($layout_tbl)
+DELETE FROM IDENTIFIER($work_tbl)
 WHERE scenario = (SELECT sc FROM ssdb_integration.lr_strategy.tmp_l_sc) AND (SELECT MIN(ok) FROM ssdb_integration.lr_strategy.tmp_l_scen) = 1;
-INSERT INTO IDENTIFIER($layout_tbl) SELECT * FROM ssdb_integration.lr_strategy.tmp_l_new;
+INSERT INTO IDENTIFIER($work_tbl) SELECT * FROM ssdb_integration.lr_strategy.tmp_l_new;
 
 --14f the base comparison, over the whole table after every run, so the order in which the scenarios run does not matter: no base row to compare with is blank
-UPDATE IDENTIFIER($layout_tbl) SET changed_vs_base = NULL, base_resolved_wholesaler = NULL;
-UPDATE IDENTIFIER($layout_tbl) SET base_resolved_wholesaler = b.b_wh,
+UPDATE IDENTIFIER($work_tbl) SET changed_vs_base = NULL, base_resolved_wholesaler = NULL;
+UPDATE IDENTIFIER($work_tbl) SET base_resolved_wholesaler = b.b_wh,
     changed_vs_base = CASE WHEN resolved_wholesaler IS NOT DISTINCT FROM b.b_wh AND resolved_source IS NOT DISTINCT FROM b.b_src
                             AND resolved_status IS NOT DISTINCT FROM b.b_status THEN 'N' ELSE 'Y' END
 FROM (SELECT original_source AS b_source, territory_zip AS b_zip, layout_channel AS b_lc, resolved_wholesaler AS b_wh, resolved_source AS b_src,
              resolved_status AS b_status
-      FROM IDENTIFIER($layout_tbl) WHERE scenario = UPPER(TRIM($base_scenario))) b
+      FROM IDENTIFIER($work_tbl) WHERE scenario = UPPER(TRIM($base_scenario))) b
 WHERE original_source = b.b_source AND territory_zip = b.b_zip AND layout_channel = b.b_lc;
 
 --15 the one result, masked: every scenario in TD_LAYOUT (SCENARIO first), the run's own checks under the scenario it built
 WITH
-l AS (SELECT * FROM IDENTIFIER($layout_tbl)),
+l AS (SELECT * FROM IDENTIFIER($work_tbl)),
 cur AS (SELECT COALESCE(sc, '(NONE)') AS scenario FROM ssdb_integration.lr_strategy.tmp_l_sc),
 scs AS (SELECT scenario FROM l UNION SELECT scenario FROM cur),
 z AS (SELECT scenario, layout_channel, original_source, territory_zip, resolved_status, mm_opp, mm_opp_national_chase, mm_opp_wells_wh, mm_opp_wells_fi,
@@ -520,6 +522,6 @@ SELECT scenario, 'CHECK', NULL, NULL, 'ZIP X TERRITORY CHANNEL WITH 2 OR MORE HO
 FROM cur
 UNION ALL
 SELECT scenario, 'CHECK', NULL, NULL, 'TD_LAYOUT HAD OTHER COLUMNS AND WAS MADE AGAIN: THE OTHER SCENARIOS ARE GONE, BUILD THEM AGAIN (INFORMATION)',
-       CASE WHEN has_tbl = 1 AND same = 0 THEN 1 ELSE 0 END, NULL, NULL, NULL, 0
+       CASE WHEN has_tbl = 1 AND same = 0 AND (SELECT MIN(ok) FROM ssdb_integration.lr_strategy.tmp_l_scen) = 1 THEN 1 ELSE 0 END, NULL, NULL, NULL, 0
 FROM cur JOIN ssdb_integration.lr_strategy.tmp_l_sch ON 1 = 1
 ORDER BY scenario, section, layout_channel, source, item;

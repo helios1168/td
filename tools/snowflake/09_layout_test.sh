@@ -26,7 +26,7 @@
 # row goes, the counted total of each scenario ties, the export holds every scenario and narrows to one), CA1 then CA2 (the same table whatever the order, the base
 # typed in lower case), a run whose SET scenario is not the gap tables' (the table is kept), a counted source other than the table's (flagged), and a table with
 # other columns (made again, the CHECK row).  The summary has the SCENARIO column and reports every scenario in the table.
-# Then the script is broken 119 ways and each broken script must fail a check.
+# Then the script is broken 122 ways and each broken script must fail a check.
 # Prints "09_layout_test: ok" or stops at the first failure.  Run from anywhere: sh 09_layout_test.sh
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -112,6 +112,7 @@ SQL
 # the script under test ($1) as DuckDB runs it: $2 scenario text, $3 layout channels, $4 city_tbl text, $5 the city table object
 script() {
   sed -e "s/^SET drop_tbl = (\(.*\));\$/CREATE OR REPLACE TABLE drop_var AS \1;/" -e "s/IDENTIFIER([\$]drop_tbl)/$L.${DROPT:-tmp_l_none}/" \
+      -e "s/^SET work_tbl = (\(.*\));\$/CREATE OR REPLACE TABLE work_var AS \1;/" -e "s/IDENTIFIER([\$]work_tbl)/$L.${WORKT:-td_layout}/g" \
       -e "s|LISTAGG(\(DISTINCT \)\{0,1\}\([a-z_]*\), '\([^']*\)') WITHIN GROUP (ORDER BY \([a-z_, ]*\))|string_agg(\1\2, '\3' ORDER BY \4)|g" \
       -e "s/\\\\\\\\s+', ' ')/\\\\s+', ' ', 'g')/g" -e '/^use /d' -e '/^SET /d' -e 's/TEMPORARY TABLE/TABLE/' \
       -e "s/^WITH\$/CREATE OR REPLACE TABLE full_result AS WITH/" \
@@ -592,6 +593,7 @@ world() { # $1 CA1, CA2, CA2B or CA1B
 snap() {
 cat <<SQL
 SELECT 'DROP|$1|' || v FROM drop_var;
+SELECT 'WORK|$1|' || v FROM work_var WHERE v <> '$L.td_layout';
 SELECT 'SNAP|$1|' || concat_ws('|', scenario, territory_zip, d(resolved_source), d(resolved_wholesaler), resolved_status, d(changed_vs_base), d(base_resolved_wholesaler),
   CAST(mm_opp AS BIGINT)) FROM $L.td_layout ORDER BY scenario, territory_zip;
 SQL
@@ -609,8 +611,8 @@ SQL
 # $1 name, $2 script file, $3 want file, $4 the steps one per line (label|scenario text|world|drop target|counted source), $5 WHERE on the result, $6 1 to add the export, $7 extra SQL before the first step
 check_seq() {
   if ! { fixture; mini; echo "$7"
-         echo "$4" | while IFS='|' read -r lab sc world dropt cs; do
-           echo "$(world "$world")"; DROPT=$dropt; CS=$cs; script "$2" "$sc" WH '' "$L.tmp_l_city0"; DROPT=; CS=; snap "$lab"
+         echo "$4" | while IFS='|' read -r lab sc world dropt cs workt; do
+           echo "$(world "$world")"; DROPT=$dropt; CS=$cs; WORKT=$workt; script "$2" "$sc" WH '' "$L.tmp_l_city0"; DROPT=; CS=; WORKT=; snap "$lab"
          done
          seq_probes "$5"; [ "$6" != 1 ] || { export_probe ALL '' ''; export_probe CA2 '' ' ca2 '; }; } \
        | duckdb -bail -noheader -list > "$tmp/got" 2> "$tmp/err"; then
@@ -737,6 +739,23 @@ MASK|0
 SQL
 } > "$tmp/want_stale"
 
+# a table with other columns and a scenario mismatch (SET ca2, the gap tables CA1): no drop, no delete, no insert, the old table and its row are as they were, the
+# result is read from the empty TMP_L_NEW (WORK) and says the scenario did not match
+{ echo "DROP|1|ssdb_integration.lr_strategy.tmp_l_none"; echo "WORK|1|ssdb_integration.lr_strategy.tmp_l_new"
+  echo "SNAP|1|OLD|99999|CRBG|Oldzzq, Ola|ASSIGNED|N|Oldzzq, Ola|5"; cat <<SQL
+SCN|OLD|1
+DUP|0
+RES|CA2|CHECK|-|-|NO city_tbl: TERRITORY_CITY IS NULL ON EVERY ROW (INFORMATION)|1|-|-|-|0
+RES|CA2|CHECK|-|-|SCENARIO MISMATCH: SET [CA2] GAP TABLE [CA1]|1|-|-|-|1
+RES|CA2|CHECK|-|-|SCENARIO MISMATCH: SET [CA2] PERSON TABLE [CA1]|1|-|-|-|1
+RES|CA2|CHECK|-|-|SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL OF THE ESTIMATE, LAYOUT CHANNEL ALL|1|-|-|-|1
+RES|CA2|CHECK|-|-|SUM(COUNTED_ESTIMATE) NOT THE TD_GAP_CELL TOTAL OF THE ESTIMATE, LAYOUT CHANNEL WH|1|-|-|-|1
+RES|CA2|CHECK|-|-|TD_GAP_PERSON ROWS OF ANOTHER SCENARIO|3|-|-|-|1
+RES|CA2|CHECK|-|-|TD_LAYOUT HAS NO ROWS OF THE SCENARIO|1|-|-|-|1
+MASK|0
+SQL
+} > "$tmp/want_drift_keep"
+
 # CA1 built with counted source CRBG, then CA2 with EQH: the table mixes the two, so its 6 CA1 rows are flagged (CA2's rows are counted 0, no CRBG row is EQH)
 { echo "DROP|1|ssdb_integration.lr_strategy.tmp_l_none"; snap_ca1 1; echo "DROP|2|ssdb_integration.lr_strategy.tmp_l_none"; snap_ca1 2
   snap_ca2_2 2; cat <<SQL
@@ -769,6 +788,7 @@ all_runs() {
   BASE=
   check_seq "flat mismatch keeps the rows" "$1" "$tmp/want_keep" '1| ca2 |CA2|
 2| ca2 |CA1|' "section = 'CHECK' AND COALESCE(n, 0) <> 0" 0
+  check_seq "flat other columns and a mismatch keep the table" "$1" "$tmp/want_drift_keep" '1| ca2 |CA1|||tmp_l_new' "section = 'CHECK' AND COALESCE(n, 0) <> 0" 0 "CREATE TABLE $L.td_layout AS SELECT 'OLD' AS scenario, 'CRBG' AS original_source, '99999' AS territory_zip, 'WH' AS layout_channel, 'CRBG' AS resolved_source, 'Oldzzq, Ola' AS resolved_wholesaler, 'ASSIGNED' AS resolved_status, 'N' AS changed_vs_base, 'Oldzzq, Ola' AS base_resolved_wholesaler, 5 AS mm_opp, 1 AS x;"
   check_seq "flat counted source" "$1" "$tmp/want_cs" '1|ca1|CA1||CRBG
 2|ca2|CA2||EQH' "section = 'CHECK' AND COALESCE(n, 0) <> 0" 0
   check_seq "flat other columns" "$1" "$tmp/want_stale" '1|ca1|CA1|td_layout' "section = 'CHECK' AND COALESCE(n, 0) <> 0" 0 "CREATE TABLE $L.td_layout AS SELECT 'OLD' AS scenario, 1 AS x;"
@@ -915,13 +935,16 @@ mut export_scenario_last "s/SELECT \* FROM/SELECT * EXCLUDE (scenario), scenario
 mut delete_all_rows "s/^WHERE scenario = (SELECT sc FROM ssdb_integration.lr_strategy.tmp_l_sc) AND/WHERE 1 = 1 AND/"
 mut delete_no_rows "s/(SELECT MIN(ok) FROM ssdb_integration.lr_strategy.tmp_l_scen) = 1;/1 = 0;/"
 mut delete_ungated "s/ AND (SELECT MIN(ok) FROM ssdb_integration.lr_strategy.tmp_l_scen) = 1;/;/"
-mut insert_missing "s/^INSERT INTO IDENTIFIER(\$layout_tbl) SELECT \* FROM ssdb_integration.lr_strategy.tmp_l_new;/INSERT INTO IDENTIFIER(\$layout_tbl) SELECT * FROM ssdb_integration.lr_strategy.tmp_l_new WHERE 1 = 0;/"
-mut table_never_made_again "s/WHEN has_tbl = 1 AND same = 0 THEN \$layout_tbl/WHEN 1 = 0 THEN \$layout_tbl/"
-mut table_always_made_again "s/WHEN has_tbl = 1 AND same = 0 THEN \$layout_tbl/WHEN has_tbl = 1 THEN \$layout_tbl/"
+mut insert_missing "s/^INSERT INTO IDENTIFIER(\$work_tbl) SELECT \* FROM ssdb_integration.lr_strategy.tmp_l_new;/INSERT INTO IDENTIFIER(\$work_tbl) SELECT * FROM ssdb_integration.lr_strategy.tmp_l_new WHERE 1 = 0;/"
+mut table_never_made_again "s/WHEN has_tbl = 1 AND same = 0 AND .* = 1 THEN \$layout_tbl/WHEN 1 = 0 THEN \$layout_tbl/"
+mut table_always_made_again "s/WHEN has_tbl = 1 AND same = 0 AND .* = 1 THEN \$layout_tbl/WHEN has_tbl = 1 THEN \$layout_tbl/"
+mut drop_ungated "s/ AND (SELECT MIN(ok) FROM ssdb_integration.lr_strategy.tmp_l_scen) = 1 THEN \$layout_tbl ELSE/ THEN \$layout_tbl ELSE/"
+mut work_table_always_layout "s/ AND (SELECT MIN(ok) FROM ssdb_integration.lr_strategy.tmp_l_scen) = 0 THEN 'ssdb_integration.lr_strategy.tmp_l_new'/ AND 1 = 0 THEN 'ssdb_integration.lr_strategy.tmp_l_new'/"
 mut same_columns_always "s/THEN 1 ELSE 0 END AS same/THEN 1 ELSE 1 END AS same/"
 mut same_columns_one_short "s/,BASE_RESOLVED_WHOLESALER' THEN 1/' THEN 1/"
 mut has_table_always "s/CASE WHEN COUNT(\*) = 0 THEN 0 ELSE 1 END AS has_tbl/1 AS has_tbl/"
-mut made_again_check_blind "s/CASE WHEN has_tbl = 1 AND same = 0 THEN 1 ELSE 0 END, NULL, NULL, NULL, 0/0, NULL, NULL, NULL, 0/"
+mut made_again_check_ungated "s/CASE WHEN has_tbl = 1 AND same = 0 AND (SELECT MIN(ok) FROM ssdb_integration.lr_strategy.tmp_l_scen) = 1 THEN 1 ELSE 0 END, NULL/CASE WHEN has_tbl = 1 AND same = 0 THEN 1 ELSE 0 END, NULL/"
+mut made_again_check_blind "s/CASE WHEN has_tbl = 1 AND same = 0 AND (SELECT MIN(ok) FROM ssdb_integration.lr_strategy.tmp_l_scen) = 1 THEN 1 ELSE 0 END, NULL, NULL, NULL, 0/0, NULL, NULL, NULL, 0/"
 mut changed_ignores_status "s/ AND resolved_status IS NOT DISTINCT FROM b.b_status//"
 mut changed_ignores_source "s/ AND resolved_source IS NOT DISTINCT FROM b.b_src//"
 mut changed_ignores_wholesaler "s/resolved_wholesaler IS NOT DISTINCT FROM b.b_wh AND //"
@@ -931,14 +954,14 @@ mut base_wholesaler_is_own "s/SET base_resolved_wholesaler = b.b_wh,/SET base_re
 mut base_is_every_other_scenario "s/WHERE scenario = UPPER(TRIM(\$base_scenario))) b/WHERE scenario <> UPPER(TRIM(\$base_scenario))) b/"
 mut base_ignores_channel "s/ AND layout_channel = b.b_lc;/;/"
 mut base_ignores_source "s/WHERE original_source = b.b_source AND territory_zip/WHERE territory_zip/"
-mut base_not_reset "s/^UPDATE IDENTIFIER(\$layout_tbl) SET changed_vs_base = NULL, base_resolved_wholesaler = NULL;//"
+mut base_not_reset "s/^UPDATE IDENTIFIER(\$work_tbl) SET changed_vs_base = NULL, base_resolved_wholesaler = NULL;//"
 mut base_only_this_scenario "s/^WHERE original_source = b.b_source/WHERE scenario = (SELECT sc FROM ssdb_integration.lr_strategy.tmp_l_sc) AND original_source = b.b_source/"
 mut base_scenario_not_trimmed "s/WHERE scenario = UPPER(TRIM(\$base_scenario))) b/WHERE scenario = \$base_scenario) b/"
 mut changed_summary_dollars_not_counted "s/COUNT(DISTINCT territory_zip) AS n_zips, SUM(counted_estimate) AS opp/COUNT(DISTINCT territory_zip) AS n_zips, SUM(1) AS opp/"
 mut changed_summary_no_all "s/UNION ALL SELECT scenario, 'ALL', territory_zip, COALESCE(changed_vs_base, '(BLANK)'), counted_estimate FROM l/UNION ALL SELECT scenario, 'ALL', territory_zip, COALESCE(changed_vs_base, '(BLANK)'), counted_estimate FROM l WHERE 1 = 0/"
 mut changed_summary_blank_is_n "s/COALESCE(changed_vs_base, '(BLANK)') AS cv/COALESCE(changed_vs_base, 'N') AS cv/"
 mut changed_summary_pct_of_all "s/OVER (PARTITION BY scenario, layout_channel)/OVER (PARTITION BY scenario)/"
-mut changed_summary_one_scenario "s/^l AS (SELECT \* FROM IDENTIFIER(\$layout_tbl)),/l AS (SELECT * FROM IDENTIFIER(\$layout_tbl) WHERE scenario = (SELECT sc FROM ssdb_integration.lr_strategy.tmp_l_sc)),/"
+mut changed_summary_one_scenario "s/^l AS (SELECT \* FROM IDENTIFIER(\$work_tbl)),/l AS (SELECT * FROM IDENTIFIER(\$work_tbl) WHERE scenario = (SELECT sc FROM ssdb_integration.lr_strategy.tmp_l_sc)),/"
 mut gap_total_on_every_scenario "s/CASE WHEN s.scenario = (SELECT scenario FROM cur) THEN COALESCE(cg.want, 0) END AS want/COALESCE(cg.want, 0) AS want/"
 mut counted_total_ignores_scenario "s/SELECT scenario, layout_channel, SUM(counted_estimate) AS got FROM l GROUP BY scenario, layout_channel/SELECT (SELECT scenario FROM cur) AS scenario, layout_channel, SUM(counted_estimate) AS got FROM l GROUP BY layout_channel/"
 mut counted_source_check_blind "s/WHERE counted_source <> (SELECT cs FROM ssdb_integration.lr_strategy.tmp_l_cs)/WHERE 1 = 0/"

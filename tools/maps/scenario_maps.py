@@ -1487,9 +1487,12 @@ def main(argv=None):
                     futs[name + "_gaps", lo] = submit(draw_gap_chunk, name, gd, lo, hi)
         if layout:                              # the last 09 run saw every scenario in the table; the export is the one flat file of all of them
             lay_names = fetch_layout_names(conn, sql09x, split_statements)
-            lay_send.append(write_plain_csv(os.path.join(out, "layout_summary.csv"), layout))
-            if lay_names:
-                lay_screen.append(write_plain_csv(os.path.join(out, "layout_names.csv"), lay_names))
+            for res, f, to in ((layout, "layout_summary.csv", lay_send), (lay_names, "layout_names.csv", lay_screen)):
+                try:
+                    if res:
+                        to.append(write_plain_csv(os.path.join(out, f), res))
+                except OSError as e:            # e.g. PermissionError, the file open in Excel: the maps and every other file still finish
+                    print(f"WARNING: {f} not written ({type(e).__name__}: {e}); close it in Excel and run again", flush=True)
     maps, per = [s for s in chosen if s in started], {}
     for name in maps:
         parts = sorted(futs[k].result() for k in futs if k[0] == name)
