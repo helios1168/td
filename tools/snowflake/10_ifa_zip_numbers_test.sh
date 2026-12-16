@@ -16,14 +16,16 @@
 # the sale is in SALES, the check says 1).  Mutations (the IFA filter off, the cell MAX as a sum, the two estimates added, refunds dropped, the product filter off, its blank guard off,
 # the ZIP padding off, the cell key without cbd_id, the opportunity filter off, EQH read as CRBG, the other-source check off) must each fail a run.
 # The IFA family by DIST_CH only (owner, 2026-12-16: "ok lets stick with dist_ch and implement"), rows added to the base ones (source, DIST_CH, NEW_DIST, opportunity, sales):
-#  03001  CRBG IFA/IMO (NEW_DIST FI) 0, 40 and 03002  CRBG IMO (NEW_DIST NULL) 0, 30: in the family, in the IFA/IMO column / 03011  CRBG ' ifa/imo ' (spaces, case) 0, 8: the same
+#  03001  CRBG IFA/IMO (NEW_DIST FI) 0, 40 and 03002  CRBG IMO (NEW_DIST NULL) 0, 30: in the family, in the IFA/IMO sales / 03011  CRBG ' ifa/imo ' (spaces, case) 0, 8: the same
 #  03003  CRBG FI/IMO (NEW_DIST IFA) 2, 20: out, in the two FI/IMO INFO rows / 03005  EQH IFA 6, 50: an EQH IFA sale and opportunity, in the IFA column
-#  03007  CRBG IFA 25 on three rows of one cell: counted once, 25 / 03008  CRBG IFA/IMO opportunity 9 (the data may say so): in the IFA/IMO column
+#  03007  CRBG IFA 25 on three rows of one cell: counted once, 25
 #  03009  CRBG DIST_CH NULL, NEW_DIST IFA 11, 13: out (never NEW_DIST), in the two NULL INFO rows / 03010  CRBG WH, NEW_DIST IFA 17, 19: out, in nothing
-#  no ZIP: CRBG IFA with a NULL ZIP 3, 7 / CRBG IFA with a blank ZIP 0, 2 / EQH IFA/IMO with ZIP 'ABC' 4, 6: no ZIP row, the TIE rows give table = ZIP rows + these, the INFO rows their size
-#  Result: 13 ZIP rows (7 + 03001 03002 03005 03007 03008 03011), totals CRBG 321 (287 + 25 + 9), EQH 111, IFA/IMO opportunity 9 and 0, sales 184 (56 + 40 + 30 + 50 + 8), IFA/IMO sales 78 (40 + 30 + 8);
-#  no usable ZIP: 3 rows, opportunity CRBG 3, EQH 4 (IFA/IMO 4), sales 15 (CRBG 9, EQH 6, IFA/IMO 6); sales by label IFA 115 (56 + 50 + 7 + 2), IFA/IMO 54 (40 + 8 + 6), IMO 30 (115 + 54 + 30 = 199 = 184 + 15);
-#  left out: FI/IMO opportunity CRBG 2, sales 20, DIST_CH NULL opportunity CRBG 11, sales 13.  A DIST_CH WH/IMO row with a sale is its own run: the check says 1 and is the only one that fails.
+#  no ZIP: CRBG IFA with a NULL ZIP 3, 7 / CRBG IFA with a blank ZIP 0, 2 / EQH IFA/IMO with ZIP 'ABC' 0, 6: no ZIP row, the TIE rows give table = ZIP rows + these, the INFO rows their size
+#  Result: 12 ZIP rows (7 + 03001 03002 03005 03007 03011), totals CRBG 312 (287 + 25), EQH 111, sales 184 (56 + 40 + 30 + 50 + 8), IFA/IMO sales 78 (40 + 30 + 8);
+#  no usable ZIP: 3 rows, opportunity CRBG 3, EQH 0, sales 15 (CRBG 9, EQH 6, IFA/IMO 6); sales by label IFA 115 (56 + 50 + 7 + 2), IFA/IMO 54 (40 + 8 + 6), IMO 30 (115 + 54 + 30 = 199 = 184 + 15);
+#  left out: FI/IMO opportunity CRBG 2, sales 20, DIST_CH NULL opportunity CRBG 11, sales 13.
+#  Own runs: a DIST_CH WH/IMO row with a sale (the label check says 1, the only one that fails), and IFA/IMO opportunity 9 on a 03008 row (owner: "so we won't have any opp related to IMO so the ifa/imo piece only
+#  applies to sales breakouts": the check OPPORTUNITY ON AN IFA/IMO OR IMO ROW says 1, the opportunity stays in the total).
 # Prints "10_ifa_zip_numbers_test: ok" or stops at the first failed check.  Run from anywhere: sh 10_ifa_zip_numbers_test.sh
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -57,12 +59,12 @@ CREATE MACRO chk(name, got, want) AS CASE WHEN got IS NOT DISTINCT FROM want THE
 CREATE MACRO i(x) AS COALESCE(CAST(CAST(x AS BIGINT) AS VARCHAR), '-');
 CREATE MACRO zips() AS (SELECT string_agg(concat_ws('|', zip_code, opp_source, i(mm_opp), i(mm_opp_crbg), i(mm_opp_eqh), i(sales)), ' / ' ORDER BY zip_code) FROM full_result WHERE part = 'ZIP');
 CREATE MACRO c(nm) AS (SELECT i(value) || '/' || CAST(must_be_zero AS VARCHAR) FROM full_result WHERE part = 'CHECK' AND check_name = nm);
-CREATE MACRO zipi() AS (SELECT string_agg(concat_ws('|', zip_code, i(mm_opp_crbg), i(mm_opp_eqh), i(mm_opp_crbg_imo), i(mm_opp_eqh_imo), i(sales), i(sales_imo)), ' / ' ORDER BY zip_code) FROM full_result WHERE part = 'ZIP' AND zip_code >= '03000');
+CREATE MACRO zipi() AS (SELECT string_agg(concat_ws('|', zip_code, i(mm_opp_crbg), i(mm_opp_eqh), i(sales), i(sales_imo)), ' / ' ORDER BY zip_code) FROM full_result WHERE part = 'ZIP' AND zip_code >= '03000');
 CREATE MACRO tie(m) AS c('TIE ' || m || ': TABLE TOTAL AGAINST ZIP ROWS PLUS ROWS WITH NO USABLE ZIP');
 CREATE MACRO must() AS (SELECT string_agg(check_name, ' / ' ORDER BY check_name) FROM full_result WHERE part = 'CHECK' AND must_be_zero = 1 AND value <> 0);
 SQL
 }
-cols='part,zip_code,opp_source,mm_opp,mm_opp_crbg,mm_opp_eqh,mm_opp_crbg_imo,mm_opp_eqh_imo,sales,sales_imo,check_name,value,must_be_zero'
+cols='part,zip_code,opp_source,mm_opp,mm_opp_crbg,mm_opp_eqh,sales,sales_imo,check_name,value,must_be_zero'
 base_checks() {
 cat <<SQL
 SELECT
@@ -73,9 +75,9 @@ SELECT
  chk('CHECK: counts and totals', c('ZIP ROWS') || ' ' || c('ROWS WITH NO USABLE ZIP (NULL OR NOT FIVE DIGITS), WITH OPPORTUNITY OR SALES') || ' ' || c('TOTAL MM_OPP_CRBG') || ' ' || c('TOTAL MM_OPP_EQH') || ' ' || c('TOTAL SALES'),
      '7/0 0/0 287/0 105/0 56/0'),
  chk('CHECK: outside the main channels', c('MM_OPP_CRBG OF IFA CELLS OUTSIDE NATIONAL, WH AND FI') || ' ' || c('MM_OPP_EQH OF IFA CELLS OUTSIDE NATIONAL, WH AND FI'), '7/0 0/0'),
- chk('CHECK: opp source, other source, labels are 0 and must be', c('OPP_SOURCE IS NOT CRBG OR EQH') || ' ' || c('ROWS OF A SOURCE OTHER THAN CRBG OR EQH') || ' ' || c('DIST_CH LABELS WITH IMO NOT HANDLED'), '0/1 0/1 0/1'),
- chk('CHECK: the eight TIE rows are 0 and must be', tie('MM_OPP_CRBG') || ' ' || tie('MM_OPP_EQH') || ' ' || tie('MM_OPP_CRBG_IMO') || ' ' || tie('MM_OPP_EQH_IMO') || ' ' || tie('SALES') || ' ' || tie('SALES_CRBG') || ' ' || tie('SALES_EQH') || ' ' || tie('SALES_IMO'),
-     '0/1 0/1 0/1 0/1 0/1 0/1 0/1 0/1'),
+ chk('CHECK: opp source, other source, labels are 0 and must be', c('OPP_SOURCE IS NOT CRBG OR EQH') || ' ' || c('ROWS OF A SOURCE OTHER THAN CRBG OR EQH') || ' ' || c('DIST_CH LABELS WITH IMO NOT HANDLED') || ' ' || c('OPPORTUNITY ON AN IFA/IMO OR IMO ROW'), '0/1 0/1 0/1 0/1'),
+ chk('CHECK: the six TIE rows are 0 and must be', tie('MM_OPP_CRBG') || ' ' || tie('MM_OPP_EQH') || ' ' || tie('SALES') || ' ' || tie('SALES_CRBG') || ' ' || tie('SALES_EQH') || ' ' || tie('SALES_IMO'),
+     '0/1 0/1 0/1 0/1 0/1 0/1'),
  chk('no IMO anywhere in the base rows', zipi() IS NULL AND c('TOTAL SALES_IMO') = '0/0', true),
  chk('no must-be-zero row is not 0', must(), NULL);
 SELECT '10_ifa_zip_numbers_test: base run ok';
@@ -129,21 +131,20 @@ SQL
 fam="INSERT INTO ssdb_integration.lr_strategy.union_t SELECT source, '2025', zip, cbd, firm, 'P', 'K', 'C', 'INDEX', dc, nd, NULL, 'FI', NULL, opp, amt FROM (VALUES
   ('CRBG', '03001', '1', 'OTHERCO', 'IFA/IMO', 'FI', 0, 40), ('CRBG', '03002', '1', 'OTHERCO', 'IMO', NULL, 0, 30), ('CRBG', '03003', '1', 'OTHERCO', 'FI/IMO', 'IFA', 2, 20),
   ('EQH', '03005', '1', 'OTHERCO', 'IFA', 'IFA', 6, 50), ('CRBG', '03007', '1', 'OTHERCO', 'IFA', 'IFA', 25, 0), ('CRBG', '03007', '1', 'OTHERCO', 'IFA', 'IFA', 25, 0), ('CRBG', '03007', '1', 'OTHERCO', 'IFA', 'IFA', 25, 0),
-  ('CRBG', '03008', '1', 'OTHERCO', 'IFA/IMO', 'IFA/IMO', 9, 0), ('CRBG', '03009', '1', 'OTHERCO', NULL, 'IFA', 11, 13), ('CRBG', '03010', '1', 'OTHERCO', 'WH', 'IFA', 17, 19),
+  ('CRBG', '03009', '1', 'OTHERCO', NULL, 'IFA', 11, 13), ('CRBG', '03010', '1', 'OTHERCO', 'WH', 'IFA', 17, 19),
   ('CRBG', '03011', '1', 'OTHERCO', ' ifa/imo ', 'ND', 0, 8),
-  ('CRBG', NULL, '1', 'OTHERCO', 'IFA', 'ND', 3, 7), ('CRBG', ' ', '2', 'OTHERCO', 'IFA', 'ND', 0, 2), ('EQH', 'ABC', '1', 'OTHERCO', 'IFA/IMO', 'ND', 4, 6))
+  ('CRBG', NULL, '1', 'OTHERCO', 'IFA', 'ND', 3, 7), ('CRBG', ' ', '2', 'OTHERCO', 'IFA', 'ND', 0, 2), ('EQH', 'ABC', '1', 'OTHERCO', 'IFA/IMO', 'ND', 0, 6))
   AS v (source, zip, cbd, firm, dc, nd, opp, amt);"
 fam_checks() { cat <<'SQL'
-SELECT chk('the family rows: IFA, IFA/IMO and IMO count, IMO and IFA/IMO sales in the IFA/IMO column, an EQH IFA sale, the repeated opportunity once, FI/IMO, NULL and WH out, NEW_DIST never',
-  zipi(), '03001|0|0|0|0|40|40 / 03002|0|0|0|0|30|30 / 03005|0|6|0|0|50|0 / 03007|25|0|0|0|0|0 / 03008|9|0|9|0|0|0 / 03011|0|0|0|0|8|8'),
-  chk('ZIP rows: no row for a NULL, blank or non-digit ZIP', c('ZIP ROWS'), '13/0'),
-  chk('totals: opportunity (the two estimates apart) and its IFA/IMO parts, sales and IFA/IMO sales', c('TOTAL MM_OPP_CRBG') || ' ' || c('TOTAL MM_OPP_EQH') || ' ' || c('TOTAL MM_OPP_CRBG_IMO') || ' ' || c('TOTAL MM_OPP_EQH_IMO')
-     || ' ' || c('TOTAL SALES') || ' ' || c('TOTAL SALES_IMO'), '321/0 111/0 9/0 0/0 184/0 78/0'),
-  chk('every TIE row is 0 with the no-ZIP rows in it', tie('MM_OPP_CRBG') || ' ' || tie('MM_OPP_EQH') || ' ' || tie('MM_OPP_CRBG_IMO') || ' ' || tie('MM_OPP_EQH_IMO') || ' ' || tie('SALES') || ' ' || tie('SALES_CRBG') || ' ' || tie('SALES_EQH') || ' ' || tie('SALES_IMO'),
-     '0/1 0/1 0/1 0/1 0/1 0/1 0/1 0/1'),
+SELECT chk('the family rows: IFA, IFA/IMO and IMO count, IMO and IFA/IMO sales in the IFA/IMO part, an EQH IFA sale, the repeated opportunity once, FI/IMO, NULL and WH out, NEW_DIST never',
+  zipi(), '03001|0|0|40|40 / 03002|0|0|30|30 / 03005|0|6|50|0 / 03007|25|0|0|0 / 03011|0|0|8|8'),
+  chk('ZIP rows: no row for a NULL, blank or non-digit ZIP', c('ZIP ROWS'), '12/0'),
+  chk('totals: opportunity (the two estimates apart), sales and IFA/IMO sales', c('TOTAL MM_OPP_CRBG') || ' ' || c('TOTAL MM_OPP_EQH') || ' ' || c('TOTAL SALES') || ' ' || c('TOTAL SALES_IMO'), '312/0 111/0 184/0 78/0'),
+  chk('every TIE row is 0 with the no-ZIP rows in it', tie('MM_OPP_CRBG') || ' ' || tie('MM_OPP_EQH') || ' ' || tie('SALES') || ' ' || tie('SALES_CRBG') || ' ' || tie('SALES_EQH') || ' ' || tie('SALES_IMO'),
+     '0/1 0/1 0/1 0/1 0/1 0/1'),
   chk('INFO: the rows with no usable ZIP, their opportunity and sales', c('ROWS WITH NO USABLE ZIP (NULL OR NOT FIVE DIGITS), WITH OPPORTUNITY OR SALES') || ' ' || c('NO USABLE ZIP: MM_OPP_CRBG') || ' ' || c('NO USABLE ZIP: MM_OPP_EQH')
-     || ' ' || c('NO USABLE ZIP: MM_OPP_EQH_IMO') || ' ' || c('NO USABLE ZIP: SALES') || ' ' || c('NO USABLE ZIP: SALES_CRBG') || ' ' || c('NO USABLE ZIP: SALES_EQH') || ' ' || c('NO USABLE ZIP: SALES_IMO'),
-     '3/0 3/0 4/0 4/0 15/0 9/0 6/0 6/0'),
+     || ' ' || c('NO USABLE ZIP: SALES') || ' ' || c('NO USABLE ZIP: SALES_CRBG') || ' ' || c('NO USABLE ZIP: SALES_EQH') || ' ' || c('NO USABLE ZIP: SALES_IMO'),
+     '3/0 3/0 0/0 15/0 9/0 6/0 6/0'),
   chk('INFO: sales by DIST_CH label', c('SALES OF DIST_CH IFA') || ' ' || c('SALES OF DIST_CH IFA/IMO') || ' ' || c('SALES OF DIST_CH IMO'), '115/0 54/0 30/0'),
   chk('INFO: left out, FI/IMO and DIST_CH NULL with NEW_DIST IFA (opportunity per source, sales)', c('LEFT OUT, DIST_CH FI/IMO: MM_OPP_CRBG') || ' ' || c('LEFT OUT, DIST_CH FI/IMO: MM_OPP_EQH') || ' ' || c('LEFT OUT, DIST_CH FI/IMO: SALES')
      || ' ' || c('LEFT OUT, DIST_CH NULL WITH NEW_DIST IFA: MM_OPP_CRBG') || ' ' || c('LEFT OUT, DIST_CH NULL WITH NEW_DIST IFA: MM_OPP_EQH') || ' ' || c('LEFT OUT, DIST_CH NULL WITH NEW_DIST IFA: SALES'), '2/0 0/0 20/0 11/0 0/0 13/0'),
@@ -160,6 +161,14 @@ SELECT '10_ifa_zip_numbers_test: unhandled label run ok';
 SQL
 }
 { emit "$here/10_ifa_zip_numbers.sql" "$label"; label_checks; } | run
+# IFA/IMO opportunity (the data says what the owner does not expect): the check says 1 and is the only one that fails, the opportunity stays in the total
+oppimorow="INSERT INTO ssdb_integration.lr_strategy.union_t VALUES ('CRBG', '2025', '03008', '1', 'F', 'P', 'K', 'C', 'INDEX', 'IFA/IMO', 'IFA/IMO', NULL, 'FI', NULL, 9, 0);"
+oppimo_checks() { cat <<'SQL'
+SELECT chk('IFA/IMO opportunity: the check says 1 and is the one that fails, the 9 is in the total', c('OPPORTUNITY ON AN IFA/IMO OR IMO ROW') || ' ' || must() || ' ' || c('TOTAL MM_OPP_CRBG'), '1/1 OPPORTUNITY ON AN IFA/IMO OR IMO ROW 296/0');
+SELECT '10_ifa_zip_numbers_test: IFA/IMO opportunity run ok';
+SQL
+}
+{ emit "$here/10_ifa_zip_numbers.sql" "$oppimorow"; oppimo_checks; } | run
 # mutations: each broken script must fail a run with "got ... want"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -170,6 +179,7 @@ sed -e "s/UPPER(TRIM(dist_ch)) IN ('IFA', 'IFA\/IMO', 'IMO') THEN 1 ELSE 0 END A
 sed -e "s/UPPER(TRIM(dist_ch)) IN ('IFA', 'IFA\/IMO', 'IMO') THEN 1 ELSE 0 END AS fam/UPPER(TRIM(dist_ch)) IN ('IFA', 'IFA\/IMO', 'IMO') OR UPPER(TRIM(new_dist)) = 'IFA' THEN 1 ELSE 0 END AS fam/" "$sql" > "$tmp/newdist.sql"
 sed -e "s/CASE WHEN UPPER(TRIM(dist_ch)) IN ('IFA', 'IFA\/IMO', 'IMO') THEN 1 ELSE 0 END AS fam/CASE WHEN UPPER(dist_ch) IN ('IFA', 'IFA\/IMO', 'IMO') THEN 1 ELSE 0 END AS fam/" "$sql" > "$tmp/notrim.sql"
 sed -e "s/IN ('IFA\/IMO', 'IMO') THEN 1 ELSE 0 END AS imo/IN ('IMO') THEN 1 ELSE 0 END AS imo/" "$sql" > "$tmp/imoset.sql"
+sed -e "s/FROM u0 WHERE imo = 1 AND mm_opp > 0/FROM u0 WHERE 1 = 0 AND mm_opp > 0/" "$sql" > "$tmp/oppimocheck.sql"
 sed -e "s/COALESCE(TRIM(dist_ch), '') = '' AND UPPER/1 = 1 AND UPPER/" "$sql" > "$tmp/nulinfo.sql"
 sed -e "s/WHERE dc LIKE '%IMO%' AND/WHERE 1 = 0 AND/" "$sql" > "$tmp/labelcheck.sql"
 sed -e 's/ROUND(ABS(rows_all - in_zip - no_zip), 2)/ROUND(ABS(rows_all - in_zip), 2)/' "$sql" > "$tmp/tienozip.sql"
@@ -187,9 +197,8 @@ sed -e 's/MAX(CASE WHEN mm_opp > 0 THEN mm_opp END) IS NOT NULL/MAX(mm_opp) IS N
 sed -e "s/WHEN 'EQH' THEN z.mm_opp_eqh/WHEN 'EQH' THEN z.mm_opp_crbg/" "$sql" > "$tmp/eqhread.sql"
 sed -e "s/WHERE source NOT IN ('CRBG', 'EQH') AND/WHERE 1 = 0 AND/" "$sql" > "$tmp/othercheck.sql"
 sed -e 's/SUM(CASE WHEN imo = 1 THEN actual_sales_amount ELSE 0 END) AS sales_imo/SUM(actual_sales_amount) AS sales_imo/' "$sql" > "$tmp/salesimo.sql"
-sed -e "s/AND source = 'EQH' AND imo = 1/AND source = 'EQH'/" -e "s/WHEN source = 'EQH' AND imo = 1 THEN opp/WHEN source = 'EQH' THEN opp/" "$sql" > "$tmp/oppimo.sql"
-# which run each mutation must fail: base (b), all products (a), double space (d), EQH (e), other source (o), IFA family (f), unhandled label (l)
-for spec in ifa:b sum:b added:b refund:b nofilter:b noguard:d nopad:f nocbd:b positive:b eqhread:e othercheck:o revert:f ifa:f fiimoin:f newdist:f notrim:f imoset:f nulinfo:f labelcheck:l tienozip:f zokopp:f zoksales:f blankzip:f salesimo:f oppimo:f sum:f; do
+# which run each mutation must fail: base (b), all products (a), double space (d), EQH (e), other source (o), IFA family (f), unhandled label (l), IFA/IMO opportunity (i)
+for spec in ifa:b sum:b added:b refund:b nofilter:b noguard:d nopad:f nocbd:b positive:b eqhread:e othercheck:o revert:f ifa:f fiimoin:f newdist:f notrim:f imoset:f nulinfo:f labelcheck:l tienozip:f zokopp:f zoksales:f blankzip:f salesimo:f oppimocheck:i sum:f; do
   v=${spec%%:*}; r=${spec##*:}
   cmp -s "$tmp/$v.sql" "$sql" && { echo "10_ifa_zip_numbers_test: mutation $v changed nothing"; exit 1; }
   case $r in
@@ -205,6 +214,7 @@ SQL
     o) run_one() { emit "$tmp/$v.sql" "$other"; other_checks; } ;;
     f) run_one() { emit "$tmp/$v.sql" "$fam"; fam_checks; } ;;
     l) run_one() { emit "$tmp/$v.sql" "$label"; label_checks; } ;;
+    i) run_one() { emit "$tmp/$v.sql" "$oppimorow"; oppimo_checks; } ;;
   esac
   if run_one | run > "$tmp/out" 2>&1; then echo "10_ifa_zip_numbers_test: mutation $v was not flagged"; exit 1; fi
   grep -q ': got ' "$tmp/out" || { echo "10_ifa_zip_numbers_test: mutation $v failed for another reason:"; cat "$tmp/out"; exit 1; }
