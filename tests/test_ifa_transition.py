@@ -442,3 +442,12 @@ def test_home_outside_the_territorys_view_is_still_marked():
     assert it.draw_map(near, by[B], geo, "")[1] == "none" and not [ln for ln in near.axes[0].lines if ln.get_marker() == "*"]
     page = it.person_page(by[B], far_geo, N, "CRBG", "")
     assert "home ZIP is outside this map" not in [t.get_text() for t in page.texts] and "view" not in it.HOME_NOTE
+
+
+def test_copilot_prompts_name_columns_that_exist():
+    """Every column a prompt quotes (the "... ($)" names) is a header of Summary or ZIP_changes, so a renamed column breaks the prompt in the test, not on the owner's machine."""
+    d, res = pack()
+    heads = set(sheets(res)["Summary"][0]) | set(sheets(res)["ZIP_changes"][0])
+    text = open(os.path.join(ROOT, "tools", "ifa", "copilot_prompts.md"), encoding="utf-8").read()
+    quoted = set(re.findall(r'"([A-Za-z/ ]+ \(\$\))"', text))
+    assert len(quoted) >= 8 and quoted <= heads, sorted(quoted - heads)

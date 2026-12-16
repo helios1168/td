@@ -1,6 +1,7 @@
 # The IFA transition pack: one map page per IFA wholesaler of the new layout (kept, gained and lost ZIPs, the home marker) and per-person numbers.  From the repo root:
 #   .\tools\ifa\ifa_transition.ps1 -File "C:\Users\ntlee\Downloads\<ifa file>.csv"  [-Numbers <last.csv>] [-OppSource CRBG|EQH]
-# First F5 tools\snowflake\10_ifa_zip_numbers.sql and save the result as data\safe\last.csv (it holds sales: your screen only).  -Numbers defaults to that file in this clone
+# First F5 tools\snowflake\10_ifa_zip_numbers.sql and save the result as data\safe\last.csv (it holds sales: your screen only).  Its `SET sales_scope` (DATA or RULE) is written into the file (SALES_SCOPE)
+# and the pack prints it on every page: there is no flag for it.  Dollars are shown as IFA | IFA/IMO | Total (FI/IMO is not in the pack).  -Numbers defaults to that file in this clone
 # (C:\Users\ntlee\td-maps\data\safe\last.csv); with no numbers file the pack still draws the maps and counts ZIPs, "numbers not loaded" in place of dollars.
 # Writes data\safe\ifa\<yyyy-mm-dd_hhmm>\ and prints the full path of each file, SCREEN ONLY for those with names or sales: ifa_transition.pdf, ifa_people\<name>.pdf,
 # ifa_transition.xlsx, and ifa_summary_masked.csv (totals only, the one file safe to send).  The shapes are scenario_maps.py's cache in data\safe\geo (one Snowflake login the first time).

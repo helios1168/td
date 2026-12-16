@@ -371,7 +371,7 @@ def footer(fig, opp_source, N, watermark):
                "IFA/IMO is the part booked as IMO or IFA/IMO, IFA the rest, IFA + IFA/IMO = Total; FI/IMO is not in the pack. Dollars in millions. ")
         tail = "SCREEN ONLY: names and sales, do not send."
     msg += "Kept = in the person's current and new territory, gained = new only, lost = current only, net = gained - lost. " + tail
-    for k, line in enumerate(textwrap.wrap(msg, 190)):
+    for k, line in enumerate(textwrap.wrap(msg, 235)):
         text(fig, 0.4, 7.82 + k * 0.14, line, 6, BLACK60)
     if watermark:
         fig.text(0.5, 0.5, watermark, fontsize=30, color=BLACK40, alpha=0.30, ha="center", va="center", rotation=28, zorder=100)
