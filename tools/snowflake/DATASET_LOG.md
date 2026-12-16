@@ -2265,3 +2265,29 @@ relevent for the scenario? this should all be one flat file". The session's desi
 - **Worker's reading, not the owner's:** a run whose scenario gate fails leaves `TD_LAYOUT` untouched (the session's text said
   the rows are deleted then inserted; deleting first would erase good rows of a scenario on a mismatch); the summary of a
   run covers all scenarios in the table, and `layout_summary.csv` is the last successful run's.
+
+### 2026-12-16: the IFA transition pack (10_ifa_zip_numbers.sql, tools/ifa/ifa_transition.py)
+
+One map page per IFA wholesaler of the new layout, their current and new territory, and per-person numbers, on the owner's machine. Owner decisions, 2026-12-16:
+- **Territories:** read the owner's IFA layout file as is. original_whslr = today's holder, resolved_wholesaler = the new holder.
+- **Sales gained or lost:** all IFA sales in the ZIPs. A ZIP's whole IFA sales book moves with the ZIP, whoever sold it.
+- **Pages:** the new layout only, i.e. one page per distinct resolved_wholesaler (about 49).
+- **Map:** "one map, kept, gained, and lost and the home marker but be sure to use the corebridge branded colors for this."
+
+What was built (worker's readings are marked, not the owner's):
+- **`10_ifa_zip_numbers.sql`:** one row per ZIP with IFA opportunity or IFA sales, read only, one result (`PART` ZIP or CHECK). `MM_OPP_CRBG` and `MM_OPP_EQH` are the opportunity of the union's cells with
+  `DIST_CH` IFA, once per cell as 04 builds it (MAX of a positive `MM_OPP` per cell key, then the sum), never added (two estimates of the same market); `MM_OPP` is the one `SET opp_source` names (default CRBG).
+  `SALES` is `ACTUAL_SALES_AMOUNT` of both sources on those rows. FIXED annuity is left out by default the way 04 and 08 do it (`SET exclude_products = 'FIXED'`, on `PRODUCT_V2`, a blank product kept): 01 and 03 have
+  no such switch (01 only has `product <> 'FIXED'` in its tie-out), so 04's is the one reused. The result holds sales, so it is screen only (`data\safe\last.csv`).
+- **Worker's reading: IFA is `DIST_CH` IFA, with no filter on the new channel.** `maps_profile` (2026-11-15) found 7,931.2 (firm 1) and 2,636.7 (firm 2) of IFA opportunity in the five main-map fine channels; the pack's total can be
+  larger, and two INFO rows of the result give the opportunity of IFA cells outside NATIONAL, WH and FI so the owner can see how much. Sales are the rows with `DIST_CH` IFA too: an IMO sale carries `DIST_CH` IMO (00_base_sales.sql:440) and is not in.
+- **The pack (`ifa_transition.ps1`):** per person P, current = ZIPs where P is `original_whslr` on any row, new = ZIPs where P is `resolved_wholesaler`; kept = current and new, gained = new less current (counterpart: the original
+  holders, ` / ` when the sources differ), lost = current less new (counterpart: who gets it, "no new holder" if none). A blank or "0" is no one (`mask_layout.norm_name` and `NOT_PEOPLE`). Opportunity is one estimate on every
+  page footer and in the workbook's Notes sheet. Sales move whole with the ZIP. Without the numbers file it still draws the maps and counts ZIPs ("numbers not loaded").
+- **Worker's reading: header names.** `mask_layout.REQUIRED` reads `original_whslr` from a column named `original_whslr_nm` (what 09 exports) and writes it as `original_whslr`; the pack accepts both.
+- **Colours (Corebridge, `pm/docs/brand.md` section 1):** kept Violet `#4F00CA` (primary), gained Blue `#42ACF6` and lost Dark Orange `#EC602F` (secondary, which the guidelines allow for data visualization), the home marker a Dark Violet
+  `#20113E` star with a white edge, state lines 60% Black, land 5% Black, titles Dark Violet, table heads Light Violet `#E0E0FB`, Arial. Under simulated deuteranopia, protanopia and tritanopia every pair of the three (and each against the
+  land) is more than 40 apart in CIE Lab (the smallest, kept against gained under deuteranopia, is 50); `tests/test_ifa_transition.py` checks it.
+- **Run on the masked copy of the layout (83,956 rows, `layout_2026-12-15/x`) with made-up numbers:** 90 people, 48 with a page (4 of them new seats with no `resolved_source`: W64 to W67), 42,413 ZIPs, 9,126 of them with no
+  ZCTA polygon (not drawn, counted), 769 ZIPs with no new holder, none with two. W66 has 130 rows with `resolved_source` CRBG and 1,663 with none: the pack shows the sources it finds (CRBG). Open for the owner: is that a seat
+  with a source, or a new seat?

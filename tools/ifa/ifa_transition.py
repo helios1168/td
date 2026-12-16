@@ -248,7 +248,7 @@ def cnt(n, sign=False):
 
 
 def safe_name(s: str) -> str:
-    return re.sub(r"[^\w\-]+", "_", s, flags=re.A).strip("_") or "person"
+    return re.sub(r'[\\/:*?"<>|,;\x00-\x1f\s]+', "_", s).strip("_. ") or "person"   # a Windows file name
 
 
 # ---------------------------------------------------------------- geometry
@@ -680,6 +680,7 @@ def main(argv=None) -> int:
     ap.add_argument("--geo-dir", default=None, help="scenario_maps.py's shape cache (default data/safe/geo)")
     ap.add_argument("--watermark", default="", help="a text across every page (the sample)")
     a = ap.parse_args(argv)
+    sys.stdout.reconfigure(errors="replace")   # a name the Windows console cannot show is a ?, never a crash
     try:
         run(a.file, a.numbers, a.out, a.geo_dir, None, a.watermark, a.opp_source)
     except Stop as e:
