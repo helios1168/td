@@ -6,11 +6,13 @@
 # CRBG WIFI MA NH VT (address row FI only, a no-break space between the names, ZIP+4) / R30 Thaddeus Fnordzzq EQH NATIONAL MA (EQH address as Last, First,
 # POSTAL the number 2134) / Outsiderzzq holds ZIPs and is assigned nothing, Valezzq is R41 WIFI VT with an IFA piece only (not a holder).  EQH_WH_ADDR also has a row for FENWICK QUILLZZQ (Wrongzzq), which a
 # CRBG person must never read.  Cells (TD_GAP_CELL) and the held ZIPs are in the fixture below, the worked rows in the three WANT files.
-# Four runs: main (all three layout channels, scenario ' ca1 ' against 'CA1', no city table), mismatch (scenario ca2: TD_LAYOUT empty, the CHECK row),
+# Six runs: main (all three layout channels, scenario ' ca1 ' against 'CA1', no city table), mismatch (scenario ca2: TD_LAYOUT empty, the CHECK row),
 # person (scenario ca1 as the gap table has it, every TD_GAP_PERSON row of another scenario: TD_LAYOUT empty, the PERSON TABLE CHECK row),
 # and extra (WH only, a city table, a second EQH holder, a stray scenario in TD_GAP_PERSON, keys with no name, two sources resolving one ZIP differently, a ZIP shared by an EQH
 # and a CRBG assignee whose key order (R30 EQH, R41 CRBG) is not the alphabetical order of the sources).
-# Then the script is broken 39 ways and each broken script must fail a check.
+# blank (SET scenario blank: the gap table's one scenario CA1, the main answers, the SCENARIO setting says it was read) and blank2 (blank, the gap table holds
+# CA1 and CA2: two mismatch rows naming the scenarios, TD_LAYOUT empty).  TD_LAYOUT's first column is SCENARIO, the export's too.
+# Then the script is broken 46 ways and each broken script must fail a check.
 # Prints "09_layout_test: ok" or stops at the first failure.  Run from anywhere: sh 09_layout_test.sh
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -26,7 +28,7 @@ T='Thaddeus Fnordzzq'; TH='Fnordhamzzq/MA/02134'; O='Outsiderzzq, Ned'; V='Valez
 SB="$B / $V"
 SH="$Q / $M"
 SS='CRBG / CRBG'; SX="$T / $V"
-COLS='original_source,territory_zip,territory_city,territory_state,original_whslr_nm,original_home_city,original_home_state,original_home_zip,resolved_source,resolved_wholesaler,resolved_home_city,resolved_home_state,resolved_home_zip,layout_channel,original_terr_channel,resolved_status,mm_opp'
+COLS='scenario,original_source,territory_zip,territory_city,territory_state,original_whslr_nm,original_home_city,original_home_state,original_home_zip,resolved_source,resolved_wholesaler,resolved_home_city,resolved_home_state,resolved_home_zip,layout_channel,original_terr_channel,resolved_status,mm_opp'
 RESCOLS='section,layout_channel,source,item,n,n_zips,mm_opp,pct,must_be_zero'
 
 fixture() {
@@ -108,6 +110,7 @@ cat <<SQL
 CREATE MACRO hm(c, s, z) AS CASE WHEN c IS NULL AND s IS NULL AND z IS NULL THEN '-' ELSE concat_ws('/', COALESCE(c, '~'), COALESCE(s, '~'), COALESCE(z, '~')) END;
 CREATE MACRO d(x) AS COALESCE(CAST(x AS VARCHAR), '-');
 SELECT 'COLS|' || string_agg(column_name, ',' ORDER BY column_index) FROM duckdb_columns() WHERE table_name = 'td_layout';
+SELECT 'SCN|' || COUNT(*) || '|' || COUNT(scenario) || '|' || COALESCE(string_agg(DISTINCT scenario, ','), '-') FROM $L.td_layout WHERE $1;
 SELECT 'ROW|' || concat_ws('|', layout_channel, original_source, territory_zip, d(territory_state), d(original_terr_channel), d(original_whslr_nm),
   hm(original_home_city, original_home_state, original_home_zip), d(resolved_source), d(resolved_wholesaler),
   hm(resolved_home_city, resolved_home_state, resolved_home_zip), resolved_status, CAST(mm_opp AS BIGINT), d(territory_city))
@@ -123,8 +126,9 @@ SQL
 # the export file on the same TD_LAYOUT: rows and columns of its result for layout channel ' wh '
 export_probe() {
   sed -e '/^use /d' -e '/^SET /d' -e "s/IDENTIFIER([\$]layout_tbl)/$L.td_layout/" -e "s/[\$]layout_channel/' wh '/" \
-      -e 's/^SELECT \* FROM/CREATE TABLE export_result AS SELECT * FROM/' "$EXPORT_SQL"
+      -e 's/^SELECT \(.*\) FROM /CREATE TABLE export_result AS SELECT \1 FROM /' "$EXPORT_SQL"
   echo "SELECT 'EXPORT|' || (SELECT COUNT(*) FROM export_result) || '|' || (SELECT COUNT(*) FROM duckdb_columns() WHERE table_name = 'export_result');"
+  echo "SELECT 'EXPORT1|' || (SELECT column_name FROM duckdb_columns() WHERE table_name = 'export_result' ORDER BY column_index LIMIT 1);"
 }
 
 # one run: $1 name, $2 script file, $3 scenario, $4 layout channels, $5 city_tbl text, $6 extra SQL after the fixture, $7 WHERE for the rows, $8 the WANT file, $9 1 to add the export
@@ -155,6 +159,7 @@ XROWS="territory_zip IN ('02101','02104','02110','02160','02161','02170')"
 # ---------- the answers
 cat > "$tmp/want_main" <<EOF
 COLS|$COLS
+SCN|52|52|CA1
 ROW|NATIONAL|CRBG|02101|MA|FI|$B|$BH|EQH|$T|$TH|ASSIGNED|0|-
 ROW|NATIONAL|CRBG|02101|MA|WH|$Q|$QW|EQH|$T|$TH|ASSIGNED|0|-
 ROW|NATIONAL|CRBG|02102|MA|WH|$M|$MH|EQH|$T|$TH|ASSIGNED|0|-
@@ -253,6 +258,7 @@ RES|ROWS|REGIONAL|EQH|ROWS|2|2|-|-|0
 RES|ROWS|WH|CRBG|ROWS|13|13|-|-|0
 RES|ROWS|WH|EQH|ROWS|3|3|-|-|0
 RES|SETTINGS|-|-|LAYOUT_CHANNELS: NATIONAL WH REGIONAL|-|-|-|-|0
+RES|SETTINGS|-|-|SCENARIO: CA1|-|-|-|-|0
 RES|STATUS|NATIONAL|CRBG|ASSIGNED|12|9|500|96|0
 RES|STATUS|NATIONAL|CRBG|OPEN|4|4|20|4|0
 RES|STATUS|NATIONAL|EQH|ASSIGNED|2|2|450|100|0
@@ -267,11 +273,13 @@ RES|STATUS|WH|CRBG|SHARED NOT SPLIT|5|5|550|48|0
 RES|STATUS|WH|EQH|HELD|2|2|90|56|0
 RES|STATUS|WH|EQH|SHARED NOT SPLIT|1|1|70|44|0
 MASK|0
-EXPORT|16|17
+EXPORT|16|18
+EXPORT1|scenario
 EOF
 
 cat > "$tmp/want_mismatch" <<EOF
 COLS|$COLS
+SCN|0|0|-
 RESCOLS|$RESCOLS
 RES|CHECK|-|-|NO city_tbl: TERRITORY_CITY IS NULL ON EVERY ROW (INFORMATION)|1|-|-|-|0
 RES|CHECK|-|-|RESOLVED KEY WITH NO NAME|0|-|-|-|1
@@ -282,11 +290,13 @@ RES|CHECK|-|-|TD_LAYOUT HAS NO ROWS|1|-|-|-|1
 RES|CHECK|-|-|ZIP X LAYOUT CHANNEL WITH TWO RESOLVED VALUES ACROSS SOURCES|0|-|-|-|1
 RES|CHECK|-|-|ZIP X TERRITORY CHANNEL WITH 2 OR MORE HOLDERS (INFORMATION)|0|-|-|-|0
 RES|SETTINGS|-|-|LAYOUT_CHANNELS: NATIONAL WH REGIONAL|-|-|-|-|0
+RES|SETTINGS|-|-|SCENARIO: CA2|-|-|-|-|0
 MASK|0
 EOF
 
 cat > "$tmp/want_person" <<EOF
 COLS|$COLS
+SCN|0|0|-
 RESCOLS|$RESCOLS
 RES|CHECK|-|-|NO city_tbl: TERRITORY_CITY IS NULL ON EVERY ROW (INFORMATION)|1|-|-|-|0
 RES|CHECK|-|-|RESOLVED KEY WITH NO NAME|0|-|-|-|1
@@ -297,11 +307,34 @@ RES|CHECK|-|-|TD_LAYOUT HAS NO ROWS|1|-|-|-|1
 RES|CHECK|-|-|ZIP X LAYOUT CHANNEL WITH TWO RESOLVED VALUES ACROSS SOURCES|0|-|-|-|1
 RES|CHECK|-|-|ZIP X TERRITORY CHANNEL WITH 2 OR MORE HOLDERS (INFORMATION)|0|-|-|-|0
 RES|SETTINGS|-|-|LAYOUT_CHANNELS: NATIONAL WH REGIONAL|-|-|-|-|0
+RES|SETTINGS|-|-|SCENARIO: CA1|-|-|-|-|0
+MASK|0
+EOF
+
+# blank SET scenario, the gap table holds CA1 only: the main answers, the SCENARIO setting says it was read
+sed -e 's/^RES|SETTINGS|-|-|SCENARIO: CA1|/RES|SETTINGS|-|-|SCENARIO: CA1 (SET scenario blank, read from the gap table)|/' "$tmp/want_main" > "$tmp/want_blank"
+
+# blank SET scenario, the gap table holds CA1 and CA2: a mismatch row for each table, no layout, nothing counted as another scenario
+cat > "$tmp/want_blank2" <<EOF
+COLS|$COLS
+SCN|0|0|-
+RESCOLS|$RESCOLS
+RES|CHECK|-|-|NO city_tbl: TERRITORY_CITY IS NULL ON EVERY ROW (INFORMATION)|1|-|-|-|0
+RES|CHECK|-|-|RESOLVED KEY WITH NO NAME|0|-|-|-|1
+RES|CHECK|-|-|SCENARIO MISMATCH: SET scenario blank and the gap table holds [CA1, CA2]|1|-|-|-|1
+RES|CHECK|-|-|SCENARIO MISMATCH: SET scenario blank and the person table holds [CA1]|1|-|-|-|1
+RES|CHECK|-|-|TD_GAP_PERSON ROWS OF ANOTHER SCENARIO|0|-|-|-|1
+RES|CHECK|-|-|TD_LAYOUT HAS NO ROWS|1|-|-|-|1
+RES|CHECK|-|-|ZIP X LAYOUT CHANNEL WITH TWO RESOLVED VALUES ACROSS SOURCES|0|-|-|-|1
+RES|CHECK|-|-|ZIP X TERRITORY CHANNEL WITH 2 OR MORE HOLDERS (INFORMATION)|0|-|-|-|0
+RES|SETTINGS|-|-|LAYOUT_CHANNELS: NATIONAL WH REGIONAL|-|-|-|-|0
+RES|SETTINGS|-|-|SCENARIO: (NONE) (SET scenario blank, read from the gap table)|-|-|-|-|0
 MASK|0
 EOF
 
 cat > "$tmp/want_extra" <<EOF
 COLS|$COLS
+SCN|9|9|CA1
 ROW|WH|CRBG|02101|MA|WH|$Q|$QW|CRBG|$Q|$QW|HELD|100|Cityzzq
 ROW|WH|CRBG|02104|MA|WH|$Q|$QW|$SS|$SH|-|SHARED NOT SPLIT|200|-
 ROW|WH|CRBG|02110|NH|WH|$N|-|CRBG|$N|-|ASSIGNED|60|Cityzzq3
@@ -333,6 +366,7 @@ RES|PEOPLE|WH|EQH|DISTINCT RESOLVED|3|-|-|-|0
 RES|ROWS|WH|CRBG|ROWS|16|16|-|-|0
 RES|ROWS|WH|EQH|ROWS|5|4|-|-|0
 RES|SETTINGS|-|-|LAYOUT_CHANNELS: WH|-|-|-|-|0
+RES|SETTINGS|-|-|SCENARIO: CA1|-|-|-|-|0
 RES|STATUS|WH|CRBG|ASSIGNED|4|4|77|6|0
 RES|STATUS|WH|CRBG|HELD|4|4|500|42|0
 RES|STATUS|WH|CRBG|OPEN|2|2|40|3|0
@@ -343,11 +377,13 @@ RES|STATUS|WH|EQH|SHARED NOT SPLIT|1|1|70|42|0
 MASK|0
 EOF
 
-# all three runs of a script ($1) and the export file ($EXPORT_SQL)
+# all runs of a script ($1) and the export file ($EXPORT_SQL)
 all_runs() {
   check "main" "$1" ' ca1 ' 'NATIONAL WH REGIONAL' '' '' '1 = 1' "$tmp/want_main" 1
   check "mismatch" "$1" ' ca2 ' 'NATIONAL WH REGIONAL' '' '' '1 = 1' "$tmp/want_mismatch" 0
   check "person" "$1" ' ca1 ' 'NATIONAL WH REGIONAL' '' "UPDATE $L.person_t SET scenario = 'CA2';" '1 = 1' "$tmp/want_person" 0
+  check "blank" "$1" '  ' 'NATIONAL WH REGIONAL' '' '' '1 = 1' "$tmp/want_blank" 1
+  check "blank2" "$1" '' 'NATIONAL WH REGIONAL' '' "INSERT INTO $L.gap_t VALUES ('CA2','CRBG','02999','MA','WH',1,'WH',NULL,'OPEN SEAT UNHELD',0,NULL);" '1 = 1' "$tmp/want_blank2" 0
   check "extra" "$1" ' ca1 ' ' wh ' 'ssdb_integration.lr_strategy.city_t' "$EXTRA" "$XROWS" "$tmp/want_extra" 0
 }
 EXPORT_SQL="$here/09_layout_export.sql"
@@ -371,6 +407,8 @@ done
 [ "$(grep -c '^WITH$' "$here/09_layout.sql")" = 1 ] || { echo "09_layout_test: not exactly one WITH result"; exit 1; }
 # no street, second address line or mobile number is read
 grep -v '^--' "$here/09_layout.sql" | grep -iE 'mobile|address1|address2|[^a-z_]ad[^a-z_]' && { echo "09_layout_test: a private column is read"; exit 1; }
+# the header shows how to keep a copy per scenario
+grep -q '^--CREATE TABLE .*td_layout_<scenario> CLONE .*td_layout$' "$here/09_layout.sql" || { echo "09_layout_test: the per-scenario copy example is missing"; exit 1; }
 # the export names its content as private
 grep -q "OWNER'S SCREEN ONLY" "$here/09_layout_export.sql" || { echo "09_layout_test: the export header lacks the screen-only notice"; exit 1; }
 echo "09_layout_test: static checks ok"
@@ -407,7 +445,7 @@ mut layout_channels_ignored "s/WHERE (' ' || UPPER(TRIM(\$layout_channels)) || '
 mut scenario_ungated "s/ON s.ok = 1/ON 1 = 1/"
 mut person_scenario_ungated "s/SELECT MIN(ok) AS ok FROM/SELECT MAX(ok) AS ok FROM/"
 mut shared_sources_distinct "s/LISTAGG(psource, ' \\/ ') WITHIN GROUP (ORDER BY n)/LISTAGG(DISTINCT psource, ' \\/ ') WITHIN GROUP (ORDER BY psource)/"
-mut stray_scenario_persons "s/WHERE COALESCE(UPPER(TRIM(scenario)), '') = UPPER(TRIM(\$scenario))) p/WHERE 1 = 1) p/"
+mut stray_scenario_persons "s/= (SELECT sc FROM ssdb_integration.lr_strategy.tmp_l_sc)) p/IS NOT NULL) p/"
 mut persons_not_distinct "s/SELECT DISTINCT UPPER(TRIM(holder)) AS k/SELECT UPPER(TRIM(holder)) AS k/"
 mut no_zero_dollar_rows "s/WHERE u.has_cell = 0) w/WHERE 1 = 0) w/"
 mut no_held_units "s/JOIN ssdb_integration.lr_strategy.tmp_l_lc m ON m.ch = t.ch) u/JOIN ssdb_integration.lr_strategy.tmp_l_lc m ON 1 = 0) u/"
@@ -424,4 +462,11 @@ mut two_values_check_blind "s/HAVING COUNT(\*) > 1)\$/HAVING COUNT(*) > 99)/"
 mut no_name_check_blind "s/COUNT(DISTINCT CASE WHEN wholesaler IS NULL THEN k END)/COUNT(DISTINCT CASE WHEN wholesaler IS NULL THEN NULL END)/"
 mut city_check_blind "s/CASE WHEN NULLIF(TRIM(\$city_tbl), '') IS NULL THEN 1 ELSE 0 END/0/"
 mut export_every_channel "s/WHERE layout_channel = UPPER(TRIM(\$layout_channel))/WHERE 1 = 1/" 09_layout_export.sql
+mut blank_not_read "s/<> '' THEN MIN(sc) END/<> '' THEN NULL END/"
+mut blank_several_takes_one "s/COUNT(DISTINCT sc) = 1 AND MIN(sc) <> ''/COUNT(DISTINCT sc) >= 1/"
+mut blank_mismatch_item_plain "s/WHEN want IS NULL THEN 'SET scenario blank and the ' || LOWER(tbl) || ' holds \[' || COALESCE(lst, '') || '\]'/WHEN want IS NULL THEN 'SET scenario blank'/"
+mut scenario_column_null "s/SELECT (SELECT sc FROM ssdb_integration.lr_strategy.tmp_l_sc) AS scenario,/SELECT CAST(NULL AS VARCHAR) AS scenario,/"
+mut scenario_setting_no_blank_note "s/' (SET scenario blank, read from the gap table)'/''/"
+mut export_no_scenario "s/SELECT \* FROM/SELECT * EXCLUDE (scenario) FROM/" 09_layout_export.sql
+mut export_scenario_last "s/SELECT \* FROM/SELECT * EXCLUDE (scenario), scenario FROM/" 09_layout_export.sql
 echo "09_layout_test: ok"
