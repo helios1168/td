@@ -8,8 +8,8 @@ For a person P: current = the ZIPs where P is original_whslr on any row, new = t
 today, ` / ` when the sources differ), LOST = current less new (counterpart: who gets it, or "no new holder").
 Numbers (tools/snowflake/10_ifa_zip_numbers.sql, F5, saved as data\\safe\\last.csv, screen only because it holds sales): IFA opportunity of one estimate (OPP_SOURCE, default the file's, else CRBG: CRBG and EQH
 are two estimates of the same market and are never added) and all IFA sales in the ZIP, both sources (owner, 2026-12-16: "all IFA sales in the ZIPs. A ZIP's whole IFA sales book moves with the ZIP, whoever sold it").
-Which sales are IFA sales is the file's SALES_SCOPE (DATA: DIST_CH IFA; RULE: the sale's new channel IFA, IMO or IFA/IMO), read from the file and printed on every page.  Every dollar column has the IFA/IMO part
-(the IMO-related rows, new channel IMO or IFA/IMO) beside it: IFA = Total - IFA/IMO (owner, 2026-12-16: "just label IFA as "IFA" and IMO as "IFA/IMO"").  FI/IMO is not in the pack.
+The family is DIST_CH only (owner, 2026-12-16: "ok lets stick with dist_ch and implement"): IFA = DIST_CH IFA, IFA/IMO = DIST_CH IFA/IMO or IMO, Total = both (owner: "just label IFA as "IFA" and IMO as "IFA/IMO"").  FI/IMO is not in the pack.
+No double counting, no dropped rows: the cover has the reconciliation (`reconcile`): the new layout adds up to every ZIP once, and today's two-holder ZIPs are in both holders' totals; the pack STOPs when a line does not tie.
 With no numbers file the pack still draws the maps and counts ZIPs, with "numbers not loaded" in place of dollars.  Pages (owner, 2026-12-16: "the new layout only"): one per distinct resolved wholesaler.
 Map (owner, 2026-12-16: "one map, kept, gained, and lost and the home marker but be sure to use the corebridge branded colors for this"): Corebridge palette (brand.md section 1), see COLOURS.
 Writes data\\safe\\ifa\\<yyyy-mm-dd_hhmm>\\: ifa_transition.pdf (cover pages, then one page per person by name), ifa_people\\<name>.pdf, ifa_transition.xlsx (sheets Summary, ZIP_changes, Notes, or CSVs
@@ -24,6 +24,7 @@ import datetime
 import importlib.util
 import io
 import logging
+import math
 import os
 import re
 import sys
@@ -63,16 +64,16 @@ PAGE = (11.0, 8.5)            # inches, landscape letter
 COVER_ROWS = 37               # people per cover page
 TOP = 6                       # counterparts listed on a person page
 HOME_NOTE = {"none": "no home ZIP in the file", "map": "home ZIP not on the map"}
-SCOPES = {"DATA": "sales booked under the old channel IFA, whatever their new channel",
-          "RULE": "sales the settled routing sends to IFA or IFA/IMO (the sale's new channel), whatever their old channel"}
 OWNER_QUOTES = [
     "Owner, 2026-12-16, territories: read the owner's IFA layout file as is. original_whslr = today's holder, resolved_wholesaler = the new holder.",
     "Owner, 2026-12-16, sales gained or lost: all IFA sales in the ZIPs. A ZIP's whole IFA sales book moves with the ZIP, whoever sold it.",
     "Owner, 2026-12-16, pages: the new layout only, i.e. one page per distinct resolved_wholesaler.",
     "Owner, 2026-12-16, map: \"one map, kept, gained, and lost and the home marker but be sure to use the corebridge branded colors for this.\"",
-    "Owner, 2026-12-16, which sales are IFA sales (SALES_SCOPE, DATA or RULE): \"not sure waiting on response from the business\".",
+    "Owner, 2026-12-16, which rows are IFA: \"ok lets stick with dist_ch and implement. we also have to be careful about any double counting or dropping rows, and we have to consider the fact that in the extract we only have IFA but "
+    "in sales_opp those folks may have ifa/imo that we need to handle appropriately\".",
     "Owner, 2026-12-16, IFA/IMO: \"we do also need to handle IFA/IMO and break out the changes specific to imo-related items separately in the table we show with the change in opp and sales\".",
     "Owner, 2026-12-16, labels: \"just label IFA as \"IFA\" and IMO as \"IFA/IMO\". and yes FI/IMO stays out\".",
+    "Owner, 2026-12-16, opportunity: \"so we won't have any opp related to IMO so the ifa/imo piece only applies to sales breakouts, and we should drop the imo opp from the table in the pdfs\".",
 ]
 
 
@@ -165,9 +166,10 @@ def _float(s: str) -> float:
 
 
 def read_numbers(path: str, opp_source: str | None = None):
-    """The result of 10_ifa_zip_numbers.sql saved as CSV (or .xlsx): SimpleNamespace(opp {zip: $}, sales {zip: $}, opp_imo, sales_imo (the IFA/IMO part of each), source 'CRBG' or 'EQH', scope 'DATA' or 'RULE').
-    One estimate's opportunity, chosen by `opp_source` (default the file's OPP_SOURCE, else CRBG), never both added.  The scope is the file's SALES_SCOPE.
-    Raises Stop on a missing column, a duplicate ZIP, an unreadable number, a scope that is not one value of DATA or RULE or a MUST_BE_ZERO check that is not 0."""
+    """The result of 10_ifa_zip_numbers.sql saved as CSV (or .xlsx): SimpleNamespace(opp {zip: $}, sales {zip: $}, sales_imo (the IFA/IMO part of the sales), source 'CRBG' or 'EQH').
+    One estimate's opportunity, chosen by `opp_source` (default the file's OPP_SOURCE, else CRBG), never both added.  Opportunity has no IFA/IMO split (owner, 2026-12-16: "so we won't have any opp
+    related to IMO so the ifa/imo piece only applies to sales breakouts").  Raises Stop on a missing column, an older file (it has SALES_SCOPE), a duplicate ZIP, an unreadable number or a
+    MUST_BE_ZERO check that is not 0 (the TIE rows and OPPORTUNITY ON AN IFA/IMO OR IMO ROW among them)."""
     try:
         header, body = ml.read_table(path)
     except ml.Stop as e:
@@ -177,8 +179,8 @@ def read_numbers(path: str, opp_source: str | None = None):
         k.setdefault(ml.hkey(str(h)), i)
     get = lambda r, key: (str(r[k[key]]) if key in k and k[key] < len(r) else "").strip()
     found = ", ".join(repr(str(h)) for h in header)
-    if any(c not in k for c in ("zipcode", "sales", "salesimo", "salesscope")):
-        raise Stop(f"{path}: not the result of the current 10_ifa_zip_numbers.sql (needs ZIP_CODE, SALES, SALES_IMO, SALES_SCOPE, MM_OPP_CRBG, MM_OPP_EQH and their _IMO columns): run it again\nfound columns: {found}")
+    if any(c not in k for c in ("zipcode", "sales", "salesimo")) or "salesscope" in k:
+        raise Stop(f"{path}: not the result of the current 10_ifa_zip_numbers.sql (needs ZIP_CODE, SALES, SALES_IMO, MM_OPP_CRBG, MM_OPP_EQH and no SALES_SCOPE: the family is DIST_CH only now): run it again\nfound columns: {found}")
     rows = [r for r in body if any(str(c).strip() for c in r)]
     part = lambda r: get(r, "part").upper()
     bad = [get(r, "checkname") for r in rows if part(r) == "CHECK" and get(r, "mustbezero") in ("1", "1.0") and _float(get(r, "value")) != 0]
@@ -188,12 +190,9 @@ def read_numbers(path: str, opp_source: str | None = None):
     if src not in ("CRBG", "EQH"):
         raise Stop(f"opportunity source {src!r}: CRBG or EQH")
     col = "mmopp" + src.lower()
-    if col not in k or col + "imo" not in k:
-        raise Stop(f"{path}: no column MM_OPP_{src} and MM_OPP_{src}_IMO\nfound columns: {found}")
-    scopes = {get(r, "salesscope").upper() for r in rows if part(r) in ("", "ZIP")}
-    if len(scopes) != 1 or not scopes <= set(SCOPES):
-        raise Stop(f"{path}: SALES_SCOPE must be one of DATA or RULE on every ZIP row, found {sorted(scopes)}")
-    N = SimpleNamespace(opp={}, sales={}, opp_imo={}, sales_imo={}, source=src, scope=scopes.pop())
+    if col not in k:
+        raise Stop(f"{path}: no column MM_OPP_{src}\nfound columns: {found}")
+    N = SimpleNamespace(opp={}, sales={}, sales_imo={}, source=src)
     for r in rows:
         if part(r) not in ("", "ZIP"):
             continue
@@ -203,7 +202,7 @@ def read_numbers(path: str, opp_source: str | None = None):
         if z in N.opp:
             raise Stop(f"{path}: ZIP {z} twice: the numbers are one row per ZIP")
         try:
-            N.opp[z], N.sales[z], N.opp_imo[z], N.sales_imo[z] = _float(get(r, col)), _float(get(r, "sales")), _float(get(r, col + "imo")), _float(get(r, "salesimo"))
+            N.opp[z], N.sales[z], N.sales_imo[z] = _float(get(r, col)), _float(get(r, "sales")), _float(get(r, "salesimo"))
         except ValueError as e:
             raise Stop(f"{path}: ZIP {z}: {e}")
     if not N.opp:
@@ -223,7 +222,7 @@ def analyse(L, N=None):
         for p in hs:
             new[p].add(z)
     label = lambda hs, none: " / ".join(sorted((L.name[h] for h in hs), key=str.casefold)) or none
-    tot = lambda zs: (len(zs), *(tuple(sum(d.get(z, 0.0) for z in zs) for d in (N.opp, N.sales, N.opp_imo, N.sales_imo)) if N else (None,) * 4))   # (ZIPs, opp, sales, IFA/IMO opp, IFA/IMO sales)
+    tot = lambda zs: (len(zs), *(tuple(sum(d.get(z, 0.0) for z in zs) for d in (N.opp, N.sales, N.sales_imo)) if N else (None,) * 3))   # (ZIPs, opp, sales, IFA/IMO sales)
     people = []
     for p in sorted(set(cur) | set(new), key=lambda p: (L.name[p].casefold(), p)):
         S = {"KEPT": cur[p] & new[p], "GAINED": new[p] - cur[p], "LOST": cur[p] - new[p]}
@@ -244,6 +243,50 @@ def analyse(L, N=None):
                                       title_source=", ".join(srcs) if srcs else "new seat, source not set", sets=S, current=cur[p], newz=new[p], counter=cp, tot=T, top=top,
                                       home=L.home[p].most_common(1)[0][0] if L.home.get(p) else ""))
     return people
+
+
+# ---------------------------------------------------------------- the reconciliation
+
+ZERO = (0, 0.0, 0.0, 0.0)      # (ZIPs, opportunity, sales, IFA/IMO sales), the shape of a person's p.tot rows
+TIE_ABS = 0.005                # half a cent: the dollar sums are floats added in different orders
+
+
+def reconcile(L, N, people):
+    """The three identities the owner asked for ("we also have to be careful about any double counting or dropping rows"), each as lines of (ZIPs, opportunity, sales, IFA/IMO sales):
+    new   every ZIP once (the layout's ZIPs and the numbers file's) = the sum of the people's new totals less the extra copies of ZIPs with two or more new holders
+          + the layout's ZIPs with no new holder + the numbers file's ZIPs not in the layout;
+    today the sum of the people's current totals = every held ZIP once + the book of ZIPs held by two or more people (a CRBG holder and an EQH holder: the whole book moves with the ZIP, so the
+          ZIP is in both totals: the owner's ruling, not a bug);  lost  the same for the sum of the people's lost totals.
+    -> SimpleNamespace(groups [SimpleNamespace(code, title, rows [(label, tuple)], calc (what the lines add up to), want (what they must equal), ties)], two {code: ZIPs with two or more}, ok)."""
+    add = lambda a, b, k=1: tuple(x + k * y for x, y in zip(a, b))
+    val = lambda z: (1, N.opp.get(z, 0.0), N.sales.get(z, 0.0), N.sales_imo.get(z, 0.0))
+    book = lambda ks, extra=0: tuple(map(sum, zip(*([ZERO] + [tuple(max(k - extra, 0) * v for v in val(z)) for z, k in ks.items()]))))
+    pt = lambda key: tuple(map(sum, zip(*[p.tot[key] for p in people])))
+    ext = set(L.orig) | set(L.new)
+    kinds = {"new": {z: len(L.new.get(z, ())) for z in ext}, "cur": {z: len(L.orig.get(z, ())) for z in ext}, "lost": {z: len(L.orig.get(z, set()) - L.new.get(z, set())) for z in ext}}
+    held = lambda ks, lo: {z: 1 for z, k in ks.items() if k >= lo}
+    G = SimpleNamespace
+    both = book({z: 1 for z in ext | set(N.opp)})
+    new = G(code="new", title="New layout: every ZIP once", want=both, rows=[
+        ("Every ZIP once (the layout's ZIPs and the numbers file's)", both), ("Sum of the people's new totals", pt("NEW")),
+        ("less extra copies: ZIPs with two or more new holders", book(kinds["new"], 1)), ("plus ZIPs in the layout with no new holder", book({z: 1 for z, k in kinds["new"].items() if k == 0})),
+        ("plus ZIPs in the numbers file not in the layout", book({z: 1 for z in set(N.opp) - ext}))])
+    new.calc = add(add(new.rows[1][1], new.rows[2][1], -1), add(new.rows[3][1], new.rows[4][1]))
+    out = [new]
+    for code, title, what, key in (("cur", "Today: the people's current totals", "current", "CURRENT"), ("lost", "Lost: the people's lost totals", "lost", "LOST")):
+        ks = kinds[code]
+        g = G(code=code, title=title, rows=[(f"Sum of the people's {what} totals", pt(key)), (f"Every ZIP {'held today' if code == 'cur' else 'lost by someone'} once", book(held(ks, 1))),
+                                            (f"plus the extra copies: the book of ZIPs {'held' if code == 'cur' else 'lost'} by two or more people", book(ks, 1))])
+        g.want, g.calc = g.rows[0][1], add(g.rows[1][1], g.rows[2][1])
+        out.append(g)
+    for g in out:
+        g.ties = g.calc[0] == g.want[0] and all(math.isclose(a, b, rel_tol=1e-12, abs_tol=TIE_ABS) for a, b in zip(g.calc[1:], g.want[1:]))
+    two = {c: sum(1 for k in kinds[c].values() if k >= 2) for c in kinds}
+    return SimpleNamespace(groups=out, two=two, ok=all(g.ties for g in out))
+
+
+def rec_problem(rec):
+    return "; ".join(f"{g.title}: the lines add up to {g.calc}, they must equal {g.want}" for g in rec.groups if not g.ties)
 
 
 # ---------------------------------------------------------------- formatting
@@ -363,14 +406,15 @@ def table(fig, x, y, widths, rows, head=None, row_h=0.2, size=8, bold=(), span=N
 
 
 def footer(fig, opp_source, N, watermark):
-    """The note under every page: the opportunity estimate, the sales scope (from the numbers file), the IFA / IFA/IMO split."""
+    """The note under every page: the opportunity estimate, what IFA and IFA/IMO sales are (DIST_CH)."""
     if N is None:
         msg = "Opportunity and sales: numbers not loaded (ZIP counts only). "
         tail = "SCREEN ONLY: names, do not send."
     else:
         msg = (f"Opportunity: the {opp_source} estimate only. CRBG and EQH are two estimates of the same market and are never added. "
-               f"Sales scope {N.scope}: {SCOPES[N.scope]}; all of them in the ZIP, both sources, whoever sold them, so a ZIP's whole book moves with the ZIP. "
-               "IFA/IMO is the part booked as IMO or IFA/IMO, IFA the rest, IFA + IFA/IMO = Total; FI/IMO is not in the pack. Dollars in millions. ")
+               "Sales: all of them in the ZIP, both sources, whoever sold them, so a ZIP's whole book moves with the ZIP. "
+               "IFA = DIST_CH IFA, IFA/IMO = DIST_CH IFA/IMO or IMO, IFA + IFA/IMO = Total (sales only: opportunity has no IFA/IMO split); FI/IMO is not in the pack. Dollars in millions. "
+               "A sum over people counts a ZIP held by two people for each of them: the Reconciliation page. ")
         tail = "SCREEN ONLY: names and sales, do not send."
     msg += "Kept = in the person's current and new territory, gained = new only, lost = current only, net = gained - lost. " + tail
     for k, line in enumerate(textwrap.wrap(msg, 235)):
@@ -464,20 +508,19 @@ def person_page(p, geo, N, opp_source, watermark):
     x = 6.3
     text(fig, x, 1.40, "The numbers", 9.5, VIOLET, weight="bold")
     net = lambda i: (T["GAINED"][i] - T["LOST"][i])
-    # IFA | IFA/IMO | Total under Opp $MM and Sales $MM: the Total is the column of the file, IFA/IMO the IMO-related part, IFA = Total - IFA/IMO (so the three always add)
+    # Opp $MM is one column (no IFA/IMO split of opportunity), Sales $MM is IFA | IFA/IMO | Total: the Total is the column of the file, IFA/IMO the DIST_CH IFA/IMO or IMO part, IFA = Total - IFA/IMO
     split = lambda tot, imo, nd, sign=False: [mm(tot - imo, nd, sign), mm(imo, nd, sign), mm(tot, nd, sign)]
     rows = []
     for lab, ts in (("Kept", T["KEPT"]), ("Gained", T["GAINED"]), ("Lost", T["LOST"]), ("Net", None), ("Current total", T["CURRENT"]), ("New total", T["NEW"])):
         if ts is None:
-            r = [lab, cnt(net(0), True)] + (split(net(1), net(3), 1, True) + split(net(2), net(4), 2, True) if loaded else [None])
+            r = [lab, cnt(net(0), True)] + ([mm(net(1), 1, True)] + split(net(2), net(3), 2, True) if loaded else [None])
         else:
-            r = [lab, cnt(ts[0])] + (split(ts[1], ts[3], 1) + split(ts[2], ts[4], 2) if loaded else [None])
+            r = [lab, cnt(ts[0])] + ([mm(ts[1], 1)] + split(ts[2], ts[3], 2) if loaded else [None])
         rows.append(r)
-    w = [0.95, 0.45] + [0.47] * 6 if loaded else [0.95, 0.45, 2.82]
-    hd = ["", "ZIPs"] + (["IFA", "IFA/IMO", "Total"] * 2 if loaded else [""])
+    w = [0.95, 0.5, 0.8, 0.62, 0.62, 0.62] if loaded else [0.95, 0.45, 2.82]
+    hd = ["", "ZIPs"] + (["Opp $MM", "IFA", "IFA/IMO", "Total"] if loaded else [""])
     if loaded:
-        for a, label in ((2, "Opp $MM"), (5, "Sales $MM")):
-            text(fig, x + sum(w[:a]) + 0.47 * 1.5, 1.62, label, 8, VIOLET, "center", weight="bold")
+        text(fig, x + sum(w[:3]) + 0.62 * 1.5, 1.62, "Sales $MM", 8, VIOLET, "center", weight="bold")
     y = table(fig, x, 1.72, w, rows, head=hd, row_h=0.2, size=7, bold=(3, 5), span=None if loaded else (2, "numbers not loaded", 1))
     y = counterpart_list(fig, x, y + 0.22, "Gained from", p.top["GAINED"], loaded)
     y = counterpart_list(fig, x, y + 0.2, "Lost to", p.top["LOST"], loaded)
@@ -492,7 +535,7 @@ def person_page(p, geo, N, opp_source, watermark):
     return fig
 
 
-def cover_pages(people, N, opp_source, watermark, when):
+def cover_pages(people, N, opp_source, watermark, when, rec=None):
     loaded = N is not None
     pages = []
     chunks = [people[i:i + COVER_ROWS] for i in range(0, len(people), COVER_ROWS)] or [[]]
@@ -502,25 +545,26 @@ def cover_pages(people, N, opp_source, watermark, when):
         head(fig, "IFA transition  ·  summary" + (f"  ·  page {n + 1} of {len(chunks)}" if len(chunks) > 1 else ""), "Current layout to new layout, by wholesaler",
              f"{len(people):,} people, {sum(p.page for p in people):,} with a page (the new layout). Kept, gained and lost are the person's ZIPs. Built {when}.")
         rows = []
-        # Kept, Gained, Lost, then the net split IFA | IFA/IMO | Total (IFA + IFA/IMO = Total), for opportunity and for sales
-        nets = lambda T, i, nd: [mm(T["GAINED"][i] - T["LOST"][i] - (T["GAINED"][i + 2] - T["LOST"][i + 2]), nd, True), mm(T["GAINED"][i + 2] - T["LOST"][i + 2], nd, True), mm(T["GAINED"][i] - T["LOST"][i], nd, True)]
+        # opportunity: Kept, Gained, Lost, Net.  Sales: Kept, Gained, Lost, then the net split IFA | IFA/IMO | Total (IFA + IFA/IMO = Total)
+        net = lambda T, i: T["GAINED"][i] - T["LOST"][i]
+        sales_net = lambda T: [mm(net(T, 2) - net(T, 3), 2, True), mm(net(T, 3), 2, True), mm(net(T, 2), 2, True)]
         for p in chunk:
             r = [p.name if len(p.name) <= 26 else p.name[:25] + "…", p.source if p.page else "no new territory"] + [cnt(p.tot[s][0]) for s in STATUSES]
             if loaded:
-                r += [mm(p.tot[s][1]) for s in STATUSES] + nets(p.tot, 1, 1) + [mm(p.tot[s][2], 2) for s in STATUSES] + nets(p.tot, 2, 2)
+                r += [mm(p.tot[s][1]) for s in STATUSES] + [mm(net(p.tot, 1), 1, True)] + [mm(p.tot[s][2], 2) for s in STATUSES] + sales_net(p.tot)
             rows.append(r)
         last = n == len(chunks) - 1
         if last:
             r = ["All people", "", *[cnt(sum(len(p.sets[s]) for p in people)) for s in STATUSES]]
             if loaded:
-                T = {s: tuple(tot(s, i) for i in range(5)) for s in ("GAINED", "LOST")}
-                r += [mm(tot(s, 1)) for s in STATUSES] + nets(T, 1, 1) + [mm(tot(s, 2), 2) for s in STATUSES] + nets(T, 2, 2)
+                T = {s: tuple(tot(s, i) for i in range(4)) for s in ("GAINED", "LOST")}
+                r += [mm(tot(s, 1)) for s in STATUSES] + [mm(net(T, 1), 1, True)] + [mm(tot(s, 2), 2) for s in STATUSES] + sales_net(T)
             rows.append(r)
         g = [0.46, 0.5, 0.46, 0.52, 0.72, 0.56]
-        w = [1.5, 0.85, 0.4, 0.4, 0.4] + (g * 2 if loaded else [])
-        hd = ["Person", "New source", "Kept", "Gained", "Lost"] + (["Kept", "Gained", "Lost", "Net IFA", "Net IFA/IMO", "Net Total"] * 2 if loaded else [])
+        w = [1.5, 0.85, 0.4, 0.4, 0.4] + ([0.5, 0.55, 0.5, 0.62] + g if loaded else [])
+        hd = ["Person", "New source", "Kept", "Gained", "Lost"] + (["Kept", "Gained", "Lost", "Net"] + ["Kept", "Gained", "Lost", "Net IFA", "Net IFA/IMO", "Net Total"] if loaded else [])
         y = 1.45
-        for a, b, label in ((2, 5, "ZIPs"), (5, 11, f"Opportunity $MM ({opp_source} estimate)"), (11, 17, f"Sales $MM (scope {N.scope if loaded else ''})")):
+        for a, b, label in ((2, 5, "ZIPs"), (5, 9, f"Opportunity $MM ({opp_source} estimate)"), (9, 15, "Sales $MM")):
             if b <= len(w):
                 text(fig, 0.4 + (sum(w[:a]) + sum(w[:b])) / 2, 1.32, label, 7.5, VIOLET, "center", weight="bold")
         table(fig, 0.4, y, w, rows, head=hd, row_h=0.158, size=7, bold=(len(rows) - 1,) if last else (), left=(0, 1))
@@ -528,7 +572,36 @@ def cover_pages(people, N, opp_source, watermark, when):
             text(fig, 0.4, 7.62, "Opportunity and sales: numbers not loaded.", 8, BLACK60, style="italic")
         footer(fig, opp_source, N, watermark)
         pages.append(fig)
+    if rec is not None and loaded:
+        pages.append(reconcile_page(rec, N, opp_source, watermark, when))
     return pages
+
+
+REC_CODES = {"new": ("grand_total", "people_new_totals", "extra_copies_two_or_more_new_holders", "no_new_holder", "not_in_layout"),
+             "cur": ("people_current_totals", "held_once", "extra_copies_two_or_more_holders"), "lost": ("people_lost_totals", "lost_once", "extra_copies_two_or_more_losers")}
+
+
+def reconcile_page(rec, N, opp_source, watermark, when):
+    """The cover section that shows nothing is counted twice or dropped: each identity of `reconcile` as lines, with whether it ties."""
+    fig = new_fig()
+    head(fig, "IFA transition  ·  reconciliation", "Every ZIP once: nothing counted twice, nothing dropped",
+         f"Opportunity: the {opp_source} estimate. Each block adds up to the line it must equal, to the cent: the pack stops when one does not. Built {when}.")
+    w = [4.3, 0.7, 0.9, 0.9, 0.9, 0.9]
+    hd = ["Line", "ZIPs", "Opp $MM", "Sales IFA $MM", "IFA/IMO $MM", "Total $MM"]
+    line = lambda label, t: [label, cnt(t[0]), mm(t[1], 1), mm(t[2] - t[3], 2), mm(t[3], 2), mm(t[2], 2)]
+    y = 1.4
+    for g in rec.groups:
+        text(fig, 0.4, y, g.title, 9.5, VIOLET, weight="bold")
+        rows = [line(l, t) for l, t in g.rows] + [line(("Lines 2 to 5 added up" if g.code == "new" else "The two lines above added up") + (": TIES" if g.ties else ": DOES NOT TIE"), g.calc)]
+        y = table(fig, 0.4, y + 0.2, w, rows, head=hd, row_h=0.19, size=7.5, bold=(len(rows) - 1,)) + 0.3
+    two = rec.two
+    note = (f"A ZIP held today by two people (a CRBG holder and an EQH holder) is in both people's current totals, because the owner ruled \"a ZIP's whole IFA sales book moves with the ZIP, whoever sold it\": "
+            f"{two['cur']:,} ZIPs are held by two or more people today, so the sum of the current totals is above the grand total of the held ZIPs by that book, and the same for the {two['lost']:,} ZIPs lost by two or more "
+            f"(and {two['new']:,} ZIPs with two or more new holders). That is not an error. The workbook's ZIP_changes has \"Holders today\" so a pivot can de-duplicate.")
+    for k, ln in enumerate(textwrap.wrap(note, 200)):
+        text(fig, 0.4, y + 0.05 + k * 0.15, ln, 7.5, BLACK60, style="italic")
+    footer(fig, opp_source, N, watermark)
+    return fig
 
 
 # ---------------------------------------------------------------- the files
@@ -539,66 +612,80 @@ def csv_text(rows):
     return buf.getvalue()
 
 
-MEASURES = (("Opportunity", 1, 3), ("Sales", 2, 4))      # name, index of the total in p.tot, index of its IFA/IMO part
 STEPS = ("kept", "gained", "lost", "net", "current total", "new total")
 
 
 def steps(T):
-    """{step: tuple like T's rows (ZIPs, opp, sales, IFA/IMO opp, IFA/IMO sales)} for the six rows of the numbers table."""
+    """{step: tuple like T's rows (ZIPs, opp, sales, IFA/IMO sales)} for the six rows of the numbers table."""
     return {"kept": T["KEPT"], "gained": T["GAINED"], "lost": T["LOST"], "net": tuple(g - l for g, l in zip(T["GAINED"], T["LOST"])), "current total": T["CURRENT"], "new total": T["NEW"]}
 
 
 def summary_rows(people, N):
-    """One row per person.  Per dollar measure and step: IFA, IFA/IMO, then the total (the older column, same name); IFA + IFA/IMO = total."""
+    """One row per person.  Opportunity is one column per step.  Sales per step: IFA, IFA/IMO, then the total (the older column, same name); IFA + IFA/IMO = total."""
     loaded = N is not None
     head = ["Person", "New source", "Has page", "ZIPs current", "ZIPs new", "ZIPs kept", "ZIPs gained", "ZIPs lost", "ZIPs net"]
     if loaded:
-        head += [h for a, _, _ in MEASURES for b in STEPS for h in (f"{a} {b} IFA ($)", f"{a} {b} IFA/IMO ($)", f"{a} {b} ($)")]
+        head += [f"Opportunity {b} ($)" for b in STEPS] + [h for b in STEPS for h in (f"Sales {b} IFA ($)", f"Sales {b} IFA/IMO ($)", f"Sales {b} ($)")]
     out = [head]
     for p in people:
         T = p.tot
         r = [p.name, p.source, "Yes" if p.page else "No", T["CURRENT"][0], T["NEW"][0], T["KEPT"][0], T["GAINED"][0], T["LOST"][0], T["GAINED"][0] - T["LOST"][0]]
         if loaded:
             S = steps(T)
-            for _, i, k in MEASURES:
-                for b in STEPS:
-                    r += [round(S[b][i] - S[b][k], 2), round(S[b][k], 2), round(S[b][i], 2)]
+            r += [round(S[b][1], 2) for b in STEPS]
+            for b in STEPS:
+                r += [round(S[b][2] - S[b][3], 2), round(S[b][3], 2), round(S[b][2], 2)]
         out.append(r)
     return out
 
 
 def change_rows(people, L, N):
+    """One row per person x ZIP.  Holders today = how many people hold the ZIP today (0 when no one, 2 when a CRBG and an EQH holder both do): the ZIP's whole book is in each holder's rows, so
+    divide by it or filter it to 1 before summing across people."""
     loaded = N is not None
-    out = [["Person", "Status", "ZIP", "State", "Counterpart role", "Counterpart", "Opportunity IFA ($)", "Opportunity IFA/IMO ($)", "Opportunity ($)", "Sales IFA ($)", "Sales IFA/IMO ($)", "Sales ($)"]]
+    out = [["Person", "Status", "ZIP", "State", "Counterpart role", "Counterpart", "Holders today", "Opportunity ($)", "Sales IFA ($)", "Sales IFA/IMO ($)", "Sales ($)"]]
     for p in people:
         for s in STATUSES:
             for z in sorted(p.sets[s]):
                 role = {"KEPT": "", "GAINED": "Held today by", "LOST": "Goes to"}[s]
-                r = [p.name, s, z, L.state.get(z, ""), role, p.counter.get(z, "")]
+                r = [p.name, s, z, L.state.get(z, ""), role, p.counter.get(z, ""), len(L.orig.get(z, ()))]
                 if loaded:
-                    for d, di in ((N.opp, N.opp_imo), (N.sales, N.sales_imo)):
-                        r += [round(d.get(z, 0.0) - di.get(z, 0.0), 2), round(di.get(z, 0.0), 2), round(d.get(z, 0.0), 2)]
+                    r += [round(N.opp.get(z, 0.0), 2), round(N.sales.get(z, 0.0) - N.sales_imo.get(z, 0.0), 2), round(N.sales_imo.get(z, 0.0), 2), round(N.sales.get(z, 0.0), 2)]
                 else:
-                    r += [None] * 6
+                    r += [None] * 4
                 out.append(r)
     return out
 
 
-def notes_rows(N, opp_source, when):
+def rec_text(rec):
+    """The reconciliation as lines of text for the workbook's Notes sheet (whole dollars)."""
+    fmt = lambda t: f"{t[0]:,} ZIPs, opportunity ${t[1]:,.0f}, sales ${t[2]:,.0f} (IFA/IMO ${t[3]:,.0f})"
+    out = []
+    for g in rec.groups:
+        out.append(f"Reconciliation, {g.title}:")
+        out += [f"  {l}: {fmt(t)}" for l, t in g.rows]
+        out.append(f"  The lines added up: {fmt(g.calc)}: {'TIES' if g.ties else 'DOES NOT TIE'}")
+    out.append(f"A ZIP held today by two people (a CRBG holder and an EQH holder) is in both people's current totals, because the owner ruled \"a ZIP's whole IFA sales book moves with the ZIP, whoever sold it\": "
+               f"{rec.two['cur']:,} ZIPs are held by two or more people today, {rec.two['lost']:,} lost by two or more, {rec.two['new']:,} with two or more new holders. Not an error: ZIP_changes has Holders today to de-duplicate.")
+    return [[t] for t in out]
+
+
+def notes_rows(N, opp_source, when, rec=None):
     src = N.source if N else opp_source
     return [["Note"],
             ["SCREEN ONLY: this workbook holds names" + (" and sales" if N else "") + ". Do not send it."],
             [f"Built {when} by tools/ifa/ifa_transition.py. The numbers are the script's: Copilot or anyone else only writes words around them."],
             [(f"Opportunity is the {src} estimate only. CRBG and EQH are two estimates of the same market and are never added." if N else "Numbers not loaded: ZIP counts only, no opportunity or sales.")],
-            [(f"Sales scope {N.scope}: {SCOPES[N.scope]}. It is the SALES_SCOPE of the numbers file." if N else "Sales scope: numbers not loaded.")],
-            ["Sales are all of the scope's sales in the ZIP, both sources added (actual dollars), whoever sold them: a ZIP's whole IFA sales book moves with the ZIP. Dollars, not millions."],
-            ["IFA/IMO is the part of opportunity and sales whose new channel is IMO or IFA/IMO, IFA is the rest: IFA + IFA/IMO = the total (the column without a label). FI/IMO is not in the pack."],
+            ["Sales are all of the family's sales in the ZIP, both sources added (actual dollars), whoever sold them: a ZIP's whole IFA sales book moves with the ZIP. Dollars, not millions."],
+            ["IFA = DIST_CH IFA, IFA/IMO = DIST_CH IFA/IMO or IMO, in sales: IFA + IFA/IMO = the total (the column without a label). Opportunity has no IFA/IMO split. FI/IMO is not in the pack."],
             ["Kept = ZIPs of the person's current and new territory, gained = new only, lost = current only. Counterpart: for gained, who holds the ZIP today, for lost, who gets it."],
-            ["Net = gained minus lost. Current total = kept + lost, new total = kept + gained."]] + [[q] for q in OWNER_QUOTES]
+            ["Net = gained minus lost. Current total = kept + lost, new total = kept + gained."],
+            ["Holders today (ZIP_changes) = how many people hold the ZIP today (0, 1 or 2): a ZIP held by two is in both people's rows with its whole book, so a sum across people counts it twice: divide by Holders today or filter it to 1."]
+            ] + (rec_text(rec) if rec else []) + [[q] for q in OWNER_QUOTES]
 
 
-def write_workbook(folder, people, L, N, opp_source, when, log):
-    sheets = {"Summary": summary_rows(people, N), "ZIP_changes": change_rows(people, L, N), "Notes": notes_rows(N, opp_source, when)}
+def write_workbook(folder, people, L, N, opp_source, when, log, rec=None):
+    sheets = {"Summary": summary_rows(people, N), "ZIP_changes": change_rows(people, L, N), "Notes": notes_rows(N, opp_source, when, rec)}
     try:
         import openpyxl
     except ImportError:
@@ -638,8 +725,8 @@ def write_workbook(folder, people, L, N, opp_source, when, log):
     return [p]
 
 
-def masked_summary(people, L, N, geo, opp_source):
-    """Totals only: no name, no person row, no sales."""
+def masked_summary(people, L, N, geo, opp_source, rec=None):
+    """Totals only: no name, no person row, no sales (the reconciliation's sales are only its TIES flag)."""
     on_map = lambda z: z in geo.zips
     file_zips = set(L.orig) | set(L.new)
     pg = [p for p in people if p.page]
@@ -651,11 +738,13 @@ def masked_summary(people, L, N, geo, opp_source):
     S.append(("numbers_loaded", "", "Y" if N else "N"))
     if N:
         S.append(("opportunity_source", "", N.source))
-        S.append(("sales_scope", "", N.scope))
         S += [("opportunity_usd_mm", s, round(sum(p.tot[s][1] for p in people) / 1e6, 3)) for s in STATUSES]
-        S += [("opportunity_usd_mm_ifa", s, round(sum(p.tot[s][1] - p.tot[s][3] for p in people) / 1e6, 3)) for s in STATUSES]
-        S += [("opportunity_usd_mm_ifa_imo", s, round(sum(p.tot[s][3] for p in people) / 1e6, 3)) for s in STATUSES]
         S.append(("zips_in_file_with_no_numbers_row", "", sum(1 for z in file_zips if z not in N.opp)))
+        for g in rec.groups:    # per line: ZIPs and opportunity, and for the whole block the TIES flag (the only place sales are in: as Y or N)
+            for code, (label, t) in zip(REC_CODES[g.code], g.rows):
+                S += [("reconcile_zips", f"{g.code}_{code}", t[0]), ("reconcile_opportunity_usd_mm", f"{g.code}_{code}", round(t[1] / 1e6, 3))]
+            S.append(("reconcile_ties", g.code, "Y" if g.ties else "N"))
+        S.append(("reconcile_zips_held_by_two_or_more_today", "", rec.two["cur"]))
     else:
         S.append(("opportunity_source", "", opp_source or "not loaded"))
     return S
@@ -669,12 +758,17 @@ def run(file, numbers_path=None, out_root=None, geo_dir=None, geo=None, watermar
     N = None
     if numbers_path and os.path.exists(numbers_path):
         N = read_numbers(numbers_path, opp_source)
-        log(f"numbers: {len(N.opp):,} ZIPs from {os.path.abspath(numbers_path)}, opportunity {N.source}, sales scope {N.scope}")
+        log(f"numbers: {len(N.opp):,} ZIPs from {os.path.abspath(numbers_path)}, opportunity {N.source}")
     else:
         log(f"WARNING: numbers not loaded ({os.path.abspath(numbers_path) if numbers_path else 'no -Numbers'} does not exist): maps and ZIP counts only. "
             "Run tools\\snowflake\\10_ifa_zip_numbers.sql with F5 and save data\\safe\\last.csv")
     src = N.source if N else (opp_source or "CRBG").upper()
     people = analyse(L, N)
+    rec = reconcile(L, N, people) if N else None
+    if rec is not None and not rec.ok:
+        raise Stop("the reconciliation does not tie, so something is counted twice or dropped (nothing is written): " + rec_problem(rec))
+    if rec is not None:
+        log("reconciliation ties: " + "; ".join(f"{g.title} {g.calc[0]:,} ZIPs" for g in rec.groups) + f"; {rec.two['cur']:,} ZIPs held by two or more people today")
     pg = [p for p in people if p.page]
     if not pg:
         raise Stop("no resolved wholesaler in the file: no page to draw")
@@ -694,7 +788,7 @@ def run(file, numbers_path=None, out_root=None, geo_dir=None, geo=None, watermar
     n_pages = 0
     part = main_pdf + ".part"   # ponytail: written whole, then renamed, so a stopped run never leaves an ifa_transition.pdf that does not open
     with PdfPages(part) as pdf:
-        covers = cover_pages(people, N, src, watermark, when)
+        covers = cover_pages(people, N, src, watermark, when, rec)
         for fig in covers:
             fig.savefig(pdf, format="pdf")
         n_pages += len(covers)
@@ -712,11 +806,11 @@ def run(file, numbers_path=None, out_root=None, geo_dir=None, geo=None, watermar
             n_pages += 1
     os.replace(part, main_pdf)
     files.insert(0, (main_pdf, sens))
-    for w in write_workbook(folder, people, L, N, src, when, log):
+    for w in write_workbook(folder, people, L, N, src, when, log, rec):
         files.append((w, sens))
     msum = os.path.join(folder, "ifa_summary_masked.csv")
     with open(msum, "w", encoding="utf-8", newline="") as f:
-        f.write(csv_text(masked_summary(people, L, N, geo, src)))
+        f.write(csv_text(masked_summary(people, L, N, geo, src, rec)))
     files.append((msum, "safe"))
     for path, kind in files:
         log(("SAFE TO SEND:  " if kind == "safe" else f"SCREEN ONLY ({kind}):  ") + path)
