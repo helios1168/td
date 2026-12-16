@@ -1,6 +1,6 @@
-"""The IFA transition pack: one map page per IFA wholesaler of the new layout, with the ZIPs they keep, gain and lose, and the numbers per person.
+"""The IFA transition pack: a cover and reconciliation, then per Census region and division a map page, then one map page per IFA wholesaler of the new layout, with the ZIPs they keep, gain and lose, and the numbers per person.
 
-Run on the owner's machine:  .\\tools\\ifa\\ifa_transition.ps1 -File "C:\\Users\\ntlee\\Downloads\\<ifa file>.csv"  [-Numbers <last.csv>] [-OppSource CRBG|EQH]
+Run on the owner's machine:  .\\tools\\ifa\\ifa_transition.ps1 -File "C:\\Users\\ntlee\\Downloads\\<ifa file>.csv"  [-Numbers <last.csv>] [-OppSource CRBG|EQH] [-ZipOutlines]
 Reads the owner's IFA layout file as it is (CSV UTF-8, or .xlsx when openpyxl imports): one row per source x ZIP, `original_whslr` today's holder, `resolved_wholesaler` the new one
 (owner, 2026-12-16: "read the owner's IFA layout file as is. original_whslr = today's holder, resolved_wholesaler = the new holder").  Columns are matched without case, spaces or underscores,
 the masker's SAME_* flags and any other column are ignored, `original_whslr_nm` is `original_whslr`.  A blank or "0" is no one (mask_layout's blank rule).
@@ -8,11 +8,18 @@ For a person P: current = the ZIPs where P is original_whslr on any row, new = t
 today, ` / ` when the sources differ), LOST = current less new (counterpart: who gets it, or "no new holder").
 Numbers (tools/snowflake/10_ifa_zip_numbers.sql, F5, saved as data\\safe\\last.csv, screen only because it holds sales): IFA opportunity of one estimate (OPP_SOURCE, default the file's, else CRBG: CRBG and EQH
 are two estimates of the same market and are never added) and all IFA sales in the ZIP, both sources (owner, 2026-12-16: "all IFA sales in the ZIPs. A ZIP's whole IFA sales book moves with the ZIP, whoever sold it").
-The family is DIST_CH only (owner, 2026-12-16: "ok lets stick with dist_ch and implement"): IFA = DIST_CH IFA, IFA/IMO = DIST_CH IFA/IMO or IMO, Total = both (owner: "just label IFA as "IFA" and IMO as "IFA/IMO"").  FI/IMO is not in the pack.
-No double counting, no dropped rows: the cover has the reconciliation (`reconcile`): the new layout adds up to every ZIP once, and today's two-holder ZIPs are in both holders' totals; the pack STOPs when a line does not tie.
+Every product is counted and broken out (owner, 2026-12-16: "We also need to break out by fixed and by non-fixed which we will call "RIVI""): RIVI = every product except FIXED (a blank product is RIVI).
+The family is DIST_CH only (owner, 2026-12-16: "ok lets stick with dist_ch and implement"): IFA = DIST_CH IFA, IFA/IMO = DIST_CH IFA/IMO or IMO, Total = both (owner: "just label IFA as "IFA" and IMO as "IFA/IMO""), in sales only.  FI/IMO is not in the pack.
+Dollars are $MM in accounting format on every page ($ first, two decimals, a negative in parentheses, `acct`), and dollars in the workbook with Excel's accounting format.
+No double counting, no dropped rows: the cover has the reconciliation (`reconcile`): the new layout adds up to every ZIP once, in every part, and today's two-holder ZIPs are in both holders' totals; the pack STOPs when a line does not tie.
 With no numbers file the pack still draws the maps and counts ZIPs, with "numbers not loaded" in place of dollars.  Pages (owner, 2026-12-16: "the new layout only"): one per distinct resolved wholesaler.
-Map (owner, 2026-12-16: "one map, kept, gained, and lost and the home marker but be sure to use the corebridge branded colors for this"): Corebridge palette (brand.md section 1), see COLOURS.
-Writes data\\safe\\ifa\\<yyyy-mm-dd_hhmm>\\: ifa_transition.pdf (cover pages, then one page per person by name), ifa_people\\<name>.pdf, ifa_transition.xlsx (sheets Summary, ZIP_changes, Notes, or CSVs
+Regions and divisions (owner, 2026-12-16: "we want to have census region and divisonal one pager views, and the individuals should be ordered or organized by the same region, divisional break down"):
+the Census regions (4) and divisions (9) of scenario_maps.assign_divisions / census_divisions; a person belongs to the division that holds the most of their new-territory opportunity (`assign_areas`).  PDF order: the
+cover, the reconciliation, then per region the region page, then per division the division page and that division's people by name.  The cover, the workbook and the pages follow it.
+Map (owner, 2026-12-16: "one map, kept, gained, and lost and the home marker but be sure to use the corebridge branded colors for this"): Corebridge palette (brand.md section 1), see COLOURS.  Areas with no ZIP, and ZIPs
+with no holder, are filled for display into solid blocks (`fill_shapes`; the ledger and the counts are unchanged).  Key metros (the tracked CBSA points) and interstates (TIGER 2025, reference/2025/interstates.csv.gz,
+optional) are drawn under the labels; ZIP edges are a deliberate option (`zip_outlines`).
+Writes data\\safe\\ifa\\<yyyy-mm-dd_hhmm>\\: ifa_transition.pdf (cover pages, region, division and person pages), ifa_people\\<name>.pdf, ifa_transition.xlsx (sheets Summary, ZIP_changes, Notes, or CSVs
 of the same names when openpyxl is missing), ifa_summary_masked.csv (totals only: the one file that is safe to send).  Everything else holds names, and with numbers sales: screen only.
 Polygons are the owner's cached 2025 ZCTA shapes of scenario_maps.py (data/safe/geo, read from Snowflake once), CONUS only: a ZIP with no polygon is counted, not drawn."""
 from __future__ import annotations
@@ -37,6 +44,7 @@ matplotlib.use("Agg")
 import matplotlib.patheffects as pe  # noqa: E402
 import numpy as np  # noqa: E402
 import shapely  # noqa: E402
+from matplotlib.backends.backend_agg import FigureCanvasAgg  # noqa: E402
 from matplotlib.backends.backend_pdf import PdfPages  # noqa: E402
 from matplotlib.collections import LineCollection  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
@@ -56,9 +64,10 @@ VIOLET, DARK_VIOLET, LIGHT_VIOLET = "#4F00CA", "#20113E", "#E0E0FB"
 BLUE, DARK_ORANGE = "#42ACF6", "#EC602F"
 BLACK5, BLACK10, BLACK25, BLACK40, BLACK60 = "#F2F2F2", "#E5E5E5", "#BFBFBF", "#999999", "#666666"
 COLOURS = {"KEPT": VIOLET, "GAINED": BLUE, "LOST": DARK_ORANGE}
+ZIP_EDGE, ZIP_EDGE_LW = "white", 0.15      # `zip_outlines` on: thin white ZIP edges, the same width on every page (before round 4 they showed only on pages of under 800 ZIPs, and thinner)
 STATUSES = ("KEPT", "GAINED", "LOST")
 WORDS = {"KEPT": "Kept", "GAINED": "Gained", "LOST": "Lost"}
-matplotlib.rcParams.update({"font.family": ["Arial", "DejaVu Sans"], "pdf.fonttype": 42})
+matplotlib.rcParams.update({"font.family": ["Arial", "DejaVu Sans"], "pdf.fonttype": 42, "text.parse_math": False})   # $ is a dollar sign, never math
 logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)   # a missing family is a fallback, not a "findfont" line on the owner's screen   # Arial is the brand's type, 42: the text stays text in the PDF
 PAGE = (11.0, 8.5)            # inches, landscape letter
 COVER_ROWS = 37               # people per cover page
@@ -74,6 +83,12 @@ OWNER_QUOTES = [
     "Owner, 2026-12-16, IFA/IMO: \"we do also need to handle IFA/IMO and break out the changes specific to imo-related items separately in the table we show with the change in opp and sales\".",
     "Owner, 2026-12-16, labels: \"just label IFA as \"IFA\" and IMO as \"IFA/IMO\". and yes FI/IMO stays out\".",
     "Owner, 2026-12-16, opportunity: \"so we won't have any opp related to IMO so the ifa/imo piece only applies to sales breakouts, and we should drop the imo opp from the table in the pdfs\".",
+    "Owner, 2026-12-16, round 4: \"instead of \"The numbers\" title it, Opportunity and Sales Impact. we also want to transpose the table so that we see Opportunity, Sales, Zips on the rows and Current, Gained, Lost, New, and Kept.\"",
+    "Owner, 2026-12-16, column order: \"actaully order the table as current, kept, gained, lost, new. and keep \"net\" and put it in the ordering in an easy to read way\".",
+    "Owner, 2026-12-16, solid fill: \"second, when we want to fill in the areas where there are no zip codes / no opportunity with the same color so that the regions are solid blocks of color.\"",
+    "Owner, 2026-12-16, regions: \"Additionally, we want to have census region and divisonal one pager views, and the individuals should be ordered or organized by the same region, divisional break down.\"",
+    "Owner, 2026-12-16, format: \"Additionally the actual numbers should be in accounting format with \"$\" at the start and out to 2 decimal places. We also need to break out by fixed and by non-fixed which we will call \"RIVI\".\"",
+    "Owner, 2026-12-16, map extras: \"some of the map figures have zip outlines and some dont, show me a version in this latest example across both cases. and would it be feasible or possible to include key city names or points on them? and how about key highways or roads?\"",
 ]
 
 
@@ -89,6 +104,7 @@ def _load(name: str, path: str):
 
 
 ml = _load("mask_layout", os.path.join(ROOT, "tools", "layout", "mask_layout.py"))   # read_table, norm_name, zip5, hkey, NOT_PEOPLE: the masker's own rules
+look = _load("look", os.path.join(MAPS, "look.py"))                                  # the shared look: no_zcta_land, exec_fill_gaps, colouring, place_labels, metro_name (no td import)
 
 
 # ---------------------------------------------------------------- the layout file
@@ -96,6 +112,7 @@ ml = _load("mask_layout", os.path.join(ROOT, "tools", "layout", "mask_layout.py"
 COLS = {   # canonical name -> accepted header keys (mask_layout.hkey: no case, spaces or underscores); the first four are required
     "territory_zip": ("territoryzip",), "original_whslr": ("originalwhslr", "originalwhslrnm"), "resolved_wholesaler": ("resolvedwholesaler", "resolvedwhslr", "resolvedwhslrnm"),
     "territory_state": ("territorystate",), "original_source": ("originalsource",), "resolved_source": ("resolvedsource",), "resolved_home_zip": ("resolvedhomezip",),
+    "resolved_home_state": ("resolvedhomestate",), "original_home_state": ("originalhomestate",),
 }
 REQUIRED = ("territory_zip", "original_whslr", "resolved_wholesaler")
 
@@ -127,6 +144,7 @@ def read_layout(path: str):
     cell = lambda r, c: (str(r[idx[c]]) if idx[c] is not None and idx[c] < len(r) else "").strip()
     L = SimpleNamespace(orig=collections.defaultdict(set), new=collections.defaultdict(set), state_votes=collections.defaultdict(collections.Counter),
                         src=collections.defaultdict(set), home=collections.defaultdict(collections.Counter), spell=collections.defaultdict(collections.Counter),
+                        hstate=collections.defaultdict(collections.Counter), ostate=collections.defaultdict(collections.Counter),
                         rows=0, no_zip_rows=0)
     for r in body:
         if not any(str(c).strip() for c in r):
@@ -140,6 +158,8 @@ def read_layout(path: str):
         if o:
             L.orig[z].add(o)
             L.spell[o][spelling(cell(r, "original_whslr"))] += 1
+            if cell(r, "original_home_state"):
+                L.ostate[o][cell(r, "original_home_state").upper()] += 1
         else:
             L.orig.setdefault(z, set())   # a ZIP with no holder today is still a ZIP of the file
         if n:
@@ -149,6 +169,8 @@ def read_layout(path: str):
                 L.src[n].add(cell(r, "resolved_source").upper())
             if cell(r, "resolved_home_zip"):
                 L.home[n][cell(r, "resolved_home_zip")] += 1
+            if cell(r, "resolved_home_state"):
+                L.hstate[n][cell(r, "resolved_home_state").upper()] += 1
         else:
             L.new.setdefault(z, set())
         if cell(r, "territory_state"):
@@ -160,16 +182,22 @@ def read_layout(path: str):
 
 # ---------------------------------------------------------------- the numbers
 
+ZIPS, OPP, OPPF, SAL, SALF, IMO = range(6)      # the shape of every total: (ZIPs, opportunity, FIXED opportunity, sales, FIXED sales, IFA/IMO sales), dollars; RIVI = total - FIXED, IFA = sales - IFA/IMO
+ZERO = (0, 0.0, 0.0, 0.0, 0.0, 0.0)
+OPP_PARTS = (("RIVI", lambda t: t[OPP] - t[OPPF]), ("Fixed", lambda t: t[OPPF]), ("Total", lambda t: t[OPP]))
+SAL_PARTS = (("RIVI", lambda t: t[SAL] - t[SALF]), ("Fixed", lambda t: t[SALF]), ("Total", lambda t: t[SAL]), ("IFA", lambda t: t[SAL] - t[IMO]), ("IFA/IMO", lambda t: t[IMO]))
+
+
 def _float(s: str) -> float:
     s = (s or "").strip().replace(",", "").replace("$", "")
     return float(s) if s else 0.0
 
 
 def read_numbers(path: str, opp_source: str | None = None):
-    """The result of 10_ifa_zip_numbers.sql saved as CSV (or .xlsx): SimpleNamespace(opp {zip: $}, sales {zip: $}, sales_imo (the IFA/IMO part of the sales), source 'CRBG' or 'EQH').
-    One estimate's opportunity, chosen by `opp_source` (default the file's OPP_SOURCE, else CRBG), never both added.  Opportunity has no IFA/IMO split (owner, 2026-12-16: "so we won't have any opp
-    related to IMO so the ifa/imo piece only applies to sales breakouts").  Raises Stop on a missing column, an older file (it has SALES_SCOPE), a duplicate ZIP, an unreadable number or a
-    MUST_BE_ZERO check that is not 0 (the TIE rows and OPPORTUNITY ON AN IFA/IMO OR IMO ROW among them)."""
+    """The result of 10_ifa_zip_numbers.sql saved as CSV (or .xlsx): SimpleNamespace(opp {zip: $}, opp_fixed {zip: $} (the FIXED part of opp), sales, sales_fixed, sales_imo (the IFA/IMO part of the sales),
+    source 'CRBG' or 'EQH').  One estimate's opportunity, chosen by `opp_source` (default the file's OPP_SOURCE, else CRBG), never both added.  RIVI = total - FIXED (a blank product is RIVI: 10 counts it so).
+    Opportunity has no IFA/IMO split (owner, 2026-12-16: "so we won't have any opp related to IMO so the ifa/imo piece only applies to sales breakouts").  Raises Stop on a missing column, an older file
+    (it has SALES_SCOPE, or no FIXED columns), a duplicate ZIP, an unreadable number or a MUST_BE_ZERO check that is not 0 (the TIE rows and OPPORTUNITY ON AN IFA/IMO OR IMO ROW among them)."""
     try:
         header, body = ml.read_table(path)
     except ml.Stop as e:
@@ -179,8 +207,9 @@ def read_numbers(path: str, opp_source: str | None = None):
         k.setdefault(ml.hkey(str(h)), i)
     get = lambda r, key: (str(r[k[key]]) if key in k and k[key] < len(r) else "").strip()
     found = ", ".join(repr(str(h)) for h in header)
-    if any(c not in k for c in ("zipcode", "sales", "salesimo")) or "salesscope" in k:
-        raise Stop(f"{path}: not the result of the current 10_ifa_zip_numbers.sql (needs ZIP_CODE, SALES, SALES_IMO, MM_OPP_CRBG, MM_OPP_EQH and no SALES_SCOPE: the family is DIST_CH only now): run it again\nfound columns: {found}")
+    if any(c not in k for c in ("zipcode", "sales", "salesfixed", "salesimo", "mmoppcrbgfixed", "mmoppeqhfixed")) or "salesscope" in k:
+        raise Stop(f"{path}: not the result of the current 10_ifa_zip_numbers.sql (needs ZIP_CODE, SALES, SALES_FIXED, SALES_IMO, MM_OPP_CRBG, MM_OPP_EQH, MM_OPP_CRBG_FIXED, MM_OPP_EQH_FIXED and no SALES_SCOPE: "
+                   f"FIXED is broken out now and the family is DIST_CH only): run it again\nfound columns: {found}")
     rows = [r for r in body if any(str(c).strip() for c in r)]
     part = lambda r: get(r, "part").upper()
     bad = [get(r, "checkname") for r in rows if part(r) == "CHECK" and get(r, "mustbezero") in ("1", "1.0") and _float(get(r, "value")) != 0]
@@ -192,7 +221,7 @@ def read_numbers(path: str, opp_source: str | None = None):
     col = "mmopp" + src.lower()
     if col not in k:
         raise Stop(f"{path}: no column MM_OPP_{src}\nfound columns: {found}")
-    N = SimpleNamespace(opp={}, sales={}, sales_imo={}, source=src)
+    N = SimpleNamespace(opp={}, opp_fixed={}, sales={}, sales_fixed={}, sales_imo={}, source=src)
     for r in rows:
         if part(r) not in ("", "ZIP"):
             continue
@@ -202,7 +231,7 @@ def read_numbers(path: str, opp_source: str | None = None):
         if z in N.opp:
             raise Stop(f"{path}: ZIP {z} twice: the numbers are one row per ZIP")
         try:
-            N.opp[z], N.sales[z], N.sales_imo[z] = _float(get(r, col)), _float(get(r, "sales")), _float(get(r, "salesimo"))
+            N.opp[z], N.opp_fixed[z], N.sales[z], N.sales_fixed[z], N.sales_imo[z] = (_float(get(r, c)) for c in (col, col + "fixed", "sales", "salesfixed", "salesimo"))
         except ValueError as e:
             raise Stop(f"{path}: ZIP {z}: {e}")
     if not N.opp:
@@ -213,7 +242,8 @@ def read_numbers(path: str, opp_source: str | None = None):
 # ---------------------------------------------------------------- the sets
 
 def analyse(L, N=None):
-    """Every person of the file (a holder today or in the new layout), by display name: SimpleNamespace list with the ZIP sets, the counts, the numbers and the counterparts."""
+    """Every person of the file (a holder today or in the new layout), by display name: SimpleNamespace list with the ZIP sets, the counts, the numbers and the counterparts.
+    p.tot[CURRENT | KEPT | GAINED | LOST | NEW] = (ZIPs, opportunity, FIXED opportunity, sales, FIXED sales, IFA/IMO sales); p.region and p.division are set by `assign_areas`."""
     cur, new = collections.defaultdict(set), collections.defaultdict(set)
     for z, hs in L.orig.items():
         for p in hs:
@@ -222,7 +252,8 @@ def analyse(L, N=None):
         for p in hs:
             new[p].add(z)
     label = lambda hs, none: " / ".join(sorted((L.name[h] for h in hs), key=str.casefold)) or none
-    tot = lambda zs: (len(zs), *(tuple(sum(d.get(z, 0.0) for z in zs) for d in (N.opp, N.sales, N.sales_imo)) if N else (None,) * 3))   # (ZIPs, opp, sales, IFA/IMO sales)
+    val = lambda z: (N.opp.get(z, 0.0), N.opp_fixed.get(z, 0.0), N.sales.get(z, 0.0), N.sales_fixed.get(z, 0.0), N.sales_imo.get(z, 0.0))
+    tot = lambda zs: (len(zs), *(tuple(map(sum, zip(*([(0.0,) * 5] + [val(z) for z in zs])))) if N else (None,) * 5))
     people = []
     for p in sorted(set(cur) | set(new), key=lambda p: (L.name[p].casefold(), p)):
         S = {"KEPT": cur[p] & new[p], "GAINED": new[p] - cur[p], "LOST": cur[p] - new[p]}
@@ -239,29 +270,91 @@ def analyse(L, N=None):
         top = {s: sorted(((k, *v) for k, v in by[s].items()), key=lambda t: (-t[2], -t[1], t[0].casefold())) if N else
                sorted(((k, *v) for k, v in by[s].items()), key=lambda t: (-t[1], t[0].casefold())) for s in by}
         srcs = sorted(L.src.get(p, ()))
+        hs = L.hstate.get(p) or L.ostate.get(p)
         people.append(SimpleNamespace(key=p, name=L.name[p], page=bool(new.get(p)), source=", ".join(srcs) if srcs else ("new seat" if new[p] else "-"),
                                       title_source=", ".join(srcs) if srcs else "new seat, source not set", sets=S, current=cur[p], newz=new[p], counter=cp, tot=T, top=top,
-                                      home=L.home[p].most_common(1)[0][0] if L.home.get(p) else ""))
+                                      home=L.home[p].most_common(1)[0][0] if L.home.get(p) else "", home_state=hs.most_common(1)[0][0] if hs else "", region=OTHER[0], division=OTHER[1]))
     return people
+
+
+def net(T):
+    """The Net column: Gained - Lost, which is New - Current (a ZIP kept is in both)."""
+    return tuple(None if g is None else g - l for g, l in zip(T["GAINED"], T["LOST"]))
+
+
+# ---------------------------------------------------------------- regions and divisions
+
+# The Census regions and divisions of the CONUS states and DC, in the Census order (the same nine divisions as scenario_maps.assign_divisions / the census_divisions table); a region follows from its divisions.
+DIVISIONS = (("Northeast", "New England"), ("Northeast", "Middle Atlantic"), ("Midwest", "East North Central"), ("Midwest", "West North Central"), ("South", "South Atlantic"),
+             ("South", "East South Central"), ("South", "West South Central"), ("West", "Mountain"), ("West", "Pacific"))
+REGIONS = ("Northeast", "Midwest", "South", "West")
+OTHER = ("Other", "No division")        # a person with no ZIP in a CONUS state and no home state: listed last, not dropped
+
+
+def division_name(raw: str) -> str:
+    """The pack's name of a census_divisions name ('Pacific', 'Pacific Division', any case); Stop when it is not one of the nine."""
+    n = re.sub(r"\s+division$", "", (raw or "").strip(), flags=re.I).casefold()
+    for _, d in DIVISIONS:
+        if d.casefold() == n:
+            return d
+    raise Stop(f"census_divisions: {raw!r} is not one of the nine Census divisions {[d for _, d in DIVISIONS]}")
+
+
+def assign_areas(people, L, N, state_div):
+    """Sets p.division and p.region.  RULE (the session's default): a person belongs to the division that holds the most of their NEW-territory opportunity (their ZIPs' state, `L.state`, in the division
+    of `state_div` {state: division}); ties, and a person with no opportunity there, by the number of their new ZIPs, then by the division of their home state; a person with no new territory (no page) is
+    placed by their current territory the same way.  Still tied: the first in Census order.  No ZIP in a CONUS state: the home state's division, else OTHER."""
+    order = [d for _, d in DIVISIONS]
+    region_of = {d: r for r, d in DIVISIONS}
+    for p in people:
+        zs = p.newz or p.current
+        votes = [collections.Counter(), collections.Counter()]        # opportunity, ZIPs
+        for z in zs:
+            d = state_div.get(L.state.get(z, ""))
+            if d:
+                votes[0][d] += N.opp.get(z, 0.0) if N else 0.0
+                votes[1][d] += 1
+        home = state_div.get(p.home_state)
+        pick = None
+        for v in votes:
+            if v and max(v.values()) > 0:
+                best = [d for d, x in v.items() if math.isclose(x, max(v.values()), rel_tol=1e-9, abs_tol=1e-6)]
+                pick = home if home in best else min(best, key=order.index)
+                break
+        pick = pick or home
+        p.division = pick or OTHER[1]
+        p.region = region_of.get(pick, OTHER[0])
+
+
+def area_order(people):
+    """[(region, [(division, [people by name])])] in Census order, Other last; a region or division with no one is left out."""
+    key = lambda p: (p.name.casefold(), p.key)
+    out = []
+    for r in (*REGIONS, OTHER[0]):
+        divs = [(d, sorted((p for p in people if p.region == r and p.division == d), key=key)) for rr, d in (*DIVISIONS, OTHER) if rr == r]
+        divs = [(d, ps) for d, ps in divs if ps]
+        if divs:
+            out.append((r, divs))
+    return out
 
 
 # ---------------------------------------------------------------- the reconciliation
 
-ZERO = (0, 0.0, 0.0, 0.0)      # (ZIPs, opportunity, sales, IFA/IMO sales), the shape of a person's p.tot rows
 TIE_ABS = 0.005                # half a cent: the dollar sums are floats added in different orders
 
 
 def reconcile(L, N, people):
-    """The three identities the owner asked for ("we also have to be careful about any double counting or dropping rows"), each as lines of (ZIPs, opportunity, sales, IFA/IMO sales):
+    """The three identities the owner asked for ("we also have to be careful about any double counting or dropping rows"), each as lines of (ZIPs, opportunity, FIXED opportunity, sales, FIXED sales, IFA/IMO sales):
     new   every ZIP once (the layout's ZIPs and the numbers file's) = the sum of the people's new totals less the extra copies of ZIPs with two or more new holders
           + the layout's ZIPs with no new holder + the numbers file's ZIPs not in the layout;
     today the sum of the people's current totals = every held ZIP once + the book of ZIPs held by two or more people (a CRBG holder and an EQH holder: the whole book moves with the ZIP, so the
           ZIP is in both totals: the owner's ruling, not a bug);  lost  the same for the sum of the people's lost totals.
+    Every component ties (so RIVI = total - FIXED and IFA = sales - IFA/IMO do too).
     -> SimpleNamespace(groups [SimpleNamespace(code, title, rows [(label, tuple)], calc (what the lines add up to), want (what they must equal), ties)], two {code: ZIPs with two or more}, ok)."""
     add = lambda a, b, k=1: tuple(x + k * y for x, y in zip(a, b))
-    val = lambda z: (1, N.opp.get(z, 0.0), N.sales.get(z, 0.0), N.sales_imo.get(z, 0.0))
+    val = lambda z: (1, N.opp.get(z, 0.0), N.opp_fixed.get(z, 0.0), N.sales.get(z, 0.0), N.sales_fixed.get(z, 0.0), N.sales_imo.get(z, 0.0))
     book = lambda ks, extra=0: tuple(map(sum, zip(*([ZERO] + [tuple(max(k - extra, 0) * v for v in val(z)) for z, k in ks.items()]))))
-    pt = lambda key: tuple(map(sum, zip(*[p.tot[key] for p in people])))
+    pt = lambda key: tuple(map(sum, zip(*([ZERO] + [p.tot[key] for p in people]))))
     ext = set(L.orig) | set(L.new)
     kinds = {"new": {z: len(L.new.get(z, ())) for z in ext}, "cur": {z: len(L.orig.get(z, ())) for z in ext}, "lost": {z: len(L.orig.get(z, set()) - L.new.get(z, set())) for z in ext}}
     held = lambda ks, lo: {z: 1 for z, k in ks.items() if k >= lo}
@@ -291,13 +384,21 @@ def rec_problem(rec):
 
 # ---------------------------------------------------------------- formatting
 
-def mm(v, nd=1, sign=False):
-    s = f"{abs(v) / 1e6:,.{nd}f}"
-    return ("-" if v < 0 and round(abs(v) / 1e6, nd) else "+" if sign and v > 0 else "") + s
+def acct(v, nd=2, unit=1e6):
+    """Accounting format of dollars `v` in `unit` ($MM by default): $ first, thousands separators, `nd` decimals, a negative in parentheses $(1.23), zero $0.00 (a value that rounds to zero is $0.00)."""
+    r = round(abs(v) / unit, nd)
+    return f"$({r:,.{nd}f})" if v < 0 and r else f"${r:,.{nd}f}"
 
 
-def cnt(n, sign=False):
-    return f"{n:+,}" if sign else f"{n:,}"
+def acct_value(s: str) -> float:
+    """The number of an accounting string ($1,234.56 or $(1.23)), for the tests."""
+    neg = s.startswith("$(")
+    return (-1 if neg else 1) * float(s.replace("$", "").replace("(", "").replace(")", "").replace(",", ""))
+
+
+def cnt(n):
+    """A ZIP count: thousands separators, a negative in parentheses (the Net column's ZIPs), as the dollars are."""
+    return f"({abs(n):,})" if n < 0 else f"{n:,}"
 
 
 def safe_name(s: str) -> str:
@@ -307,11 +408,12 @@ def safe_name(s: str) -> str:
 # ---------------------------------------------------------------- geometry
 
 def load_geometry(geo_dir: str, log=print):
-    """SimpleNamespace(states {abbr: polygon}, zips {zip: polygon}) in EPSG:5070, CONUS only, from scenario_maps.py's cache (data/safe/geo, built from Snowflake once: a login only when it is missing)."""
+    """SimpleNamespace(states {abbr: polygon}, zips {zip: polygon}, divisions [(division name, [states])]) in EPSG:5070, CONUS only, from scenario_maps.py's cache (data/safe/geo, built from Snowflake once: a login
+    only when it is missing); the divisions are scenario_maps.assign_divisions on the census_divisions table."""
     if MAPS not in sys.path:
         sys.path.insert(0, MAPS)
     sm = _load("scenario_maps", os.path.join(MAPS, "scenario_maps.py"))
-    names = [f"{t}_{sm.TOL_M:g}m_5070.tsv.gz" for t in (sm.GEO_TABLES["zcta"][0], sm.GEO_TABLES["state"][0])]
+    names = [f"{t}_{sm.TOL_M:g}m_5070.tsv.gz" for t in (sm.GEO_TABLES[k][0] for k in ("zcta", "state", "division"))]
     conn = None
     if not all(os.path.exists(os.path.join(geo_dir, n)) for n in names):
         log(f"the shapes are not cached in {geo_dir}: one Snowflake login to read them (once)")
@@ -322,7 +424,7 @@ def load_geometry(geo_dir: str, log=print):
     shapely.prepare(land)
     keys = list(zs)
     inside = shapely.intersects(land, shapely.point_on_surface(np.array([zs[k] for k in keys], dtype=object)))
-    return SimpleNamespace(states=st, zips={k: zs[k] for k, i in zip(keys, inside) if i})
+    return SimpleNamespace(states=st, zips={k: zs[k] for k, i in zip(keys, inside) if i}, divisions=sm.assign_divisions(st, sm.load_table(conn, "division", geo_dir)))
 
 
 def compound(geoms):
@@ -364,6 +466,118 @@ def home_point(raw: str, zips: dict):
     return None, None, "map"
 
 
+# ---------------------------------------------------------------- display fill, cities and interstates (display only: the ledger and the counts are unchanged)
+
+AREAS = os.path.join(ROOT, "reference", "2025", "areas.csv.gz")            # the tracked CBSA points (tools/maps/zip_pages.py reads the same file)
+INTERSTATES = os.path.join(ROOT, "reference", "2025", "interstates.csv.gz")    # tools/ifa/build_interstates.py: TIGER 2025 interstates, optional
+METRO_REACH_M = 60000.0       # a ZIP's weight goes to the nearest Metro Area point within 60 km
+
+
+def land_gap(geo):
+    """CONUS land in no ZCTA (look.no_zcta_land, opened by look.OPEN_M), the pieces under look.EXEC_HOLE_M2 (10,000 km2): a bigger piece is a lake or a sea the state shapes include, and stays land."""
+    g = look.no_zcta_land(geo.zips, geo.states)
+    return shapely.union_all([p for p in shapely.get_parts(g) if p.area < look.EXEC_HOLE_M2])
+
+
+def fill_shapes(geo, claimed):
+    """{ZIP: its shape with the land that has no ZIP attached}, for the ZIPs in `claimed` that have a polygon (owner, 2026-12-16: "fill in the areas where there are no zip codes / no opportunity with the same
+    color so that the regions are solid blocks of color").  A piece of land in no ZCTA, or a ZCTA in no one's `claimed` set (no opportunity, no holder), joins the claimed ZIP it shares the most edge with when at
+    least look.EXEC_GAP (0.4) of its edge lies against claimed ZIPs (look.exec_fill_gaps, the main map's own gap fill); a piece beside no claimed ZIP stays plain land.  A person's map then draws that ZIP's
+    shape when the ZIP is in the person's set, so a piece takes the status of its nearest or adjacent ZCTA only if that ZCTA is in the person's sets.  Display only."""
+    free = [g for z, g in geo.zips.items() if z not in claimed]
+    gap = geo.gap
+    holes = shapely.union_all([gap, *free]) if free else gap
+    return look.exec_fill_gaps({z: g for z, g in geo.zips.items() if z in claimed}, holes)
+
+
+def prepare_geo(geo, people, N, log=print):
+    """What the pages draw besides the ZIPs, each read or built once and left on `geo`: the gap land (`gap`), the Metro Area points ranked by opportunity (`metros`), the interstates (`roads`, {} and a note
+    when reference/2025/interstates.csv.gz is missing)."""
+    if not hasattr(geo, "gap"):
+        log("land with no ZIP, for the display fill (once)")
+        geo.gap = land_gap(geo)
+    if not hasattr(geo, "metros"):
+        geo.metros = load_metros(geo, N)
+    if not hasattr(geo, "roads"):
+        geo.roads = load_interstates()
+        if not geo.roads:
+            log(f"no interstates: {INTERSTATES} is missing (tools/ifa/build_interstates.py writes it): the maps have no roads")
+
+
+def load_metros(geo, N, path=None):
+    """[(x, y, name, weight)] in EPSG:5070, the Metro Areas of the tracked CBSA points ranked by the opportunity (ZIP count with no numbers) of the ZIPs whose centroid is nearest to them within METRO_REACH_M."""
+    path = path or AREAS
+    if not os.path.exists(path):
+        return []
+    from pyproj import Transformer
+    areas = {c: a for c, a in look.read_areas(path).items() if a[0].endswith("Metro Area")}
+    ids = list(areas)
+    xs, ys = Transformer.from_crs("EPSG:4326", look.CRS, always_xy=True).transform([areas[c][1] for c in ids], [areas[c][2] for c in ids])
+    zs = list(geo.zips)
+    if not ids or not zs:
+        return []
+    w = np.array([N.opp.get(z, 0.0) if N else 1.0 for z in zs])
+    zi, pi = shapely.STRtree(shapely.points(xs, ys)).query_nearest(shapely.centroid(np.array([geo.zips[z] for z in zs], dtype=object)), max_distance=METRO_REACH_M, all_matches=False)
+    weight = np.zeros(len(ids))
+    np.add.at(weight, pi, w[zi])
+    return [(float(xs[i]), float(ys[i]), look.metro_name(areas[ids[i]][0]), float(weight[i])) for i in np.argsort(-weight, kind="stable") if weight[i] > 0][:400]
+
+
+def load_interstates(path=None):
+    """{route: line geometry} in EPSG:5070 from `build_interstates.py`'s file; {} when the file is missing (the roads are optional)."""
+    path = path or INTERSTATES
+    if not os.path.exists(path):
+        return {}
+    import gzip
+    with gzip.open(path, "rt", encoding="utf-8", newline="") as f:
+        return {r["route"]: shapely.from_wkt(r["wkt"]) for r in csv.DictReader(f)}
+
+
+def n_cities(width_m, base=6):
+    """How many metros a frame of `width_m` metres is given: 6 for a state-sized frame, 10 for a national one (a region and a division page add to `base`)."""
+    return int(round(base + 4 * min(max((width_m - 5e5) / 3e6, 0.0), 1.0)))
+
+
+def decorate(ax, geo, box_, cities, routes, keep_clear=()):
+    """On a drawn map: the interstates inside `box_` as thin 40% Black lines above the fill (zorder 2.5), `routes` route labels ("I-80") each along the longest visible piece of the route, then the `cities`
+    largest Metro Areas in the frame, each a dot and a name in Dark Violet with a white halo (look.place_labels: the lower ranked label is dropped when it would overlap a label, a dot or `keep_clear`
+    (texts, e.g. the home star)).  -> (route labels placed, city labels placed)."""
+    view = shapely.box(*box_)
+    segs, vis = [], []
+    for name, g in (getattr(geo, "roads", None) or {}).items():
+        parts = [p for p in shapely.get_parts(g.intersection(view)) if p.geom_type == "LineString" and not p.is_empty]
+        if parts:
+            segs += [np.asarray(p.coords)[:, :2] for p in parts]
+            vis.append((sum(p.length for p in parts), name, max(parts, key=lambda p: p.length)))
+    if segs:
+        ax.add_collection(LineCollection(segs, colors=BLACK40, linewidths=0.6, zorder=2.5))
+    fig = ax.figure
+    ax.apply_aspect()
+    r = fig.canvas.get_renderer()
+    taken = [t.get_window_extent(r) for t in (*ax.texts, *keep_clear)]
+    placed_routes = 0
+    for length, name, seg in sorted(vis, key=lambda v: (-v[0], v[1])):
+        if placed_routes >= routes or seg.length < 0.12 * (box_[2] - box_[0]):
+            continue
+        a, b, c = seg.interpolate(0.42, normalized=True), seg.interpolate(0.5, normalized=True), seg.interpolate(0.58, normalized=True)
+        rot = math.degrees(math.atan2(c.y - a.y, c.x - a.x))
+        rot = rot + 180 if rot > 90 else rot - 180 if rot <= -90 else rot
+        t = ax.text(b.x, b.y, name, fontsize=5.5, color=BLACK60, ha="center", va="center", rotation=rot, rotation_mode="anchor", zorder=7, fontweight="bold",
+                    path_effects=[pe.withStroke(linewidth=1.8, foreground="white")])
+        box = t.get_window_extent(r).expanded(1.1, 1.2)
+        if any(box.overlaps(o) for o in taken):
+            t.remove()
+            continue
+        taken.append(box)
+        placed_routes += 1
+    items = [(x, y, nm) for x, y, nm, w in getattr(geo, "metros", []) if box_[0] < x < box_[2] and box_[1] < y < box_[3]][:max(int(cities * 1.3), 0)]
+    before = len(ax.lines)
+    out = look.place_labels(ax, items, fs=6.5, avoid=[*ax.texts, *keep_clear], color=DARK_VIOLET) if items else []
+    for ln in ax.lines[before:]:
+        ln.set_markerfacecolor(DARK_VIOLET)
+    return placed_routes, len(out)
+
+
 # ---------------------------------------------------------------- drawing
 
 def fx(x):
@@ -382,42 +596,54 @@ def box(fig, x, y, w, h, face):
     fig.add_artist(Rectangle((fx(x), fy(y + h)), w / PAGE[0], h / PAGE[1], transform=fig.transFigure, facecolor=face, edgecolor="none"))
 
 
-def table(fig, x, y, widths, rows, head=None, row_h=0.2, size=8, bold=(), span=None, left=(0,)):
-    """A table at inches (x, y from the top): the `left` columns left aligned, the rest right aligned, a Light Violet head, 5% Black on alternate rows.  `span` = (first column, text, columns): the cells of
-    those columns of every body row are one centred grey note instead.  Returns the y below it."""
+def table(fig, x, y, widths, rows, head=None, row_h=0.2, size=8, bold=(), span=None, left=(0,), bold_cols=(), rule=(), head_rows=1, swatch=None, shade=None):
+    """A table at inches (x, y from the top): the `left` columns left aligned, the rest right aligned, a Light Violet head (`head_rows` lines tall), 5% Black on alternate rows.  `span` = (first column, text,
+    columns): the cells of those columns of every body row are one centred grey note instead.  `bold` rows and `bold_cols` columns are bold, a thin rule is drawn before each column of `rule`, `swatch`
+    {row: colour} puts a colour square before that row's first cell, `shade` {row: colour} paints a row.  Returns the y below it."""
     xs = np.concatenate([[x], x + np.cumsum(widths)])
+    top = y
     if head:
-        box(fig, x, y, sum(widths), row_h * 1.15, LIGHT_VIOLET)
+        hh = row_h * (0.6 + 0.55 * head_rows)
+        box(fig, x, y, sum(widths), hh, LIGHT_VIOLET)
         for j, h in enumerate(head):
-            text(fig, xs[j] + 0.05 if j in left else xs[j + 1] - 0.05, y + row_h * 0.575, h, size, DARK_VIOLET, "left" if j in left else "right", weight="bold")
-        y += row_h * 1.15
+            text(fig, xs[j] + 0.05 if j in left else xs[j + 1] - 0.05, y + hh / 2, h, size, DARK_VIOLET, "left" if j in left else "right", weight="bold", linespacing=1.1)
+        y += hh
     for i, r in enumerate(rows):
-        if i % 2:
+        if shade and i in shade:
+            box(fig, x, y, sum(widths), row_h, shade[i])
+        elif i % 2:
             box(fig, x, y, sum(widths), row_h, BLACK5)
+        if swatch and i in swatch:
+            box(fig, xs[0] + 0.05, y + row_h * 0.2, 0.09, row_h * 0.6, swatch[i])
         for j, c in enumerate(r):
             if span and j == span[0]:
                 text(fig, (xs[j] + xs[j + span[2]]) / 2, y + row_h / 2, span[1], size - 0.5, BLACK60, "center", style="italic")
             elif span and span[0] < j < span[0] + span[2]:
                 continue
             else:
-                text(fig, xs[j] + 0.05 if j in left else xs[j + 1] - 0.05, y + row_h / 2, c, size, DARK_VIOLET, "left" if j in left else "right", weight="bold" if i in bold else "normal")
+                pad = 0.05 + (0.13 if swatch and i in swatch and j == 0 else 0.0)
+                text(fig, xs[j] + pad if j in left else xs[j + 1] - 0.05, y + row_h / 2, c, size, DARK_VIOLET, "left" if j in left else "right", weight="bold" if i in bold or j in bold_cols else "normal")
         y += row_h
+    for j in rule:
+        fig.add_artist(Line2D([fx(xs[j])] * 2, [fy(top), fy(y)], transform=fig.transFigure, color=BLACK40, linewidth=0.6))
     return y
 
 
 def footer(fig, opp_source, N, watermark):
-    """The note under every page: the opportunity estimate, what IFA and IFA/IMO sales are (DIST_CH)."""
+    """The note under every page: the unit and the format, RIVI, the opportunity estimate, what IFA and IFA/IMO sales are (DIST_CH), the display fill."""
     if N is None:
         msg = "Opportunity and sales: numbers not loaded (ZIP counts only). "
         tail = "SCREEN ONLY: names, do not send."
     else:
-        msg = (f"Opportunity: the {opp_source} estimate only. CRBG and EQH are two estimates of the same market and are never added. "
+        msg = ("Dollars in millions ($MM), accounting format: $ first, two decimals, a negative in parentheses. RIVI = every product except FIXED (a blank product is RIVI). "
+               f"Opportunity: the {opp_source} estimate only. CRBG and EQH are two estimates of the same market and are never added. "
                "Sales: all of them in the ZIP, both sources, whoever sold them, so a ZIP's whole book moves with the ZIP. "
-               "IFA = DIST_CH IFA, IFA/IMO = DIST_CH IFA/IMO or IMO, IFA + IFA/IMO = Total (sales only: opportunity has no IFA/IMO split); FI/IMO is not in the pack. Dollars in millions. "
+               "IFA = DIST_CH IFA, IFA/IMO = DIST_CH IFA/IMO or IMO, IFA + IFA/IMO = Total (sales only: opportunity has no IFA/IMO split); FI/IMO is not in the pack. "
                "A sum over people counts a ZIP held by two people for each of them: the Reconciliation page. ")
         tail = "SCREEN ONLY: names and sales, do not send."
-    msg += "Kept = in the person's current and new territory, gained = new only, lost = current only, net = gained - lost. " + tail
-    for k, line in enumerate(textwrap.wrap(msg, 235)):
+    msg += ("Kept = in the person's current and new territory, gained = new only, lost = current only, net = new - current = gained - lost. "
+            "Areas with no ZIP filled for display (the ledger and the counts are unchanged). " + tail)
+    for k, line in enumerate(textwrap.wrap(msg, 230)):
         text(fig, 0.4, 7.82 + k * 0.14, line, 6, BLACK60)
     if watermark:
         fig.text(0.5, 0.5, watermark, fontsize=30, color=BLACK40, alpha=0.30, ha="center", va="center", rotation=28, zorder=100)
@@ -432,15 +658,23 @@ def head(fig, eyebrow, title, sub=None):
 
 def new_fig():
     fig = Figure(figsize=PAGE, facecolor="white")
+    FigureCanvasAgg(fig)       # a renderer for the label placement (savefig to PDF switches canvas for itself)
     return fig
 
 
-def draw_map(fig, p, geo, home_raw):
-    """The map of one person: states, their ZIPs kept, gained and lost, the home marker.  -> (ZIPs without polygon, why there is no home marker: '' | none | map)."""
-    rect = (0.35, 1.30, 5.75, 5.85)       # x, y from the top, w, h in inches
+def shaper(geo, fill):
+    """z -> the ZIP's shape for drawing: the ZIP's polygon with the land that has no ZIP attached to it (`fill_shapes`), else its own polygon, else None (no polygon: counted, not drawn)."""
+    fill = fill or {}
+    return lambda z: fill.get(z) if fill.get(z) is not None else geo.zips.get(z)
+
+
+def draw_map(fig, p, geo, home_raw, fill=None, zip_outlines=False):
+    """The map of one person: states, their ZIPs kept, gained and lost (solid: `fill`), the home marker.  -> (ZIPs without polygon, why there is no home marker: '' | none | map)."""
+    rect = (0.35, 1.30, 5.45, 5.85)       # x, y from the top, w, h in inches
     ax = fig.add_axes([fx(rect[0]), fy(rect[1] + rect[3]), rect[2] / PAGE[0], rect[3] / PAGE[1]])
     ax.set_axis_off()
-    zs = {s: [geo.zips[z] for z in sorted(p.sets[s]) if z in geo.zips] for s in STATUSES}
+    shape = shaper(geo, fill)
+    zs = {s: [g for g in (shape(z) for z in sorted(p.sets[s])) if g is not None] for s in STATUSES}
     missing = sum(1 for s in STATUSES for z in p.sets[s] if z not in geo.zips)
     allg = [g for s in STATUSES for g in zs[s]]
     if not allg:
@@ -463,18 +697,21 @@ def draw_map(fig, p, geo, home_raw):
     for s in STATUSES:                    # kept first, so a gained or lost ZIP on its edge is on top
         pth = compound(zs[s])
         if pth is not None:
-            ax.add_patch(PathPatch(pth, facecolor=COLOURS[s], edgecolor="white" if len(allg) < 800 else COLOURS[s], linewidth=0.12 if len(allg) < 800 else 0.25,
-                                   zorder=2, rasterized=True))   # ZIP outlines where they can be told apart, none (no seams) on a page of thousands
+            ax.add_patch(PathPatch(pth, facecolor=COLOURS[s], edgecolor=ZIP_EDGE if zip_outlines else COLOURS[s], linewidth=ZIP_EDGE_LW if zip_outlines else 0.25,
+                                   zorder=2, rasterized=True))   # on: thin white ZIP edges, the same at any zoom; off: the edge is the fill (no seams), only the solid fill and the state lines
     ax.add_collection(LineCollection([np.asarray(r.coords)[:, :2] for g in sts.values() for r in shapely.get_rings(shapely.get_parts(g))], colors=BLACK60, linewidths=0.55, zorder=3))
     for s, g in sts.items():
         c = shapely.point_on_surface(g)
         if box_[0] < c.x < box_[2] and box_[1] < c.y < box_[3]:
             ax.text(c.x, c.y, s, fontsize=7, color=BLACK60, ha="center", va="center", zorder=4, fontweight="bold",
                     path_effects=[pe.withStroke(linewidth=2, foreground="white", alpha=0.7)])
+    star = []
     if hx is not None:
         ax.plot([hx], [hy], marker="*", markersize=16, markerfacecolor=DARK_VIOLET, markeredgecolor="white", markeredgewidth=1.4, linestyle="none", zorder=6)
+        star = [ax.text(hx, hy, "★", fontsize=20, alpha=0, ha="center", va="center")]      # keeps the city labels off the home star
     ax.set_xlim(box_[0], box_[2])
     ax.set_ylim(box_[1], box_[3])
+    decorate(ax, geo, box_, n_cities(box_[2] - box_[0]), 3, keep_clear=star)
     leg = [Line2D([0], [0], marker="s", markersize=9, linestyle="none", markerfacecolor=COLOURS[s], markeredgecolor=COLOURS[s], label=f"{WORDS[s]} ZIPs ({len(p.sets[s]):,})") for s in STATUSES]
     if hx is not None:
         leg.append(Line2D([0], [0], marker="*", markersize=12, linestyle="none", markerfacecolor=DARK_VIOLET, markeredgecolor="white", label="Home ZIP"))
@@ -482,46 +719,59 @@ def draw_map(fig, p, geo, home_raw):
     return missing, why
 
 
-def counterpart_list(fig, x, y, title, rows, numbers_loaded, width=4.3):
-    """Top counterparts: name, ZIPs, opportunity.  `rows` = [(label, zips, opp, sales)] already sorted."""
+def counterpart_list(fig, x, y, title, rows, numbers_loaded, width=4.63):
+    """Top counterparts: name, ZIPs, opportunity (accounting, $MM).  `rows` = [(label, zips, opp, sales)] already sorted."""
     text(fig, x, y, title, 9.5, VIOLET, weight="bold")
     y += 0.2
     if not rows:
         text(fig, x, y + 0.1, "none", 8, BLACK60)
         return y + 0.28
     shown = rows[:TOP]
-    body = [[(l if len(l) <= 31 else l[:30] + "…"), cnt(n), mm(o) if numbers_loaded else ""] for l, n, o, s in shown]
+    body = [[(l if len(l) <= 31 else l[:30] + "…"), cnt(n), acct(o) if numbers_loaded else ""] for l, n, o, s in shown]
     if len(rows) > TOP:
         rest = rows[TOP:]
-        body.append([f"{len(rest)} other{'s' if len(rest) > 1 else ''}", cnt(sum(r[1] for r in rest)), mm(sum(r[2] for r in rest)) if numbers_loaded else ""])
-    w = [width - 1.05 - (0.75 if numbers_loaded else 0.0), 0.5 + (0.0 if numbers_loaded else 0.55), 0.75 if numbers_loaded else 0.0]
-    return table(fig, x, y, [v for v in w if v > 0], [r if numbers_loaded else r[:2] for r in body], head=["Person", "ZIPs"] + (["Opp $MM"] if numbers_loaded else []), row_h=0.17, size=7.5)
+        body.append([f"{len(rest)} other{'s' if len(rest) > 1 else ''}", cnt(sum(r[1] for r in rest)), acct(sum(r[2] for r in rest)) if numbers_loaded else ""])
+    w = [width - 1.05 - (0.95 if numbers_loaded else 0.0), 0.5 + (0.0 if numbers_loaded else 0.55), 0.95 if numbers_loaded else 0.0]
+    return table(fig, x, y, [v for v in w if v > 0], [r if numbers_loaded else r[:2] for r in body], head=["Person", "ZIPs"] + (["Opp $MM"] if numbers_loaded else []), row_h=0.16, size=7.5)
 
 
-def person_page(p, geo, N, opp_source, watermark):
+STEP_KEYS = ("CURRENT", "KEPT", "GAINED", "LOST", "NEW")      # the owner's order (2026-12-16: "order the table as current, kept, gained, lost, new"), then Net
+STEP_HEAD = ("Current", "Kept", "Gained", "Lost", "New", "Net\n(New − Current)")
+IND = " "
+
+
+def impact_rows(T, loaded):
+    """The person page's table, transposed (owner, 2026-12-16): the rows Opportunity (RIVI, Fixed, Total), Sales (RIVI, Fixed, Total, of which IFA, of which IFA/IMO) and ZIPs, the columns Current, Kept,
+    Gained, Lost, New, Net.  -> (rows of text, indexes of the bold rows)."""
+    cols = [T[k] for k in STEP_KEYS] + ([net(T)] if loaded else [net(T)])
+    rows, bold = [], set()
+    if loaded:
+        for group, parts in (("Opportunity", OPP_PARTS), ("Sales", SAL_PARTS)):
+            rows.append([group] + [""] * 6)
+            bold.add(len(rows) - 1)
+            for name, f in parts:
+                rows.append([(IND * 2 + "of which " if name in ("IFA", "IFA/IMO") else IND) + name] + [acct(f(t)) for t in cols])
+                if name == "Total":
+                    bold.add(len(rows) - 1)
+    rows.append(["ZIPs"] + [cnt(t[ZIPS]) for t in cols])
+    return rows, bold
+
+
+def person_page(p, geo, N, opp_source, watermark, fill=None, zip_outlines=False):
     fig = new_fig()
     loaded = N is not None
     head(fig, "IFA transition  ·  new layout", f"{p.name}  ·  {p.title_source}",
-         f"Current territory {len(p.current):,} ZIPs  →  new territory {len(p.newz):,} ZIPs: {len(p.sets['KEPT']):,} kept, {len(p.sets['GAINED']):,} gained, {len(p.sets['LOST']):,} lost")
-    missing, why = draw_map(fig, p, geo, p.home)
-    T = p.tot
-    x = 6.3
-    text(fig, x, 1.40, "The numbers", 9.5, VIOLET, weight="bold")
-    net = lambda i: (T["GAINED"][i] - T["LOST"][i])
-    # Opp $MM is one column (no IFA/IMO split of opportunity), Sales $MM is IFA | IFA/IMO | Total: the Total is the column of the file, IFA/IMO the DIST_CH IFA/IMO or IMO part, IFA = Total - IFA/IMO
-    split = lambda tot, imo, nd, sign=False: [mm(tot - imo, nd, sign), mm(imo, nd, sign), mm(tot, nd, sign)]
-    rows = []
-    for lab, ts in (("Kept", T["KEPT"]), ("Gained", T["GAINED"]), ("Lost", T["LOST"]), ("Net", None), ("Current total", T["CURRENT"]), ("New total", T["NEW"])):
-        if ts is None:
-            r = [lab, cnt(net(0), True)] + ([mm(net(1), 1, True)] + split(net(2), net(3), 2, True) if loaded else [None])
-        else:
-            r = [lab, cnt(ts[0])] + ([mm(ts[1], 1)] + split(ts[2], ts[3], 2) if loaded else [None])
-        rows.append(r)
-    w = [0.95, 0.5, 0.8, 0.62, 0.62, 0.62] if loaded else [0.95, 0.45, 2.82]
-    hd = ["", "ZIPs"] + (["Opp $MM", "IFA", "IFA/IMO", "Total"] if loaded else [""])
-    if loaded:
-        text(fig, x + sum(w[:3]) + 0.62 * 1.5, 1.62, "Sales $MM", 8, VIOLET, "center", weight="bold")
-    y = table(fig, x, 1.72, w, rows, head=hd, row_h=0.2, size=7, bold=(3, 5), span=None if loaded else (2, "numbers not loaded", 1))
+         f"{p.region}  ·  {p.division}.  Current territory {len(p.current):,} ZIPs  →  new territory {len(p.newz):,} ZIPs: {len(p.sets['KEPT']):,} kept, {len(p.sets['GAINED']):,} gained, {len(p.sets['LOST']):,} lost")
+    missing, why = draw_map(fig, p, geo, p.home, fill, zip_outlines)
+    x = 5.95
+    text(fig, x, 1.40, "Opportunity and Sales Impact", 9.5, VIOLET, weight="bold")
+    rows, bold = impact_rows(p.tot, loaded)
+    w = [1.15] + [0.58] * 6
+    hd = ["$MM" if loaded else ""] + list(STEP_HEAD)
+    y = table(fig, x, 1.60, w, rows, head=hd, row_h=0.18, size=6.8, bold=bold | {len(rows) - 1}, bold_cols={6}, rule=(6,), head_rows=2)
+    if not loaded:
+        text(fig, x, y + 0.14, "Opportunity and Sales: numbers not loaded", 7.5, BLACK60, style="italic")
+        y += 0.12
     y = counterpart_list(fig, x, y + 0.22, "Gained from", p.top["GAINED"], loaded)
     y = counterpart_list(fig, x, y + 0.2, "Lost to", p.top["LOST"], loaded)
     msgs = []
@@ -535,39 +785,46 @@ def person_page(p, geo, N, opp_source, watermark):
     return fig
 
 
+# ---- the cover: one row per person in region, division, name order
+
+COVER_W = [1.15, 0.6, 0.95] + [0.34] * 4 + [0.5] * 12       # Person, Region, Division, ZIPs (Current, Gained, Lost, New), Opportunity and Sales (Current, Kept, Gained, Lost, New, Net)
+
+
+def ordered(people):
+    """The people in region, division, name order (the cover, the workbook and the pages)."""
+    return [p for _, divs in area_order(people) for _, ps in divs for p in ps]
+
+
 def cover_pages(people, N, opp_source, watermark, when, rec=None):
     loaded = N is not None
+    people = ordered(people)
     pages = []
     chunks = [people[i:i + COVER_ROWS] for i in range(0, len(people), COVER_ROWS)] or [[]]
-    tot = lambda s, i: sum(p.tot[s][i] for p in people)
     for n, chunk in enumerate(chunks):
         fig = new_fig()
         head(fig, "IFA transition  ·  summary" + (f"  ·  page {n + 1} of {len(chunks)}" if len(chunks) > 1 else ""), "Current layout to new layout, by wholesaler",
-             f"{len(people):,} people, {sum(p.page for p in people):,} with a page (the new layout). Kept, gained and lost are the person's ZIPs. Built {when}.")
+             f"{len(people):,} people, {sum(p.page for p in people):,} with a page (the new layout), by Census region and division. Built {when}.")
         rows = []
-        # opportunity: Kept, Gained, Lost, Net.  Sales: Kept, Gained, Lost, then the net split IFA | IFA/IMO | Total (IFA + IFA/IMO = Total)
-        net = lambda T, i: T["GAINED"][i] - T["LOST"][i]
-        sales_net = lambda T: [mm(net(T, 2) - net(T, 3), 2, True), mm(net(T, 3), 2, True), mm(net(T, 2), 2, True)]
-        for p in chunk:
-            r = [p.name if len(p.name) <= 26 else p.name[:25] + "…", p.source if p.page else "no new territory"] + [cnt(p.tot[s][0]) for s in STATUSES]
+
+        def line(label, region, division, T):
+            r = [label, region, division] + [cnt(T[k][ZIPS]) for k in ("CURRENT", "GAINED", "LOST", "NEW")]
             if loaded:
-                r += [mm(p.tot[s][1]) for s in STATUSES] + [mm(net(p.tot, 1), 1, True)] + [mm(p.tot[s][2], 2) for s in STATUSES] + sales_net(p.tot)
-            rows.append(r)
+                cols = [T[k] for k in STEP_KEYS] + [net(T)]
+                r += [acct(t[OPP]) for t in cols] + [acct(t[SAL]) for t in cols]
+            return r
+        for p in chunk:
+            rows.append(line(p.name if len(p.name) <= 24 else p.name[:23] + "…", p.region, p.division, p.tot))
         last = n == len(chunks) - 1
         if last:
-            r = ["All people", "", *[cnt(sum(len(p.sets[s]) for p in people)) for s in STATUSES]]
-            if loaded:
-                T = {s: tuple(tot(s, i) for i in range(4)) for s in ("GAINED", "LOST")}
-                r += [mm(tot(s, 1)) for s in STATUSES] + [mm(net(T, 1), 1, True)] + [mm(tot(s, 2), 2) for s in STATUSES] + sales_net(T)
-            rows.append(r)
-        g = [0.46, 0.5, 0.46, 0.52, 0.72, 0.56]
-        w = [1.5, 0.85, 0.4, 0.4, 0.4] + ([0.5, 0.55, 0.5, 0.62] + g if loaded else [])
-        hd = ["Person", "New source", "Kept", "Gained", "Lost"] + (["Kept", "Gained", "Lost", "Net"] + ["Kept", "Gained", "Lost", "Net IFA", "Net IFA/IMO", "Net Total"] if loaded else [])
-        y = 1.45
-        for a, b, label in ((2, 5, "ZIPs"), (5, 9, f"Opportunity $MM ({opp_source} estimate)"), (9, 15, "Sales $MM")):
+            T = {k: tuple(map(sum, zip(*([ZERO] + [p.tot[k] for p in people])))) if loaded else (sum(p.tot[k][ZIPS] for p in people),) + (None,) * 5 for k in ("CURRENT", "KEPT", "GAINED", "LOST", "NEW")}
+            rows.append(line("All people", "", "", T))
+        w = COVER_W if loaded else COVER_W[:7]
+        hd = ["Person", "Region", "Division", "Current", "Gained", "Lost", "New"] + (list(STEP_HEAD[:5]) + ["Net"]) * 2 * loaded
+        x0 = 0.4
+        for a, b, label in ((3, 7, "ZIPs"), (7, 13, f"Opportunity $MM ({opp_source} estimate)"), (13, 19, "Sales $MM")):
             if b <= len(w):
-                text(fig, 0.4 + (sum(w[:a]) + sum(w[:b])) / 2, 1.32, label, 7.5, VIOLET, "center", weight="bold")
-        table(fig, 0.4, y, w, rows, head=hd, row_h=0.158, size=7, bold=(len(rows) - 1,) if last else (), left=(0, 1))
+                text(fig, x0 + (sum(w[:a]) + sum(w[:b])) / 2, 1.32, label, 7.5, VIOLET, "center", weight="bold")
+        table(fig, x0, 1.45, w, rows, head=hd, row_h=0.158, size=6, bold=(len(rows) - 1,) if last else (), left=(0, 1, 2), bold_cols={12, 18} if loaded else (), rule=(12, 18) if loaded else ())
         if not loaded:
             text(fig, 0.4, 7.62, "Opportunity and sales: numbers not loaded.", 8, BLACK60, style="italic")
         footer(fig, opp_source, N, watermark)
@@ -582,25 +839,169 @@ REC_CODES = {"new": ("grand_total", "people_new_totals", "extra_copies_two_or_mo
 
 
 def reconcile_page(rec, N, opp_source, watermark, when):
-    """The cover section that shows nothing is counted twice or dropped: each identity of `reconcile` as lines, with whether it ties."""
+    """The cover section that shows nothing is counted twice or dropped: each identity of `reconcile` as lines, per part (RIVI, Fixed, Total; sales also IFA and IFA/IMO), with whether it ties."""
     fig = new_fig()
     head(fig, "IFA transition  ·  reconciliation", "Every ZIP once: nothing counted twice, nothing dropped",
-         f"Opportunity: the {opp_source} estimate. Each block adds up to the line it must equal, to the cent: the pack stops when one does not. Built {when}.")
-    w = [4.3, 0.7, 0.9, 0.9, 0.9, 0.9]
-    hd = ["Line", "ZIPs", "Opp $MM", "Sales IFA $MM", "IFA/IMO $MM", "Total $MM"]
-    line = lambda label, t: [label, cnt(t[0]), mm(t[1], 1), mm(t[2] - t[3], 2), mm(t[3], 2), mm(t[2], 2)]
+         f"Opportunity: the {opp_source} estimate. $MM. Each block adds up to the line it must equal, to the cent, in every part: the pack stops when one does not. Built {when}.")
+    w = [3.05, 0.5] + [0.78] * 8
+    hd = ["Line", "ZIPs"] + [n for n, _ in OPP_PARTS] + [n for n, _ in SAL_PARTS]
+    line = lambda label, t: [label, cnt(t[ZIPS])] + [acct(f(t)) for _, f in OPP_PARTS] + [acct(f(t)) for _, f in SAL_PARTS]
+    text(fig, 0.4 + 3.55 + 0.78 * 1.5, 1.28, "Opportunity $MM", 7.5, VIOLET, "center", weight="bold")
+    text(fig, 0.4 + 3.55 + 0.78 * 3 + 0.78 * 2.5, 1.28, "Sales $MM", 7.5, VIOLET, "center", weight="bold")
     y = 1.4
     for g in rec.groups:
-        text(fig, 0.4, y, g.title, 9.5, VIOLET, weight="bold")
+        text(fig, 0.4, y + 0.1, g.title, 9.5, VIOLET, weight="bold")
         formula = "Line 2 - line 3 + lines 4 and 5, against line 1" if g.code == "new" else "Lines 2 + 3, against line 1"
         rows = [line(f"{i}. {l}", t) for i, (l, t) in enumerate(g.rows, 1)] + [line(formula + (": TIES" if g.ties else ": DOES NOT TIE"), g.calc)]
-        y = table(fig, 0.4, y + 0.2, w, rows, head=hd, row_h=0.19, size=7.5, bold=(len(rows) - 1,)) + 0.3
+        y = table(fig, 0.4, y + 0.28, w, rows, head=hd, row_h=0.18, size=7, bold=(len(rows) - 1,), rule=(2, 5)) + 0.22
     two = rec.two
     note = (f"A ZIP held today by two people (a CRBG holder and an EQH holder) is in both people's current totals, because the owner ruled \"a ZIP's whole IFA sales book moves with the ZIP, whoever sold it\": "
             f"{two['cur']:,} ZIPs are held by two or more people today, so the sum of the current totals is above the grand total of the held ZIPs by that book, and the same for the {two['lost']:,} ZIPs lost by two or more "
             f"(and {two['new']:,} ZIPs with two or more new holders). That is not an error. The workbook's ZIP_changes has \"Holders today\" so a pivot can de-duplicate.")
     for k, ln in enumerate(textwrap.wrap(note, 200)):
         text(fig, 0.4, y + 0.05 + k * 0.15, ln, 7.5, BLACK60, style="italic")
+    footer(fig, opp_source, N, watermark)
+    return fig
+
+
+# ---- the region and division pages
+
+# Corebridge palette (brand.md section 1) for people's territories, no Dark Violet (the home star is Dark Violet): Violet, Orange, Blue, Dark Green, Orchid, Dark Blue, Green, Dark Orange, Dark Orchid; more people than
+# colours take tints (brand.md: "Tints of our brand colors may be used" for complex data): 40% and 70% toward white.
+PEOPLE_BASE = ["#4F00CA", "#FA9454", "#42ACF6", "#008368", "#C053EF", "#3562FF", "#4CD6BB", "#EC602F", "#902BF8"]
+
+
+def tint(hex_: str, f: float) -> str:
+    c = np.array([int(hex_[i:i + 2], 16) for i in (1, 3, 5)])
+    return "#" + "".join(f"{int(round(v)):02X}" for v in c + (255 - c) * f)
+
+
+PEOPLE_COLOURS = PEOPLE_BASE + [tint(c, 0.4) for c in PEOPLE_BASE] + [tint(c, 0.7) for c in PEOPLE_BASE]
+
+
+def territory(p, shape):
+    """One polygon of a person's whole NEW territory (their ZIPs with the filled land), None when no ZIP has a polygon.  Kept on the person: the region and the division page both use it."""
+    if not hasattr(p, "_terr"):
+        gs = [g for g in (shape(z) for z in sorted(p.newz)) if g is not None]
+        p._terr = shapely.union_all(gs) if gs else None
+    return p._terr
+
+
+def people_colours(people, shape):
+    """{person key: colour}: Corebridge colours, no two people within 5 km of each other alike while a colour is free (look.colouring), tints after the base colours."""
+    un = {p.key: territory(p, shape) for p in people}
+    un = {k: u for k, u in un.items() if u is not None}
+    col = look.colouring(un, look.neighbours(un), PEOPLE_COLOURS) if un else {}
+    return {p.key: col.get(p.key, BLACK40) for p in people}
+
+
+def area_map(fig, rect, states, people, colour, geo, fill, zip_outlines=False, cities=12, routes=6):
+    """The map of a region or division: its states, each person's NEW territory in their colour (solid: `fill`), the person's name and the home star.  -> (people drawn, home markers drawn)."""
+    ax = fig.add_axes([fx(rect[0]), fy(rect[1] + rect[3]), rect[2] / PAGE[0], rect[3] / PAGE[1]])
+    ax.set_axis_off()
+    shape = shaper(geo, fill)
+    codes = [s for s in states if s in geo.states]
+    if not codes:
+        ax.text(0.5, 0.5, "No state polygon for this area.", ha="center", va="center", color=BLACK60, fontsize=10)
+        return 0, 0
+    x0, y0, x1, y1 = shapely.total_bounds([geo.states[s] for s in codes])
+    pad = 0.04 * max(x1 - x0, y1 - y0)
+    box_ = fit((x0 - pad, y0 - pad, x1 + pad, y1 + pad), rect[2] / rect[3])
+    ax.set_xlim(box_[0], box_[2])
+    ax.set_ylim(box_[1], box_[3])
+    ax.set_aspect("equal", adjustable="box")
+    view = shapely.box(*box_)
+    sts = {s: g for s, g in geo.states.items() if shapely.intersects(g, view)}
+    for s, g in sts.items():
+        ax.add_patch(PathPatch(compound([g]), facecolor=BLACK5, edgecolor="none", zorder=1))
+    drawn = 0
+    for p in people:
+        gs = [g for g in (shape(z) for z in sorted(p.newz)) if g is not None]
+        if gs:
+            drawn += 1
+            ax.add_patch(PathPatch(compound(gs), facecolor=colour[p.key], edgecolor=ZIP_EDGE if zip_outlines else colour[p.key], linewidth=ZIP_EDGE_LW if zip_outlines else 0.25, zorder=2, rasterized=True))
+    ax.add_collection(LineCollection([np.asarray(r.coords)[:, :2] for g in sts.values() for r in shapely.get_rings(shapely.get_parts(g))], colors=BLACK60, linewidths=0.5, zorder=3))
+    for s, g in sts.items():
+        c = shapely.point_on_surface(g)
+        if box_[0] < c.x < box_[2] and box_[1] < c.y < box_[3]:
+            ax.text(c.x, c.y, s, fontsize=6, color=BLACK40, ha="center", va="center", zorder=4, fontweight="bold", path_effects=[pe.withStroke(linewidth=1.5, foreground="white", alpha=0.6)])
+    stars, keep = 0, []
+    for p in people:
+        u = territory(p, shape)
+        if u is not None:
+            part = max(shapely.get_parts(u.intersection(view)), key=lambda g: g.area, default=None)
+            if part is not None and not part.is_empty:
+                c = look.exec_label_point(part)
+                ax.text(c.x, c.y, p.name if len(p.name) <= 18 else p.name[:17] + "…", fontsize=5.5, color=DARK_VIOLET, ha="center", va="center", zorder=5, fontweight="bold",
+                        path_effects=[pe.withStroke(linewidth=2, foreground="white", alpha=0.85)])
+        hx, hy, _ = home_point(p.home, geo.zips)
+        if hx is not None and box_[0] < hx < box_[2] and box_[1] < hy < box_[3]:
+            ax.plot([hx], [hy], marker="*", markersize=9, markerfacecolor=DARK_VIOLET, markeredgecolor="white", markeredgewidth=0.9, linestyle="none", zorder=6)
+            stars += 1
+            keep.append(ax.text(hx, hy, "★", fontsize=13, alpha=0, ha="center", va="center"))
+    ax.set_xlim(box_[0], box_[2])
+    ax.set_ylim(box_[1], box_[3])
+    decorate(ax, geo, box_, cities, routes, keep_clear=keep)
+    ax.legend(handles=[Line2D([0], [0], marker="*", markersize=10, linestyle="none", markerfacecolor=DARK_VIOLET, markeredgecolor="white", label="Home ZIP")], loc="upper center",
+              bbox_to_anchor=(0.5, -0.005), frameon=False, fontsize=7, labelcolor=DARK_VIOLET)
+    return drawn, stars
+
+
+AREA_W = [1.0, 0.3, 0.3] + [0.46, 0.46, 0.46, 0.46, 0.5] * 2      # Person, ZIPs (Current, New), Opportunity and Sales (Current, Gained, Lost, New, Net)
+AREA_HEAD = ["Person", "Current", "New"] + ["Current", "Gained", "Lost", "New", "Net"] * 2
+CAVEAT = "Current totals count a ZIP held today by two people (a CRBG and an EQH holder) for each holder: see the reconciliation page."
+
+
+def area_page(kind, name, region, groups, geo, fill_new, N, opp_source, watermark, when, zip_outlines=False):
+    """One page for a region (`groups` = [(division, people)]) or a division (one group): the map of the area with each person's NEW territory in a colour, the table beside it (one row per person: ZIPs
+    current and new, opportunity and sales current, gained, lost, new and net, a total row)."""
+    fig = new_fig()
+    loaded = N is not None
+    people = [p for _, ps in groups for p in ps]
+    shape = shaper(geo, fill_new)
+    colour = people_colours(people, shape)
+    dv = {division_name(d): ss for d, ss in getattr(geo, "divisions", [])}
+    states = sorted({s for r, d in DIVISIONS if (r == name if kind == "region" else d == name) for s in dv.get(d, ())})
+    head(fig, f"IFA transition  ·  {kind}" + (f"  ·  {region}" if kind == "division" else ""), name,
+         f"{len(people):,} people, {sum(len(p.newz) for p in people):,} ZIPs in their new territories (colours: each person's new territory). Built {when}.")
+    w = AREA_W if loaded else AREA_W[:3]
+    tw = sum(w)
+    rect = (0.35, 1.30, PAGE[0] - 0.35 - 0.35 - tw - 0.15, 5.95)
+    area_map(fig, rect, states, people, colour, geo, fill_new, zip_outlines, 16 if kind == "region" else 12, 8 if kind == "region" else 6)
+    x = PAGE[0] - 0.35 - tw
+    rows, bold, swatch, shade = [], set(), {}, {}
+    for d, ps in groups:
+        if kind == "region":
+            shade[len(rows)] = LIGHT_VIOLET
+            bold.add(len(rows))
+            rows.append([d] + [""] * (len(w) - 1))
+        for p in ps:
+            swatch[len(rows)] = colour[p.key]
+            T = p.tot
+            r = [p.name if len(p.name) <= 17 else p.name[:16] + "…", cnt(T["CURRENT"][ZIPS]), cnt(T["NEW"][ZIPS])]
+            if loaded:
+                cols = [T[k] for k in ("CURRENT", "GAINED", "LOST", "NEW")] + [net(T)]
+                r += [acct(t[OPP]) for t in cols] + [acct(t[SAL]) for t in cols]
+            rows.append(r)
+    tot = {k: tuple(map(sum, zip(*([ZERO] + [p.tot[k] for p in people])))) if loaded else (sum(p.tot[k][ZIPS] for p in people),) + (None,) * 5 for k in ("CURRENT", "GAINED", "LOST", "NEW")}
+    tot["KEPT"] = tot["NEW"]    # unused by net(); net() needs GAINED and LOST only
+    r = ["Total", cnt(tot["CURRENT"][ZIPS]), cnt(tot["NEW"][ZIPS])]
+    if loaded:
+        cols = [tot[k] for k in ("CURRENT", "GAINED", "LOST", "NEW")] + [net(tot)]
+        r += [acct(t[OPP]) for t in cols] + [acct(t[SAL]) for t in cols]
+    rows.append(r)
+    bold.add(len(rows) - 1)
+    y0 = 1.75
+    row_h = min(0.19, (7.25 - y0) / (len(rows) + 1.6))
+    size = 6 if row_h >= 0.14 else 5.2
+    if loaded:
+        for a, b, label in ((1, 3, "ZIPs"), (3, 8, "Opportunity $MM"), (8, 13, "Sales $MM")):
+            text(fig, x + (sum(w[:a]) + sum(w[:b])) / 2, y0 - 0.17, label, 7, VIOLET, "center", weight="bold")
+    else:
+        text(fig, x, y0 - 0.17, "Opportunity and sales: numbers not loaded", 7, BLACK60, style="italic")
+    y = table(fig, x, y0, w, rows, head=AREA_HEAD[:len(w)], row_h=row_h, size=size, bold=bold, bold_cols={7, 12} if loaded else (), rule=(7, 12) if loaded else (), swatch=swatch, shade=shade)
+    for k, ln in enumerate(textwrap.wrap(CAVEAT, 100)):
+        text(fig, x, y + 0.15 + k * 0.13, ln, 6, BLACK60, style="italic")
     footer(fig, opp_source, N, watermark)
     return fig
 
@@ -613,29 +1014,30 @@ def csv_text(rows):
     return buf.getvalue()
 
 
-STEPS = ("kept", "gained", "lost", "net", "current total", "new total")
+STEPS = ("current", "kept", "gained", "lost", "new", "net")      # the owner's order (2026-12-16: "order the table as current, kept, gained, lost, new. and keep "net""): the workbook's too
 
 
 def steps(T):
-    """{step: tuple like T's rows (ZIPs, opp, sales, IFA/IMO sales)} for the six rows of the numbers table."""
-    return {"kept": T["KEPT"], "gained": T["GAINED"], "lost": T["LOST"], "net": tuple(g - l for g, l in zip(T["GAINED"], T["LOST"])), "current total": T["CURRENT"], "new total": T["NEW"]}
+    """{step: tuple like T's rows (ZIPs, opportunity, FIXED opportunity, sales, FIXED sales, IFA/IMO sales)} for the six columns of the numbers table."""
+    return dict(zip(STEPS, [T[k] for k in STEP_KEYS] + [net(T)]))
+
+
+ACCOUNTING = '_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)'      # Excel's accounting format, the values are dollars
 
 
 def summary_rows(people, N):
-    """One row per person.  Opportunity is one column per step.  Sales per step: IFA, IFA/IMO, then the total (the older column, same name); IFA + IFA/IMO = total."""
+    """One row per person in region, division, name order.  Per step (Current, Kept, Gained, Lost, New, Net): ZIPs; opportunity RIVI, Fixed, Total; sales RIVI, Fixed, Total, IFA, IFA/IMO (dollars)."""
     loaded = N is not None
-    head = ["Person", "New source", "Has page", "ZIPs current", "ZIPs new", "ZIPs kept", "ZIPs gained", "ZIPs lost", "ZIPs net"]
+    cap = lambda s: s.capitalize()
+    head = ["Person", "Region", "Division", "New source", "Has page"] + [f"ZIPs {s}" for s in STEPS]
     if loaded:
-        head += [f"Opportunity {b} ($)" for b in STEPS] + [h for b in STEPS for h in (f"Sales {b} IFA ($)", f"Sales {b} IFA/IMO ($)", f"Sales {b} ($)")]
+        head += [f"Opportunity {s} {n} ($)" for s in STEPS for n, _ in OPP_PARTS] + [f"Sales {s} {n} ($)" for s in STEPS for n, _ in SAL_PARTS]
     out = [head]
-    for p in people:
-        T = p.tot
-        r = [p.name, p.source, "Yes" if p.page else "No", T["CURRENT"][0], T["NEW"][0], T["KEPT"][0], T["GAINED"][0], T["LOST"][0], T["GAINED"][0] - T["LOST"][0]]
+    for p in ordered(people):
+        S = steps(p.tot)
+        r = [p.name, p.region, p.division, p.source, "Yes" if p.page else "No"] + [S[s][ZIPS] for s in STEPS]
         if loaded:
-            S = steps(T)
-            r += [round(S[b][1], 2) for b in STEPS]
-            for b in STEPS:
-                r += [round(S[b][2] - S[b][3], 2), round(S[b][3], 2), round(S[b][2], 2)]
+            r += [round(f(S[s]), 2) for s in STEPS for _, f in OPP_PARTS] + [round(f(S[s]), 2) for s in STEPS for _, f in SAL_PARTS]
         out.append(r)
     return out
 
@@ -644,23 +1046,25 @@ def change_rows(people, L, N):
     """One row per person x ZIP.  Holders today = how many people hold the ZIP today (0 when no one, 2 when a CRBG and an EQH holder both do): the ZIP's whole book is in each holder's rows, so
     divide by it or filter it to 1 before summing across people."""
     loaded = N is not None
-    out = [["Person", "Status", "ZIP", "State", "Counterpart role", "Counterpart", "Holders today", "Opportunity ($)", "Sales IFA ($)", "Sales IFA/IMO ($)", "Sales ($)"]]
+    out = [["Person", "Status", "ZIP", "State", "Counterpart role", "Counterpart", "Holders today"] + [f"Opportunity {n} ($)" for n, _ in OPP_PARTS] + [f"Sales {n} ($)" for n, _ in SAL_PARTS]]
     for p in people:
         for s in STATUSES:
             for z in sorted(p.sets[s]):
                 role = {"KEPT": "", "GAINED": "Held today by", "LOST": "Goes to"}[s]
                 r = [p.name, s, z, L.state.get(z, ""), role, p.counter.get(z, ""), len(L.orig.get(z, ()))]
                 if loaded:
-                    r += [round(N.opp.get(z, 0.0), 2), round(N.sales.get(z, 0.0) - N.sales_imo.get(z, 0.0), 2), round(N.sales_imo.get(z, 0.0), 2), round(N.sales.get(z, 0.0), 2)]
+                    t = (1, N.opp.get(z, 0.0), N.opp_fixed.get(z, 0.0), N.sales.get(z, 0.0), N.sales_fixed.get(z, 0.0), N.sales_imo.get(z, 0.0))
+                    r += [round(f(t), 2) for _, f in OPP_PARTS] + [round(f(t), 2) for _, f in SAL_PARTS]
                 else:
-                    r += [None] * 4
+                    r += [None] * 8
                 out.append(r)
     return out
 
 
 def rec_text(rec):
-    """The reconciliation as lines of text for the workbook's Notes sheet (whole dollars)."""
-    fmt = lambda t: f"{t[0]:,} ZIPs, opportunity ${t[1]:,.0f}, sales ${t[2]:,.0f} (IFA/IMO ${t[3]:,.0f})"
+    """The reconciliation as lines of text for the workbook's Notes sheet (accounting format, dollars)."""
+    fmt = lambda t: (f"{t[ZIPS]:,} ZIPs, opportunity {acct(t[OPP], 2, 1)} (RIVI {acct(t[OPP] - t[OPPF], 2, 1)}, Fixed {acct(t[OPPF], 2, 1)}), sales {acct(t[SAL], 2, 1)} "
+                     f"(RIVI {acct(t[SAL] - t[SALF], 2, 1)}, Fixed {acct(t[SALF], 2, 1)}; IFA/IMO {acct(t[IMO], 2, 1)})")
     out = []
     for g in rec.groups:
         out.append(f"Reconciliation, {g.title}:")
@@ -677,10 +1081,12 @@ def notes_rows(N, opp_source, when, rec=None):
             ["SCREEN ONLY: this workbook holds names" + (" and sales" if N else "") + ". Do not send it."],
             [f"Built {when} by tools/ifa/ifa_transition.py. The numbers are the script's: Copilot or anyone else only writes words around them."],
             [(f"Opportunity is the {src} estimate only. CRBG and EQH are two estimates of the same market and are never added." if N else "Numbers not loaded: ZIP counts only, no opportunity or sales.")],
-            ["Sales are all of the family's sales in the ZIP, both sources added (actual dollars), whoever sold them: a ZIP's whole IFA sales book moves with the ZIP. Dollars, not millions."],
-            ["IFA = DIST_CH IFA, IFA/IMO = DIST_CH IFA/IMO or IMO, in sales: IFA + IFA/IMO = the total (the column without a label). Opportunity has no IFA/IMO split. FI/IMO is not in the pack."],
+            ["Sales are all of the family's sales in the ZIP, both sources added (actual dollars), whoever sold them: a ZIP's whole IFA sales book moves with the ZIP. Dollars (accounting format), not millions."],
+            ["RIVI = every product except FIXED (a blank product is RIVI); Fixed = PRODUCT_V2 FIXED; Total = both. In sales, IFA = DIST_CH IFA, IFA/IMO = DIST_CH IFA/IMO or IMO, IFA + IFA/IMO = Total. "
+             "Opportunity has no IFA/IMO split. FI/IMO is not in the pack."],
             ["Kept = ZIPs of the person's current and new territory, gained = new only, lost = current only. Counterpart: for gained, who holds the ZIP today, for lost, who gets it."],
-            ["Net = gained minus lost. Current total = kept + lost, new total = kept + gained."],
+            ["Columns run Current, Kept, Gained, Lost, New, Net. Net = New - Current = Gained - Lost. Current = kept + lost, New = kept + gained."],
+            ["Region and Division: the Census division that holds the most of the person's new-territory opportunity (ties by the home state); the region follows from the division. People are in region, division, name order."],
             ["Holders today (ZIP_changes) = how many people hold the ZIP today (0, 1 or 2): a ZIP held by two is in both people's rows with its whole book, so a sum across people counts it twice: divide by Holders today or filter it to 1."]
             ] + (rec_text(rec) if rec else []) + [[q] for q in OWNER_QUOTES]
 
@@ -698,7 +1104,7 @@ def write_workbook(folder, people, L, N, opp_source, when, log, rec=None):
             out.append(p)
         log("openpyxl is not installed: the workbook is three CSVs (UTF-8, open them in Excel), same names as the sheets")
         return out
-    from openpyxl.styles import Font, PatternFill
+    from openpyxl.styles import Font
     from openpyxl.utils import get_column_letter
     from openpyxl.worksheet.table import Table, TableStyleInfo
     wb = openpyxl.Workbook()
@@ -713,12 +1119,15 @@ def write_workbook(folder, people, L, N, opp_source, when, log, rec=None):
             ws.add_table(t)
             ws.freeze_panes = "B2"
         for j, h in enumerate(rows[0], 1):
-            ws.column_dimensions[get_column_letter(j)].width = 110 if name == "Notes" else max(10, min(34, len(str(h)) + 3 if j > 1 else 30))
+            ws.column_dimensions[get_column_letter(j)].width = 110 if name == "Notes" else (16 if str(h).endswith("($)") else max(10, min(34, len(str(h)) + 3 if j > 1 else 30)))
         if name != "Notes":
+            money = {j for j, h in enumerate(rows[0], 1) if str(h).endswith("($)")}
             for r in ws.iter_rows(min_row=2):
                 for c in r:
-                    if isinstance(c.value, float) or (isinstance(c.value, int) and c.column > 3 and name == "Summary"):
-                        c.number_format = "#,##0.00" if isinstance(c.value, float) else "#,##0"
+                    if c.column in money:
+                        c.number_format = ACCOUNTING      # dollars, accounting format (owner, 2026-12-16)
+                    elif isinstance(c.value, int) and c.column > 3 and name == "Summary":
+                        c.number_format = "#,##0"
         else:
             ws["A1"].font = Font(bold=True)
     p = os.path.join(folder, "ifa_transition.xlsx")
@@ -727,7 +1136,7 @@ def write_workbook(folder, people, L, N, opp_source, when, log, rec=None):
 
 
 def masked_summary(people, L, N, geo, opp_source, rec=None):
-    """Totals only: no name, no person row, no sales (the reconciliation's sales are only its TIES flag)."""
+    """Totals only: no name, no person row, no sales (the reconciliation's sales are only its TIES flag).  Opportunity as RIVI, Fixed and Total."""
     on_map = lambda z: z in geo.zips
     file_zips = set(L.orig) | set(L.new)
     pg = [p for p in people if p.page]
@@ -736,14 +1145,17 @@ def masked_summary(people, L, N, geo, opp_source, rec=None):
          ("zips_with_no_holder_today", "", sum(1 for z in file_zips if not L.orig.get(z))), ("zips_with_no_new_holder", "", sum(1 for z in file_zips if not L.new.get(z))),
          ("zips_with_two_or_more_new_holders", "", sum(1 for z in file_zips if len(L.new.get(z, ())) > 1)), ("rows_with_no_zip", "", L.no_zip_rows)]
     S += [("person_zip_rows", s, sum(len(p.sets[s]) for p in people)) for s in STATUSES]
+    S += [("people_in_division", d, sum(1 for p in people if p.division == d)) for _, d in (*DIVISIONS, OTHER) if any(p.division == d for p in people)]
     S.append(("numbers_loaded", "", "Y" if N else "N"))
     if N:
         S.append(("opportunity_source", "", N.source))
-        S += [("opportunity_usd_mm", s, round(sum(p.tot[s][1] for p in people) / 1e6, 3)) for s in STATUSES]
+        for metric, f in (("opportunity_usd_mm", lambda t: t[OPP]), ("opportunity_rivi_usd_mm", lambda t: t[OPP] - t[OPPF]), ("opportunity_fixed_usd_mm", lambda t: t[OPPF])):
+            S += [(metric, s, round(sum(f(p.tot[s]) for p in people) / 1e6, 3)) for s in STATUSES]
         S.append(("zips_in_file_with_no_numbers_row", "", sum(1 for z in file_zips if z not in N.opp)))
-        for g in rec.groups:    # per line: ZIPs and opportunity, and for the whole block the TIES flag (the only place sales are in: as Y or N)
+        for g in rec.groups:    # per line: ZIPs and opportunity (Total and Fixed), and for the whole block the TIES flag (the only place sales are in: as Y or N)
             for code, (label, t) in zip(REC_CODES[g.code], g.rows):
-                S += [("reconcile_zips", f"{g.code}_{code}", t[0]), ("reconcile_opportunity_usd_mm", f"{g.code}_{code}", round(t[1] / 1e6, 3))]
+                S += [("reconcile_zips", f"{g.code}_{code}", t[ZIPS]), ("reconcile_opportunity_usd_mm", f"{g.code}_{code}", round(t[OPP] / 1e6, 3)),
+                      ("reconcile_opportunity_fixed_usd_mm", f"{g.code}_{code}", round(t[OPPF] / 1e6, 3))]
             S.append(("reconcile_ties", g.code, "Y" if g.ties else "N"))
         S.append(("reconcile_zips_held_by_two_or_more_today", "", rec.two["cur"]))
     else:
@@ -751,8 +1163,8 @@ def masked_summary(people, L, N, geo, opp_source, rec=None):
     return S
 
 
-def run(file, numbers_path=None, out_root=None, geo_dir=None, geo=None, watermark="", opp_source=None, stamp=None, log=print):
-    """Reads `file`, draws and writes the pack; -> {'folder', 'files' [(path, kind)], 'pages', 'people', 'cover_pages'}.  `geo` overrides the cached shapes (tests)."""
+def run(file, numbers_path=None, out_root=None, geo_dir=None, geo=None, watermark="", opp_source=None, stamp=None, log=print, zip_outlines=False):
+    """Reads `file`, draws and writes the pack; -> {'folder', 'files' [(path, kind)], 'pages', 'people', 'cover_pages', 'area_pages'}.  `geo` overrides the cached shapes (tests)."""
     L = read_layout(file)
     if not L.new and not L.orig:
         raise Stop(f"{file}: no ZIP rows")
@@ -774,6 +1186,10 @@ def run(file, numbers_path=None, out_root=None, geo_dir=None, geo=None, watermar
     if not pg:
         raise Stop("no resolved wholesaler in the file: no page to draw")
     geo = geo or load_geometry(geo_dir or os.path.join(ROOT, "data", "safe", "geo"), log)
+    assign_areas(people, L, N, {s: division_name(d) for d, ss in getattr(geo, "divisions", []) for s in ss})
+    prepare_geo(geo, people, N, log)
+    fill_all = fill_shapes(geo, set().union(*[p.current | p.newz for p in people]))        # display only: the ledger and the counts are unchanged
+    fill_new = fill_shapes(geo, set().union(*[p.newz for p in people]))
     now = stamp or datetime.datetime.now()
     when, folder_name = now.strftime("%Y-%m-%d %H:%M"), now.strftime("%Y-%m-%d_%H%M")
     folder = os.path.join(out_root or os.path.join(ROOT, "data", "safe", "ifa"), folder_name)
@@ -786,25 +1202,45 @@ def run(file, numbers_path=None, out_root=None, geo_dir=None, geo=None, watermar
     sens = "names and sales" if N else "names"
     files, used = [], set()
     main_pdf = os.path.join(folder, "ifa_transition.pdf")
-    n_pages = 0
+    n_pages = n_area = 0
+    seen = []      # the page order, as (kind, name)
     part = main_pdf + ".part"   # ponytail: written whole, then renamed, so a stopped run never leaves an ifa_transition.pdf that does not open
+    order = area_order(people)
+    n_people = sum(1 for p in people if p.page)
+    done = 0
     with PdfPages(part) as pdf:
         covers = cover_pages(people, N, src, watermark, when, rec)
-        for fig in covers:
+        for i, fig in enumerate(covers):
             fig.savefig(pdf, format="pdf")
+            seen.append(("reconcile" if rec is not None and i == len(covers) - 1 else "cover", ""))
         n_pages += len(covers)
-        for i, p in enumerate(pg, 1):
-            log(f"page {i} of {len(pg)}")
-            fig = person_page(p, geo, N, src, watermark)
-            fig.savefig(pdf, format="pdf", dpi=150)
-            nm = safe_name(p.name)
-            while nm.lower() in used:
-                nm += "_2"
-            used.add(nm.lower())
-            pp = os.path.join(folder, "ifa_people", nm + ".pdf")
-            fig.savefig(pp, format="pdf", dpi=150)
-            files.append((pp, sens))
+        for region, divs in order:
+            log(f"region {region}")
+            area_page("region", region, region, divs, geo, fill_new, N, src, watermark, when, zip_outlines).savefig(pdf, format="pdf", dpi=150)
             n_pages += 1
+            n_area += 1
+            seen.append(("region", region))
+            for division, ps in divs:
+                area_page("division", division, region, [(division, ps)], geo, fill_new, N, src, watermark, when, zip_outlines).savefig(pdf, format="pdf", dpi=150)
+                n_pages += 1
+                n_area += 1
+                seen.append(("division", division))
+                for p in ps:
+                    if not p.page:
+                        continue
+                    done += 1
+                    log(f"page {done} of {n_people}")
+                    fig = person_page(p, geo, N, src, watermark, fill_all, zip_outlines)
+                    fig.savefig(pdf, format="pdf", dpi=150)
+                    seen.append(("person", p.name))
+                    nm = safe_name(p.name)
+                    while nm.lower() in used:
+                        nm += "_2"
+                    used.add(nm.lower())
+                    pp = os.path.join(folder, "ifa_people", nm + ".pdf")
+                    fig.savefig(pp, format="pdf", dpi=150)
+                    files.append((pp, sens))
+                    n_pages += 1
     os.replace(part, main_pdf)
     files.insert(0, (main_pdf, sens))
     for w in write_workbook(folder, people, L, N, src, when, log, rec):
@@ -815,8 +1251,8 @@ def run(file, numbers_path=None, out_root=None, geo_dir=None, geo=None, watermar
     files.append((msum, "safe"))
     for path, kind in files:
         log(("SAFE TO SEND:  " if kind == "safe" else f"SCREEN ONLY ({kind}):  ") + path)
-    log(f"{len(pg)} people with a page, {len(covers)} cover page(s), {n_pages} pages in ifa_transition.pdf")
-    return {"folder": folder, "files": files, "pages": n_pages, "people": len(people), "cover_pages": len(covers), "page_people": len(pg)}
+    log(f"{len(pg)} people with a page, {len(covers)} cover page(s), {n_area} region and division page(s), {n_pages} pages in ifa_transition.pdf")
+    return {"folder": folder, "files": files, "pages": n_pages, "people": len(people), "cover_pages": len(covers), "page_people": len(pg), "area_pages": n_area, "order": seen}
 
 
 def main(argv=None) -> int:
@@ -827,10 +1263,11 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default=None, help="the folder the dated run folder goes in (default data/safe/ifa)")
     ap.add_argument("--geo-dir", default=None, help="scenario_maps.py's shape cache (default data/safe/geo)")
     ap.add_argument("--watermark", default="", help="a text across every page (the sample)")
+    ap.add_argument("--zip-outlines", action="store_true", help="thin white ZIP edges on the maps (default off: solid fill, state lines only)")
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(errors="replace")   # a name the Windows console cannot show is a ?, never a crash
     try:
-        run(a.file, a.numbers, a.out, a.geo_dir, None, a.watermark, a.opp_source)
+        run(a.file, a.numbers, a.out, a.geo_dir, None, a.watermark, a.opp_source, zip_outlines=a.zip_outlines)
     except Stop as e:
         print("STOP: " + str(e))
         return 1
