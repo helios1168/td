@@ -6,9 +6,11 @@
 # CRBG WIFI MA NH VT (address row FI only, a no-break space between the names, ZIP+4) / R30 Thaddeus Fnordzzq EQH NATIONAL MA (EQH address as Last, First,
 # POSTAL the number 2134) / Outsiderzzq holds ZIPs and is assigned nothing, Valezzq is R41 WIFI VT with an IFA piece only (not a holder).  EQH_WH_ADDR also has a row for FENWICK QUILLZZQ (Wrongzzq), which a
 # CRBG person must never read.  Cells (TD_GAP_CELL) and the held ZIPs are in the fixture below, the worked rows in the three WANT files.
-# Three runs: main (all three layout channels, scenario ' ca1 ' against 'CA1', no city table), mismatch (scenario ca2: TD_LAYOUT empty, the CHECK row),
-# and extra (WH only, a city table, a second EQH holder, a stray scenario in TD_GAP_PERSON, keys with no name, two sources resolving one ZIP differently).
-# Then the script is broken 37 ways and each broken script must fail a check.
+# Four runs: main (all three layout channels, scenario ' ca1 ' against 'CA1', no city table), mismatch (scenario ca2: TD_LAYOUT empty, the CHECK row),
+# person (scenario ca1 as the gap table has it, every TD_GAP_PERSON row of another scenario: TD_LAYOUT empty, the PERSON TABLE CHECK row),
+# and extra (WH only, a city table, a second EQH holder, a stray scenario in TD_GAP_PERSON, keys with no name, two sources resolving one ZIP differently, a ZIP shared by an EQH
+# and a CRBG assignee whose key order (R30 EQH, R41 CRBG) is not the alphabetical order of the sources).
+# Then the script is broken 39 ways and each broken script must fail a check.
 # Prints "09_layout_test: ok" or stops at the first failure.  Run from anywhere: sh 09_layout_test.sh
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -23,6 +25,7 @@ N='Nestzzq, Wren'; B='Brindlezzq, Marguerite'; BH='Brindtonzzq/NH/03101'
 T='Thaddeus Fnordzzq'; TH='Fnordhamzzq/MA/02134'; O='Outsiderzzq, Ned'; V='Valezzq, Ivo'
 SB="$B / $V"
 SH="$Q / $M"
+SS='CRBG / CRBG'; SX="$T / $V"
 COLS='original_source,territory_zip,territory_city,territory_state,original_whslr_nm,original_home_city,original_home_state,original_home_zip,resolved_source,resolved_wholesaler,resolved_home_city,resolved_home_state,resolved_home_zip,layout_channel,original_terr_channel,resolved_status,mm_opp'
 RESCOLS='section,layout_channel,source,item,n,n_zips,mm_opp,pct,must_be_zero'
 
@@ -145,8 +148,9 @@ INSERT INTO $L.person_t VALUES ('CA2','CRBG','R10','CRBG','WH','NH');
 INSERT INTO $L.hk_t SELECT 'CRBG', UUID_STRING('6ba7b810-9dad-11d1-80b4-00c04fd430c8', 'GHOSTZZQ, GIL'), 98;
 INSERT INTO $L.gap_t VALUES
   ('CA1','CRBG','02160','MA','WH',10,'WH','R98','COVERED',1,'R98'), ('CA1','CRBG','02161','MA','WH',7,'WH','R99','COVERED',1,'R99'),
-  ('CA1','EQH','02104','MA','WH',5,'WH','R11','COVERED',1,'R11');"
-XROWS="territory_zip IN ('02101','02104','02110','02160','02161')"
+  ('CA1','EQH','02104','MA','WH',5,'WH','R11','COVERED',1,'R11'),
+  ('CA1','CRBG','02170','MA','WH',30,'WH','R41 R30','COVERED',0,NULL);"
+XROWS="territory_zip IN ('02101','02104','02110','02160','02161','02170')"
 
 # ---------- the answers
 cat > "$tmp/want_main" <<EOF
@@ -177,7 +181,7 @@ ROW|REGIONAL|CRBG|02104|MA|WH|$Q|$QW|CRBG|$B|$BH|ASSIGNED|0|-
 ROW|REGIONAL|CRBG|02105|MA|WH|$Q|$QW|CRBG|$B|$BH|ASSIGNED|0|-
 ROW|REGIONAL|CRBG|02107|MA|WH|$M|$MH|CRBG|$B|$BH|ASSIGNED|0|-
 ROW|REGIONAL|CRBG|02108|MA|WH|$O|-|CRBG|$B|$BH|ASSIGNED|0|-
-ROW|REGIONAL|CRBG|02109|VT|WH|$O|-|CRBG|$SB|-|SHARED NOT SPLIT|0|-
+ROW|REGIONAL|CRBG|02109|VT|WH|$O|-|$SS|$SB|-|SHARED NOT SPLIT|0|-
 ROW|REGIONAL|CRBG|02110|NH|WH|$N|-|CRBG|$B|$BH|ASSIGNED|0|-
 ROW|REGIONAL|CRBG|02111|NH|WH|$N|-|CRBG|$B|$BH|ASSIGNED|0|-
 ROW|REGIONAL|CRBG|02120|MA|FI|$B|$BH|CRBG|$B|$BH|ASSIGNED|0|-
@@ -189,24 +193,25 @@ ROW|REGIONAL|EQH|02101|MA|WH|$T|$TH|CRBG|$B|$BH|ASSIGNED|0|-
 ROW|REGIONAL|EQH|02120|MA|WH|$T|$TH|CRBG|$B|$BH|ASSIGNED|0|-
 ROW|WH|CRBG|02101|MA|WH|$Q|$QW|CRBG|$Q|$QW|HELD|100|-
 ROW|WH|CRBG|02102|MA|WH|$M|$MH|CRBG|$M|$MH|HELD|400|-
-ROW|WH|CRBG|02103|MA|WH|$Q|$QW|CRBG|$SH|-|SHARED NOT SPLIT|300|-
-ROW|WH|CRBG|02104|MA|WH|$Q|$QW|CRBG|$SH|-|SHARED NOT SPLIT|200|-
-ROW|WH|CRBG|02105|MA|WH|$Q|$QW|CRBG|$SH|-|SHARED NOT SPLIT|50|-
+ROW|WH|CRBG|02103|MA|WH|$Q|$QW|$SS|$SH|-|SHARED NOT SPLIT|300|-
+ROW|WH|CRBG|02104|MA|WH|$Q|$QW|$SS|$SH|-|SHARED NOT SPLIT|200|-
+ROW|WH|CRBG|02105|MA|WH|$Q|$QW|$SS|$SH|-|SHARED NOT SPLIT|50|-
 ROW|WH|CRBG|02107|MA|WH|$M|$MH|CRBG|$M|$MH|HELD|0|-
-ROW|WH|CRBG|02108|MA|WH|$O|-|CRBG|$SH|-|SHARED NOT SPLIT|0|-
+ROW|WH|CRBG|02108|MA|WH|$O|-|$SS|$SH|-|SHARED NOT SPLIT|0|-
 ROW|WH|CRBG|02109|VT|WH|$O|-|-|-|-|OPEN|0|-
 ROW|WH|CRBG|02110|NH|WH|$N|-|CRBG|$N|-|ASSIGNED|60|-
 ROW|WH|CRBG|02111|NH|WH|$N|-|CRBG|$N|-|ASSIGNED|0|-
 ROW|WH|CRBG|02120|MA|WH|$Q|$QW|CRBG|$Q|$QW|HELD|0|-
-ROW|WH|CRBG|02130|MA|WH|$B|$BH|CRBG|$SH|-|SHARED NOT SPLIT|0|-
+ROW|WH|CRBG|02130|MA|WH|$B|$BH|$SS|$SH|-|SHARED NOT SPLIT|0|-
 ROW|WH|CRBG|02140|VT|-|-|-|-|-|-|OPEN|40|-
 ROW|WH|EQH|02101|MA|WH|$T|$TH|CRBG|$Q|$QW|HELD|90|-
-ROW|WH|EQH|02112|MA|-|-|-|CRBG|$SH|-|SHARED NOT SPLIT|70|-
+ROW|WH|EQH|02112|MA|-|-|-|$SS|$SH|-|SHARED NOT SPLIT|70|-
 ROW|WH|EQH|02120|MA|WH|$T|$TH|CRBG|$Q|$QW|HELD|0|-
 RESCOLS|$RESCOLS
 RES|CHECK|-|-|NO city_tbl: TERRITORY_CITY IS NULL ON EVERY ROW (INFORMATION)|1|-|-|-|0
 RES|CHECK|-|-|RESOLVED KEY WITH NO NAME|0|-|-|-|1
 RES|CHECK|-|-|SCENARIO MISMATCH: SET [CA1] GAP TABLE [CA1]|0|-|-|-|1
+RES|CHECK|-|-|SCENARIO MISMATCH: SET [CA1] PERSON TABLE [CA1]|0|-|-|-|1
 RES|CHECK|-|-|TD_GAP_PERSON ROWS OF ANOTHER SCENARIO|0|-|-|-|1
 RES|CHECK|-|-|TD_LAYOUT HAS NO ROWS|0|-|-|-|1
 RES|CHECK|-|-|ZIP X LAYOUT CHANNEL WITH TWO RESOLVED VALUES ACROSS SOURCES|0|-|-|-|1
@@ -271,6 +276,22 @@ RESCOLS|$RESCOLS
 RES|CHECK|-|-|NO city_tbl: TERRITORY_CITY IS NULL ON EVERY ROW (INFORMATION)|1|-|-|-|0
 RES|CHECK|-|-|RESOLVED KEY WITH NO NAME|0|-|-|-|1
 RES|CHECK|-|-|SCENARIO MISMATCH: SET [CA2] GAP TABLE [CA1]|1|-|-|-|1
+RES|CHECK|-|-|SCENARIO MISMATCH: SET [CA2] PERSON TABLE [CA1]|1|-|-|-|1
+RES|CHECK|-|-|TD_GAP_PERSON ROWS OF ANOTHER SCENARIO|14|-|-|-|1
+RES|CHECK|-|-|TD_LAYOUT HAS NO ROWS|1|-|-|-|1
+RES|CHECK|-|-|ZIP X LAYOUT CHANNEL WITH TWO RESOLVED VALUES ACROSS SOURCES|0|-|-|-|1
+RES|CHECK|-|-|ZIP X TERRITORY CHANNEL WITH 2 OR MORE HOLDERS (INFORMATION)|0|-|-|-|0
+RES|SETTINGS|-|-|LAYOUT_CHANNELS: NATIONAL WH REGIONAL|-|-|-|-|0
+MASK|0
+EOF
+
+cat > "$tmp/want_person" <<EOF
+COLS|$COLS
+RESCOLS|$RESCOLS
+RES|CHECK|-|-|NO city_tbl: TERRITORY_CITY IS NULL ON EVERY ROW (INFORMATION)|1|-|-|-|0
+RES|CHECK|-|-|RESOLVED KEY WITH NO NAME|0|-|-|-|1
+RES|CHECK|-|-|SCENARIO MISMATCH: SET [CA1] GAP TABLE [CA1]|0|-|-|-|1
+RES|CHECK|-|-|SCENARIO MISMATCH: SET [CA1] PERSON TABLE [CA2]|1|-|-|-|1
 RES|CHECK|-|-|TD_GAP_PERSON ROWS OF ANOTHER SCENARIO|14|-|-|-|1
 RES|CHECK|-|-|TD_LAYOUT HAS NO ROWS|1|-|-|-|1
 RES|CHECK|-|-|ZIP X LAYOUT CHANNEL WITH TWO RESOLVED VALUES ACROSS SOURCES|0|-|-|-|1
@@ -282,10 +303,11 @@ EOF
 cat > "$tmp/want_extra" <<EOF
 COLS|$COLS
 ROW|WH|CRBG|02101|MA|WH|$Q|$QW|CRBG|$Q|$QW|HELD|100|Cityzzq
-ROW|WH|CRBG|02104|MA|WH|$Q|$QW|CRBG|$SH|-|SHARED NOT SPLIT|200|-
+ROW|WH|CRBG|02104|MA|WH|$Q|$QW|$SS|$SH|-|SHARED NOT SPLIT|200|-
 ROW|WH|CRBG|02110|NH|WH|$N|-|CRBG|$N|-|ASSIGNED|60|Cityzzq3
 ROW|WH|CRBG|02160|MA|-|-|-|-|-|-|ASSIGNED|10|-
 ROW|WH|CRBG|02161|MA|-|-|-|-|-|-|ASSIGNED|7|-
+ROW|WH|CRBG|02170|MA|-|-|-|EQH / CRBG|$SX|-|SHARED NOT SPLIT|30|-
 ROW|WH|EQH|02101|MA|WH|Dupzzq, Dee|-|CRBG|$Q|$QW|HELD|90|Cityzzq
 ROW|WH|EQH|02101|MA|WH|$T|$TH|CRBG|$Q|$QW|HELD|90|Cityzzq
 ROW|WH|EQH|02104|MA|-|-|-|CRBG|$M|$MH|ASSIGNED|5|-
@@ -293,27 +315,28 @@ RESCOLS|$RESCOLS
 RES|CHECK|-|-|NO city_tbl: TERRITORY_CITY IS NULL ON EVERY ROW (INFORMATION)|0|-|-|-|0
 RES|CHECK|-|-|RESOLVED KEY WITH NO NAME|2|-|-|-|1
 RES|CHECK|-|-|SCENARIO MISMATCH: SET [CA1] GAP TABLE [CA1]|0|-|-|-|1
+RES|CHECK|-|-|SCENARIO MISMATCH: SET [CA1] PERSON TABLE [CA1]|0|-|-|-|1
 RES|CHECK|-|-|TD_GAP_PERSON ROWS OF ANOTHER SCENARIO|1|-|-|-|1
 RES|CHECK|-|-|TD_LAYOUT HAS NO ROWS|0|-|-|-|1
 RES|CHECK|-|-|ZIP X LAYOUT CHANNEL WITH TWO RESOLVED VALUES ACROSS SOURCES|1|-|-|-|1
 RES|CHECK|-|-|ZIP X TERRITORY CHANNEL WITH 2 OR MORE HOLDERS (INFORMATION)|1|-|-|-|0
-RES|CITY|WH|CRBG|TERRITORY_CITY FILLED (PCT OF ROWS)|3|-|-|20|0
+RES|CITY|WH|CRBG|TERRITORY_CITY FILLED (PCT OF ROWS)|3|-|-|19|0
 RES|CITY|WH|EQH|TERRITORY_CITY FILLED (PCT OF ROWS)|2|-|-|40|0
 RES|HOME|WH|CRBG|ORIGINAL HOME FOUND (PCT OF ROWS WITH AN ORIGINAL)|8|-|-|67|0
 RES|HOME|WH|CRBG|RESOLVED HOME FOUND (PCT OF ROWS WITH ONE RESOLVED PERSON)|4|-|-|50|0
 RES|HOME|WH|EQH|ORIGINAL HOME FOUND (PCT OF ROWS WITH AN ORIGINAL)|2|-|-|67|0
 RES|HOME|WH|EQH|RESOLVED HOME FOUND (PCT OF ROWS WITH ONE RESOLVED PERSON)|4|-|-|100|0
 RES|PEOPLE|WH|CRBG|DISTINCT ORIGINALS|5|-|-|-|0
-RES|PEOPLE|WH|CRBG|DISTINCT RESOLVED|4|-|-|-|0
+RES|PEOPLE|WH|CRBG|DISTINCT RESOLVED|5|-|-|-|0
 RES|PEOPLE|WH|EQH|DISTINCT ORIGINALS|2|-|-|-|0
 RES|PEOPLE|WH|EQH|DISTINCT RESOLVED|3|-|-|-|0
-RES|ROWS|WH|CRBG|ROWS|15|15|-|-|0
+RES|ROWS|WH|CRBG|ROWS|16|16|-|-|0
 RES|ROWS|WH|EQH|ROWS|5|4|-|-|0
 RES|SETTINGS|-|-|LAYOUT_CHANNELS: WH|-|-|-|-|0
-RES|STATUS|WH|CRBG|ASSIGNED|4|4|77|7|0
-RES|STATUS|WH|CRBG|HELD|4|4|500|43|0
+RES|STATUS|WH|CRBG|ASSIGNED|4|4|77|6|0
+RES|STATUS|WH|CRBG|HELD|4|4|500|42|0
 RES|STATUS|WH|CRBG|OPEN|2|2|40|3|0
-RES|STATUS|WH|CRBG|SHARED NOT SPLIT|5|5|550|47|0
+RES|STATUS|WH|CRBG|SHARED NOT SPLIT|6|6|580|48|0
 RES|STATUS|WH|EQH|ASSIGNED|1|1|5|3|0
 RES|STATUS|WH|EQH|HELD|3|2|90|55|0
 RES|STATUS|WH|EQH|SHARED NOT SPLIT|1|1|70|42|0
@@ -324,6 +347,7 @@ EOF
 all_runs() {
   check "main" "$1" ' ca1 ' 'NATIONAL WH REGIONAL' '' '' '1 = 1' "$tmp/want_main" 1
   check "mismatch" "$1" ' ca2 ' 'NATIONAL WH REGIONAL' '' '' '1 = 1' "$tmp/want_mismatch" 0
+  check "person" "$1" ' ca1 ' 'NATIONAL WH REGIONAL' '' "UPDATE $L.person_t SET scenario = 'CA2';" '1 = 1' "$tmp/want_person" 0
   check "extra" "$1" ' ca1 ' ' wh ' 'ssdb_integration.lr_strategy.city_t' "$EXTRA" "$XROWS" "$tmp/want_extra" 0
 }
 EXPORT_SQL="$here/09_layout_export.sql"
@@ -380,7 +404,9 @@ mut name_not_clean "s/COALESCE(NULLIF(TRIM(clean_name), ''), name)/name/g"
 mut open_is_a_holder "s/'OPEN') AS nm/NULL) AS nm/"
 mut ifa_is_a_channel "s/AND ch IN ('WH', 'FI')/AND ch IN ('WH', 'FI', 'IFA', 'EDJ')/"
 mut layout_channels_ignored "s/WHERE (' ' || UPPER(TRIM(\$layout_channels)) || ' ') LIKE '% ' || lc || ' %'/WHERE 1 = 1/"
-mut scenario_ungated "s/JOIN ssdb_integration.lr_strategy.tmp_l_scen s ON s.ok = 1/JOIN ssdb_integration.lr_strategy.tmp_l_scen s ON 1 = 1/"
+mut scenario_ungated "s/ON s.ok = 1/ON 1 = 1/"
+mut person_scenario_ungated "s/SELECT MIN(ok) AS ok FROM/SELECT MAX(ok) AS ok FROM/"
+mut shared_sources_distinct "s/LISTAGG(psource, ' \\/ ') WITHIN GROUP (ORDER BY n)/LISTAGG(DISTINCT psource, ' \\/ ') WITHIN GROUP (ORDER BY psource)/"
 mut stray_scenario_persons "s/WHERE COALESCE(UPPER(TRIM(scenario)), '') = UPPER(TRIM(\$scenario))) p/WHERE 1 = 1) p/"
 mut persons_not_distinct "s/SELECT DISTINCT UPPER(TRIM(holder)) AS k/SELECT UPPER(TRIM(holder)) AS k/"
 mut no_zero_dollar_rows "s/WHERE u.has_cell = 0) w/WHERE 1 = 0) w/"

@@ -5,8 +5,9 @@ use schema lr_strategy;
 --The territory layout of the main-map channels, in the column layout of the IFA extract another team uses.  One Run All file, run after
 --03, 04 and 07 of one scenario (for example .\tools\maps\scenario_maps.ps1 -Scenario CA1_R105R) and after 02 (td_holder_key).  It reads
 --TD_GAP_CELL and TD_GAP_PERSON as 07 left them (both are permanent tables, so 09 may run in another session than 07), but the scenario
---must be the last one 07 ran: SET scenario is checked against the SCENARIO column of both tables.  If it differs, TD_LAYOUT is replaced by
---an empty table and the result shows the CHECK row SCENARIO MISMATCH with N 1.
+--must be the last one 07 ran: SET scenario is checked against the SCENARIO column of both tables, TD_GAP_CELL (all its rows) and TD_GAP_PERSON
+--(at least one row).  If either differs, TD_LAYOUT is replaced by an empty table and the result shows the CHECK row SCENARIO MISMATCH with N 1
+--for each table that differs, the row naming it (GAP TABLE or PERSON TABLE).
 --TD_LAYOUT HOLDS WHOLESALER NAMES AND HOME ADDRESSES (city, state, ZIP) and stays in Snowflake.  The one result is MASKED and safe to send: no
 --name, no home city, state or ZIP, only counts, dollars and rates.  09_layout_export.sql shows TD_LAYOUT for the owner's screen only.
 --TD_LAYOUT columns, in this order: ORIGINAL_SOURCE, TERRITORY_ZIP, TERRITORY_CITY, TERRITORY_STATE, ORIGINAL_WHSLR_NM, ORIGINAL_HOME_CITY,
@@ -52,8 +53,8 @@ use schema lr_strategy;
 --            (ASSIGNED or HELD)
 --  CITY      N rows with a TERRITORY_CITY, PCT of the rows
 --  SETTINGS  the layout channels emitted
---  CHECK     MUST_BE_ZERO 1 rows must have N 0: SCENARIO MISMATCH (SET scenario against both gap tables), TD_GAP_PERSON rows of another
---            scenario, TD_LAYOUT has no rows, a ZIP x layout channel with two different resolved values across sources, a resolved key
+--  CHECK     MUST_BE_ZERO 1 rows must have N 0: SCENARIO MISMATCH (SET scenario against each gap table, one row per table), TD_GAP_PERSON rows of
+--            another scenario, TD_LAYOUT has no rows, a ZIP x layout channel with two different resolved values across sources, a resolved key
 --            with no name (not in td_holder_key and td_assignments).  Information rows (MUST_BE_ZERO 0): NO city_tbl (N 1 when TERRITORY_CITY
 --            is NULL on every row), ZIP x territory channel with 2 or more holders.
 
@@ -78,12 +79,19 @@ CREATE OR REPLACE TEMPORARY TABLE ssdb_integration.lr_strategy.tmp_l_lc AS
 SELECT lc, ch FROM (VALUES ('WH', 'WH'), ('NATIONAL', 'WH'), ('NATIONAL', 'FI'), ('REGIONAL', 'WH'), ('REGIONAL', 'FI')) AS v (lc, ch)
 WHERE (' ' || UPPER(TRIM($layout_channels)) || ' ') LIKE '% ' || lc || ' %';
 
---2 the scenario of the gap table against SET scenario: OK 1 when the table has rows and all of them are the scenario
+--2 the scenario of each gap table against SET scenario, OK 1 when it holds the scenario: TD_GAP_CELL has rows and all of them are the scenario,
+--TD_GAP_PERSON has at least one row of it (rows of another scenario are filtered out below and counted by a CHECK row)
 CREATE OR REPLACE TEMPORARY TABLE ssdb_integration.lr_strategy.tmp_l_scen AS
-SELECT UPPER(TRIM($scenario)) AS want,
+SELECT 'GAP TABLE' AS tbl, UPPER(TRIM($scenario)) AS want,
        CASE WHEN COUNT(*) = 0 THEN '(NO ROWS)' WHEN COUNT(DISTINCT sc) > 1 THEN '(SEVERAL)' ELSE MIN(sc) END AS got,
        CASE WHEN COUNT(*) > 0 AND COUNT(DISTINCT sc) = 1 AND MIN(sc) = UPPER(TRIM($scenario)) THEN 1 ELSE 0 END AS ok
-FROM (SELECT COALESCE(UPPER(TRIM(scenario)), '') AS sc FROM IDENTIFIER($gap_tbl));
+FROM (SELECT COALESCE(UPPER(TRIM(scenario)), '') AS sc FROM IDENTIFIER($gap_tbl))
+UNION ALL
+SELECT 'PERSON TABLE', UPPER(TRIM($scenario)),
+       CASE WHEN COUNT(CASE WHEN sc = UPPER(TRIM($scenario)) THEN 1 END) > 0 THEN UPPER(TRIM($scenario))
+            WHEN COUNT(*) = 0 THEN '(NO ROWS)' WHEN COUNT(DISTINCT sc) > 1 THEN '(SEVERAL)' ELSE MIN(sc) END,
+       CASE WHEN COUNT(CASE WHEN sc = UPPER(TRIM($scenario)) THEN 1 END) > 0 THEN 1 ELSE 0 END
+FROM (SELECT COALESCE(UPPER(TRIM(scenario)), '') AS sc FROM IDENTIFIER($person_tbl));
 
 --3 the gap cells of the layout channels
 CREATE OR REPLACE TEMPORARY TABLE ssdb_integration.lr_strategy.tmp_l_cell AS
@@ -144,7 +152,7 @@ FROM (SELECT source, zip_code, lc FROM ssdb_integration.lr_strategy.tmp_l_cell
       UNION
       SELECT t.source, t.zip_code, m.lc FROM ssdb_integration.lr_strategy.tmp_l_t t
       JOIN ssdb_integration.lr_strategy.tmp_l_lc m ON m.ch = t.ch) u
-JOIN ssdb_integration.lr_strategy.tmp_l_scen s ON s.ok = 1
+JOIN (SELECT MIN(ok) AS ok FROM ssdb_integration.lr_strategy.tmp_l_scen) s ON s.ok = 1
 LEFT JOIN (SELECT source, zip_code, lc, SUM(mm_opp) AS mm_opp, MIN(st) AS st
            FROM ssdb_integration.lr_strategy.tmp_l_cell GROUP BY source, zip_code, lc) c
        ON c.source = u.source AND c.zip_code = u.zip_code AND c.lc = u.lc
@@ -180,7 +188,7 @@ JOIN (SELECT source, zip_code, lc, COUNT(*) AS n_a, SUM(is_h) AS n_h FROM ssdb_i
   ON c.source = w.source AND c.zip_code = w.zip_code AND c.lc = w.lc
 WHERE c.n_a = 1 OR (c.n_h = 1 AND w.is_h = 1)
 UNION ALL
-SELECT source, zip_code, lc, 'SHARED NOT SPLIT', LISTAGG(DISTINCT psource, ' / ') WITHIN GROUP (ORDER BY psource),
+SELECT source, zip_code, lc, 'SHARED NOT SPLIT', LISTAGG(psource, ' / ') WITHIN GROUP (ORDER BY n),
        LISTAGG(wholesaler, ' / ') WITHIN GROUP (ORDER BY n)
 FROM ssdb_integration.lr_strategy.tmp_l_who
 GROUP BY source, zip_code, lc
@@ -288,7 +296,7 @@ SELECT 'CITY', layout_channel, original_source, 'TERRITORY_CITY FILLED (PCT OF R
 UNION ALL
 SELECT 'SETTINGS', NULL, NULL, 'LAYOUT_CHANNELS: ' || UPPER(TRIM($layout_channels)), NULL, NULL, NULL, NULL, 0 FROM (SELECT 1 AS one)
 UNION ALL
-SELECT 'CHECK', NULL, NULL, 'SCENARIO MISMATCH: SET [' || want || '] GAP TABLE [' || got || ']', 1 - ok, NULL, NULL, NULL, 1
+SELECT 'CHECK', NULL, NULL, 'SCENARIO MISMATCH: SET [' || want || '] ' || tbl || ' [' || got || ']', 1 - ok, NULL, NULL, NULL, 1
 FROM ssdb_integration.lr_strategy.tmp_l_scen
 UNION ALL
 SELECT 'CHECK', NULL, NULL, 'TD_GAP_PERSON ROWS OF ANOTHER SCENARIO', COUNT(CASE WHEN COALESCE(UPPER(TRIM(scenario)), '') <> UPPER(TRIM($scenario)) THEN 1 END),
