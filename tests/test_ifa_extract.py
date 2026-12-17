@@ -634,13 +634,13 @@ def test_pack_numbers_from_the_extract_equal_the_snowflake_file():
     assert {k: v for k, v in ma.items() if k[0] not in ("numbers_from", "extract_rows", "extract_fiscal_yr_values")} == mb and ma["numbers_from", ""] == "extract"
     text = open(os.path.join(A["folder"], "ifa_summary_masked.csv"), encoding="utf-8").read()
     assert not [s for s in ti.SALES if s in text] and "zzq" not in text.lower()
-    # the footer says where the numbers are from, and still fits the page
+    # the cover carries no footer: the workbook Notes say where the numbers are from, and the masked summary keeps the source and fiscal year (asserted above)
     mine = list(ti.people()[2].values())
     fig = ti.it.cover_pages(mine, N, "CRBG", "", "when")[0]
-    foot = ti.footer_text(fig)
-    assert "Numbers from the extract teammates.csv, " in foot and " rows. " in foot and "fiscal year 2025" in foot
-    assert "Opportunity: the sum of MM_OPP by source, DIST_CH and ZIP (CRBG estimate)" in foot
-    assert max(t.get_position()[1] for t in fig.texts if t.get_position()[1] < 0.095) >= 0.0 and len([t for t in fig.texts if t.get_position()[1] < 0.095]) <= 6
+    page = " ".join(t.get_text() for t in fig.texts)
+    assert "Numbers from the extract" not in page and "fiscal year" not in page.lower() and "Opportunity:" not in page
+    assert not [t for t in fig.texts if t.get_position()[1] < 0.095]
+    assert ma["opportunity_source", ""] == "CRBG" and ma["fiscal_yr", ""] == "2025"
 
 
 def it_read(path):

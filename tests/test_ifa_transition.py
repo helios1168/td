@@ -233,7 +233,7 @@ def test_person_page_table_transposed_by_hand():
     assert rows["Frumpus, Wanda"] == ["1", "$50.00"] and rows["Pfeffernuss, Ada"] == ["1", "$40.00"]
     # no numbers: the ZIP row only and the note
     fig0 = it.person_page(it.analyse(L, None)[0], fake_geo(), None, "CRBG", "")
-    assert "numbers not loaded" in " ".join(x.get_text() for x in fig0.texts) and "$MM" not in [x.get_text() for x in fig0.texts]
+    assert "$MM" not in [x.get_text() for x in fig0.texts] and "numbers not loaded" not in " ".join(x.get_text() for x in fig0.texts)
 
 
 def test_pages_only_for_resolved_people():
@@ -246,7 +246,7 @@ def test_pages_only_for_resolved_people():
 def test_pdf_page_count():
     d, res = pack()
     main = os.path.join(res["folder"], "ifa_transition.pdf")
-    assert res["cover_pages"] == 2 and res["area_pages"] == 2 and res["pages"] == 2 + 2 + 5 == pages_of(main)      # summary + reconciliation, the West page and the Pacific page, then the people
+    assert res["cover_pages"] == 1 and res["area_pages"] == 2 and res["pages"] == 1 + 2 + 5 == pages_of(main)      # the cover, the West page and the Pacific page, then the people
     for n in os.listdir(os.path.join(res["folder"], "ifa_people")):
         assert pages_of(os.path.join(res["folder"], "ifa_people", n)) == 1, n
     # more people than a cover page holds: a second cover page
@@ -255,7 +255,7 @@ def test_pdf_page_count():
         d2, res2 = pack()
     finally:
         it.COVER_ROWS = keep
-    assert res2["cover_pages"] == 3 and pages_of(os.path.join(res2["folder"], "ifa_transition.pdf")) == 3 + 2 + 5
+    assert res2["cover_pages"] == 2 and pages_of(os.path.join(res2["folder"], "ifa_transition.pdf")) == 2 + 2 + 5
 
 
 def test_opportunity_never_adds_both_sources():
@@ -315,7 +315,7 @@ def test_numbers_file_is_checked():
 
 def test_missing_numbers_file_still_works():
     d, res = pack(numbers=None)
-    assert res["pages"] == 1 + 2 + 5 and os.path.exists(os.path.join(res["folder"], "ifa_transition.pdf"))      # the cover (no reconciliation without numbers), the region and division pages, the people
+    assert res["pages"] == 1 + 2 + 5 and os.path.exists(os.path.join(res["folder"], "ifa_transition.pdf"))      # the cover, the region and division pages, the people
     kinds = {os.path.basename(p): k for p, k in res["files"]}
     assert kinds["ifa_transition.pdf"] == "names" and kinds["ifa_summary_masked.csv"] == "safe"       # no sales to name, names are still screen only
     head = sheets(res)["Summary"][0]
@@ -338,7 +338,7 @@ def test_masked_summary_has_no_names_or_sales():
     low = text.lower()
     assert not [n for n in FAKE if n in low] and not [s for s in SALES if s in text] and "zzq" not in low
     m = {(r[0], r[1]): r[2] for r in csv.reader(io.StringIO(text))}
-    assert m["people_in_file", ""] == "6" and m["pages", ""] == "5" and m["zips_in_file", ""] == "9"
+    assert m["people_in_file", ""] == "6" and m["pages", ""] == "5" and m["zips_in_file", ""] == "9" and m["fiscal_yr", ""] == "2025"
     assert m["zips_not_found_on_the_map", ""] == "1"                                                    # 99999
     assert m["people_with_no_home_zip", ""] == "1"                                                      # Newseat; Zorblat, Frumpus, Blixt, Pfeffernuss have one
     assert m["zips_with_no_new_holder", ""] == "1" and m["zips_with_no_holder_today", ""] == "1"                 # 55555 and 66666
@@ -430,27 +430,25 @@ def test_reconciliation_stops_when_a_line_does_not_tie():
     assert r2.ok and r2.two["new"] == 1 and r2.groups[0].rows[2][1] == (1, 30 * M, 0, 78 * K, 8 * K, 0)
 
 
-def test_reconciliation_page_and_notes():
+def test_no_reconciliation_page_and_the_notes_carry_its_lines():
+    """Owner, 2026-12-17: "and drop the reconciliation page as well".  The PDF has no reconciliation page; the lines are in the workbook Notes and the TIES flag in the masked summary."""
     L, N, by = people()
     mine = sorted(by.values(), key=lambda p: p.name.casefold())
-    rec = it.reconcile(L, N, mine)
-    figs = it.cover_pages(mine, N, "CRBG", "", "when", rec)
-    assert len(figs) == 2 and len(it.cover_pages(mine, N, "CRBG", "", "when")) == 1 and len(it.cover_pages(mine, None, "CRBG", "", "when", rec)) == 1     # a rec page only with numbers
-    rows = [r for r in fig_rows(figs[1])]
-    flat = [r[0] for r in rows if r]
-    assert "1. Every ZIP once (the layout's ZIPs and the numbers file's)" in flat and "Line 2 - line 3 + lines 4 and 5, against line 1: TIES" in flat and flat.count("Lines 2 + 3, against line 1: TIES") == 2
-    by_label = {r[0]: r[1:] for r in rows if r and r[0] in ("1. Every ZIP once (the layout's ZIPs and the numbers file's)", "1. Sum of the people's current totals", "3. plus the extra copies: the book of ZIPs held by two or more people",
-                                                           "3. plus the extra copies: the book of ZIPs lost by two or more people")}
-    #  ZIPs, opportunity RIVI | Fixed | Total, sales RIVI | Fixed | Total | IFA | IFA/IMO, $MM (K = $10,000: 22,825K is $228.25MM)
-    assert by_label["1. Every ZIP once (the layout's ZIPs and the numbers file's)"] == ["10", "$253.00", "$72.00", "$325.00", "$208.75", "$19.50", "$228.25", "$211.48", "$16.77"]
-    assert by_label["1. Sum of the people's current totals"] == ["10", "$363.00", "$92.00", "$455.00", "$188.60", "$16.90", "$205.50", "$183.98", "$21.52"]
-    assert by_label["3. plus the extra copies: the book of ZIPs held by two or more people"] == ["2", "$110.00", "$30.00", "$140.00", "$50.35", "$5.22", "$55.57", "$50.00", "$5.57"]
-    assert by_label["3. plus the extra copies: the book of ZIPs lost by two or more people"] == ["1", "$30.00", "$10.00", "$40.00", "$40.00", "$3.22", "$43.22", "$40.00", "$3.22"]
-    text = " ".join(t.get_text() for t in figs[1].texts)
-    assert "2 ZIPs are held by two or more people today" in text and "That is not an error" in text and "Holders today" in text and "Opportunity $MM" in text and "Sales $MM" in text
+    ps = sorted(by.values(), key=lambda p: p.name)
+    figs = [it.cover_pages(mine, N, "CRBG", "", "when")[0], it.cover_pages(mine, None, "CRBG", "", "when")[0],
+            it.area_page("region", "West", "West", [("Pacific", ps)], fake_geo(), None, N, "CRBG", "", "when"),
+            it.area_page("division", "Pacific", "West", [("Pacific", ps)], fake_geo(), None, N, "CRBG", "", "when"),
+            *[it.person_page(p, fake_geo(), N, "CRBG", "") for p in by.values() if p.page]]
+    assert not any("RECONCILIATION" in t.get_text() for fig in figs for t in fig.texts if t.get_text().startswith("IFA TRANSITION"))
+    assert not any("Every ZIP once: nothing counted twice, nothing dropped" in t.get_text() for fig in figs for t in fig.texts)
+    assert not any("Line 2 - line 3 + lines 4 and 5, against line 1" in t.get_text() for fig in figs for t in fig.texts)
     d, res = pack()
     notes = [r[0] for r in sheets(res)["Notes"]]
-    assert any(n.startswith("Reconciliation, New layout") for n in notes) and sum("TIES" in n and "DOES NOT" not in n for n in notes) == 3 and any("Holders today" in n for n in notes)
+    assert any(n.startswith("Reconciliation, New layout: every ZIP once") for n in notes) and any(n.startswith("Reconciliation, Today: the people's current totals") for n in notes) \
+        and any(n.startswith("Reconciliation, Lost: the people's lost totals") for n in notes)
+    assert any("Every ZIP once (the layout's ZIPs and the numbers file's): 10 ZIPs, opportunity $325,000,000.00" in n for n in notes)
+    assert sum("TIES" in n and "DOES NOT" not in n for n in notes) == 3 and any("Holders today" in n for n in notes)
+    assert any("A ZIP held today by two people" in n and "Not an error" in n for n in notes)          # the two-holder caveat stays in Notes
     assert any("2 ZIPs are held by two or more people today, 1 lost by two or more, 0 with two or more new holders" in n for n in notes)
     assert any("$325,000,000.00" in n for n in notes)       # the notes are dollars in the accounting format
     assert any("fiscal year 2025" in n for n in notes)      # the pack keeps fiscal year 2025 only
@@ -580,43 +578,64 @@ def test_corebridge_colours_stay_apart_for_colour_blindness():
 
 
 
-def test_watermark_and_names_are_on_every_page_footer():
+def page_text(fig):
+    """Every text object the page draws (figure, axes and legend): what a PDF text extraction would see."""
+    import matplotlib.text
+    return " ".join(t.get_text() for t in fig.findobj(matplotlib.text.Text))
+
+
+def test_watermark_stays_and_the_pages_carry_no_footer():
     d, res = pack(watermark="SAMPLE: made-up sales, coded names")
-    assert res["pages"] == 9                                                                              # the watermark adds no page: 2 cover pages (summary, reconciliation) + West and Pacific + 5
+    assert res["pages"] == 8                                                                              # the watermark adds no page: 1 cover + West and Pacific + 5
     L, N, by = people()
-    fig = it.person_page(by[Z], fake_geo(), N, "CRBG", "WM TEXT")
-    texts = [t.get_text() for t in fig.texts]
-    joined = " ".join(texts)
-    assert "WM TEXT" in texts and "CRBG estimate only" in joined and "never added" in joined
+    ps = sorted(by.values(), key=lambda p: p.name)
+    figs = [it.person_page(by[Z], fake_geo(), N, "CRBG", "WM TEXT"), it.cover_pages(list(by.values()), N, "CRBG", "WM TEXT", "when")[0],
+            it.area_page("division", "Pacific", "West", [("Pacific", ps)], fake_geo(), None, N, "CRBG", "WM TEXT", "when")]
+    for fig in figs:
+        texts = [t.get_text() for t in fig.texts]
+        assert "WM TEXT" in texts and "CRBG estimate only" not in page_text(fig) and "never added" not in page_text(fig)
     fig2 = it.person_page(it.analyse(L, None)[0], fake_geo(), None, "CRBG", "")
-    assert "numbers not loaded" in " ".join(t.get_text() for t in fig2.texts)
+    assert "numbers not loaded" not in page_text(fig2)
 
 
-def footer_text(fig):
-    return " ".join(t.get_text() for t in fig.texts if t.get_position()[1] < 0.095)
-
-
-def test_footer_says_what_ifa_and_ifa_imo_are_on_every_page():
+def test_no_page_draws_footer_text():
+    """Owner, 2026-12-17: "remove all footer text, including the 186 zips with no polygon text".  No page (cover, region, division, person) draws a footer, a note below the map or table, or the no-polygon line."""
     L, N, by = people()
     mine = list(by.values())
     ps = sorted(mine, key=lambda p: p.name)
-    figs = ([it.person_page(p, fake_geo(), N, "CRBG", "") for p in mine if p.page] + it.cover_pages(mine, N, "CRBG", "", "when", it.reconcile(L, N, mine))
-            + [it.area_page("region", "West", "West", [("Pacific", ps)], fake_geo(), None, N, "CRBG", "", "when"), it.area_page("division", "Pacific", "West", [("Pacific", ps)], fake_geo(), None, N, "CRBG", "", "when")])
-    assert len(figs) == 5 + 2 + 2                                                                          # 5 people, the summary and the reconciliation, a region and a division
-    for fig in figs:
-        f = footer_text(fig)
-        assert "IFA = DIST_CH IFA, IFA/IMO = DIST_CH IFA/IMO or IMO" in f and "FI/IMO is not in the pack" in f and "IFA + IFA/IMO = Total" in f and "scope" not in f.lower(), f
-        assert "counts a ZIP held by two people for each" in f and "opportunity has no IFA/IMO split" in f, f
-        assert "accounting format" in f and "RIVI = every product except FIXED" in f and "Areas with no ZIP filled for display (the ledger and the counts are unchanged)" in f and "$MM" in f, f
-        assert "fiscal year 2025" in f, f
-    assert "numbers not loaded" in footer_text(it.cover_pages(mine, None, "CRBG", "", "when")[0])
+    for loaded in (True, False):
+        N_ = N if loaded else None
+        figs = ([it.person_page(p, fake_geo(), N_, "CRBG", "") for p in mine if p.page] + it.cover_pages(mine, N_, "CRBG", "", "when")
+                + [it.area_page("region", "West", "West", [("Pacific", ps)], fake_geo(), None, N_, "CRBG", "", "when"),
+                   it.area_page("division", "Pacific", "West", [("Pacific", ps)], fake_geo(), None, N_, "CRBG", "", "when")])
+        assert len(figs) == 5 + 1 + 2                                                                      # 5 people, the cover, a region and a division
+        for fig in figs:
+            t = page_text(fig).lower()
+            assert "no polygon" not in t and "screen only" not in t and "fiscal year" not in t, page_text(fig)
+            assert "rivi = every product" not in t and "accounting format" not in t and "areas with no zip filled" not in t and "fi/imo is not in the pack" not in t, page_text(fig)
+            assert "no home zip" not in t and "home zip not on the map" not in t, page_text(fig)
+        assert "numbers not loaded" not in page_text(it.cover_pages(mine, N_, "CRBG", "", "when")[0])
+
+
+def test_workbook_notes_carry_what_the_pages_used_to_explain():
+    """Everything dropped from the PDF stays in the workbook Notes sheet; the masked summary keeps its counts (no-polygon ZIPs, fiscal year, opportunity source)."""
+    d, res = pack()
+    notes = " ".join(" ".join(r) for r in sheets(res)["Notes"])
+    for s in ("fiscal year 2025", "CRBG estimate only", "never added", "IFA = DIST_CH IFA, IFA/IMO = DIST_CH IFA/IMO or IMO", "IFA + IFA/IMO = Total",
+              "Opportunity has no IFA/IMO split", "FI/IMO is not in the pack", "RIVI = every product except FIXED (a blank product is RIVI)",
+              "accounting format", "The PDF pages show dollars in millions ($MM)", "Areas with no ZIP", "filled for display into solid blocks",
+              "ZIPs with no polygon are counted, not drawn: 1 ZIP of the file is not on the map", "SCREEN ONLY", "Home ZIP",
+              "Kept = ZIPs of the person's current and new territory", "Sales are all of the family's sales in the ZIP", "A ZIP held today by two people"):
+        assert s in notes, s
+    m = {(r[0], r[1]): r[2] for r in csv.reader(open(os.path.join(res["folder"], "ifa_summary_masked.csv")))}
+    assert m["zips_not_found_on_the_map", ""] == "1" and m["fiscal_yr", ""] == "2025" and m["opportunity_source", ""] == "CRBG"
 
 
 def test_cover_totals_and_each_persons_net_by_hand():
     """Every cell of the cover against answers worked out from NUMBERS by hand ($MM, accounting format): Person, Region, Division, ZIPs (Current, Gained, Lost, New), then opportunity and sales each Current, Kept, Gained,
     Lost, New, Net, in region, division, name order."""
     L, N, by = people()
-    (fig, rec_fig) = it.cover_pages(list(by.values()), N, "CRBG", "", "when", it.reconcile(L, N, list(by.values())))
+    (fig,) = it.cover_pages(list(by.values()), N, "CRBG", "", "when")
     rows = {r[0]: r[1:] for r in fig_rows(fig) if r and r[0] in [*by, "All people"]}
     assert [r[0] for r in fig_rows(fig) if r and r[0] in [*by]] == sorted(by, key=str.casefold)         # region, division (all West, Pacific here), then name
     w = lambda *v: [f"${x:,.2f}" if x >= 0 else f"$({-x:,.2f})" for x in v]
@@ -661,7 +680,7 @@ def test_area_pages_by_hand():
     tot = r["Total"]
     assert it.acct_value(tot[2]) == it.acct_value(tot[3]) + it.acct_value(tot[5]) and it.acct_value(tot[8]) == it.acct_value(tot[9]) + it.acct_value(tot[11])
     text = " ".join(t.get_text() for t in div.texts)
-    assert "for each holder" in text and "reconciliation page" in text and "Opportunity $MM" in text and "Sales $MM" in text and "6 people" in text
+    assert "for each holder" in text and "reconciliation lines in the workbook Notes" in text and "Opportunity $MM" in text and "Sales $MM" in text and "6 people" in text
     reg = it.area_page("region", "West", "West", [("Pacific", ps)], fake_geo(), None, N, "CRBG", "", "when")
     rr = rows(reg)
     assert "Pacific" in rr and rr[B] == r[B] and rr["Total"] == r["Total"]                               # the division's own row heads its people
@@ -837,9 +856,9 @@ def test_division_of_a_person_and_the_census_order():
         raise AssertionError("an unknown division was accepted")
 
 
-def test_pdf_order_is_cover_reconciliation_then_region_division_people():
+def test_pdf_order_is_cover_then_region_division_people():
     res = order_pack(ORDER_ROWS, ORDER_OPP, order_geo())
-    assert res["order"] == [("cover", ""), ("reconcile", ""), ("region", "Northeast"), ("division", "Middle Atlantic"), ("person", ADAMS), ("person", DAVIS), ("person", ZELLER),
+    assert res["order"] == [("cover", ""), ("region", "Northeast"), ("division", "Middle Atlantic"), ("person", ADAMS), ("person", DAVIS), ("person", ZELLER),
                             ("region", "Midwest"), ("division", "East North Central"), ("person", MOORE), ("region", "South"), ("division", "West South Central"), ("person", BAKER),
                             ("region", "West"), ("division", "Pacific"), ("person", CARTER)]
     assert res["pages"] == len(res["order"]) == pages_of(os.path.join(res["folder"], "ifa_transition.pdf")) and res["area_pages"] == 8
@@ -905,7 +924,7 @@ def test_zip_outlines_option_changes_the_edge():
         assert edge == (1.0, 1.0, 1.0) and lw == it.ZIP_EDGE_LW                             # on: thin white edges, the same at any zoom
     # the run takes the option and the page tells nothing else apart
     d, res = pack(zip_outlines=True)
-    assert res["pages"] == 9
+    assert res["pages"] == 8
     a, b = it.new_fig(), it.new_fig()
     ps = sorted(by.values(), key=lambda p: p.name)
     it.area_map(a, (0.35, 1.3, 4, 6), ["ZZ"], ps, it.people_colours(ps, it.shaper(fake_geo(), None)), fake_geo(), None, False)
@@ -1054,6 +1073,6 @@ def test_home_outside_the_territorys_view_is_still_marked():
     near = it.new_fig()
     assert it.draw_map(near, by[B], geo, "")[1] == "none" and not [ln for ln in near.axes[0].lines if ln.get_marker() == "*"]
     page = it.person_page(by[B], far_geo, N, "CRBG", "")
-    assert "home ZIP is outside this map" not in [t.get_text() for t in page.texts] and "view" not in it.HOME_NOTE
+    assert not any("home ZIP" in t.get_text() for t in page.texts)          # no footer or home note on the page; the star is the map's own legend
 
 

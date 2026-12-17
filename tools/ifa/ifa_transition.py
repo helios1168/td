@@ -1,4 +1,4 @@
-"""The IFA transition pack: a cover and reconciliation, then per Census region and division a map page, then one map page per IFA wholesaler of the new layout, with the ZIPs they keep, gain and lose, and the numbers per person.
+"""The IFA transition pack: a cover, then per Census region and division a map page, then one map page per IFA wholesaler of the new layout, with the ZIPs they keep, gain and lose, and the numbers per person.
 
 Run on the owner's machine:  .\\tools\\ifa\\ifa_transition.ps1 -File "C:\\Users\\ntlee\\Downloads\\<ifa file>.csv"  [-Numbers <last.csv>] [-OppSource CRBG|EQH] [-ZipOutlines]
 Reads the owner's IFA layout file as it is (CSV UTF-8, or .xlsx when openpyxl imports): one row per source x ZIP, `original_whslr` today's holder, `resolved_wholesaler` the new one
@@ -11,12 +11,12 @@ are two estimates of the same market and are never added) and all IFA sales in t
 Every product is counted and broken out (owner, 2026-12-16: "We also need to break out by fixed and by non-fixed which we will call "RIVI""): RIVI = every product except FIXED (a blank product is RIVI).
 The family is DIST_CH only (owner, 2026-12-16: "ok lets stick with dist_ch and implement"): IFA = DIST_CH IFA, IFA/IMO = DIST_CH IFA/IMO or IMO, Total = both (owner: "just label IFA as "IFA" and IMO as "IFA/IMO""), in sales only.  FI/IMO is not in the pack.
 Dollars are $MM in accounting format on every page ($ first, two decimals, a negative in parentheses, `acct`), and dollars in the workbook with Excel's accounting format.
-Fiscal year (owner, 2026-12-16: "no fiscal year should only be 2025"): --fiscal-yr, default 2025; FISCAL_YR is normalised to its 4-digit year (FY2025, 2025.0 and FY 2025 all read as 2025). The pack keeps only that year: 10 filters before summing, extract.build_numbers filters before summing, and the page footer, workbook Notes and masked summary say `fiscal year 2025`. A non-blank FISCAL_YR with no 4-digit year STOPs.
-No double counting, no dropped rows: the cover has the reconciliation (`reconcile`): the new layout adds up to every ZIP once, in every part, and today's two-holder ZIPs are in both holders' totals; the pack STOPs when a line does not tie.
-With no numbers file the pack still draws the maps and counts ZIPs, with "numbers not loaded" in place of dollars.  Pages (owner, 2026-12-16: "the new layout only"): one per distinct resolved wholesaler.
+Fiscal year (owner, 2026-12-16: "no fiscal year should only be 2025"): --fiscal-yr, default 2025; FISCAL_YR is normalised to its 4-digit year (FY2025, 2025.0 and FY 2025 all read as 2025). The pack keeps only that year: 10 filters before summing, extract.build_numbers filters before summing, and the workbook Notes and masked summary say `fiscal year 2025`. A non-blank FISCAL_YR with no 4-digit year STOPs.
+No double counting, no dropped rows: `reconcile` checks the new layout adds up to every ZIP once, in every part, and that today's two-holder ZIPs are in both holders' totals; the pack STOPs when a line does not tie.  Its lines are in the workbook Notes and its TIES flag in the masked summary (no reconciliation page is drawn: owner, 2026-12-17: "and drop the reconciliation page as well").
+With no numbers file the pack still draws the maps and counts ZIPs, with "numbers not loaded" in place of dollars.  Pages (owner, 2026-12-16: "the new layout only"): one per distinct resolved wholesaler.  The PDF pages carry no footer or note below the map or table (owner, 2026-12-17: "remove all footer text, including the 186 zips with no polygon text"): the explanations are in the workbook Notes sheet and the masked summary keeps its counts; only the sample watermark stays.
 Regions and divisions (owner, 2026-12-16: "we want to have census region and divisonal one pager views, and the individuals should be ordered or organized by the same region, divisional break down"):
 the Census regions (4) and divisions (9) of scenario_maps.assign_divisions / census_divisions; a person belongs to the division that holds the most of their new-territory opportunity (`assign_areas`).  PDF order: the
-cover, the reconciliation, then per region the region page, then per division the division page and that division's people by name.  The cover, the workbook and the pages follow it.
+cover, then per region the region page, then per division the division page and that division's people by name.  The cover, the workbook and the pages follow it.
 Map (owner, 2026-12-16: "one map, kept, gained, and lost and the home marker but be sure to use the corebridge branded colors for this"): Corebridge palette (brand.md section 1), see COLOURS.  Areas with no ZIP, and ZIPs
 with no holder, are filled for display into solid blocks (`fill_shapes`; the ledger and the counts are unchanged).  Key metros (the tracked CBSA points) and interstates (TIGER 2025, reference/2025/interstates.csv.gz,
 optional) are drawn under the labels; ZIP edges are a deliberate option (`zip_outlines`).
@@ -75,7 +75,6 @@ logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)   # a missi
 PAGE = (11.0, 8.5)            # inches, landscape letter
 COVER_ROWS = 37               # people per cover page
 TOP = 6                       # counterparts listed on a person page
-HOME_NOTE = {"none": "no home ZIP in the file", "map": "home ZIP not on the map"}
 OWNER_QUOTES = [
     "Owner, 2026-12-16, territories: read the owner's IFA layout file as is. original_whslr = today's holder, resolved_wholesaler = the new holder.",
     "Owner, 2026-12-16, sales gained or lost: all IFA sales in the ZIPs. A ZIP's whole IFA sales book moves with the ZIP, whoever sold it.",
@@ -93,6 +92,8 @@ OWNER_QUOTES = [
     "Owner, 2026-12-16, format: \"Additionally the actual numbers should be in accounting format with \"$\" at the start and out to 2 decimal places. We also need to break out by fixed and by non-fixed which we will call \"RIVI\".\"",
     "Owner, 2026-12-16, fiscal year: \"no fiscal year should only be 2025\".",
     "Owner, 2026-12-16, map extras: \"some of the map figures have zip outlines and some dont, show me a version in this latest example across both cases. and would it be feasible or possible to include key city names or points on them? and how about key highways or roads?\"",
+    "Owner, 2026-12-17, footers: \"remove all footer text, including the 186 zips with no polygon text\".",
+    "Owner, 2026-12-17, reconciliation page: \"and drop the reconciliation page as well\".",
 ]
 
 
@@ -666,26 +667,8 @@ def table(fig, x, y, widths, rows, head=None, row_h=0.2, size=8, bold=(), span=N
     return y
 
 
-def footer(fig, opp_source, N, watermark):
-    """The note under every page: the unit and the format, RIVI, the opportunity estimate, what IFA and IFA/IMO sales are (DIST_CH), the display fill."""
-    if N is None:
-        msg = "Opportunity and sales: numbers not loaded (ZIP counts only). "
-        tail = "SCREEN ONLY: names, do not send."
-    else:
-        opp_line = (f"Opportunity: the sum of MM_OPP by source, DIST_CH and ZIP ({opp_source} estimate). " if getattr(N, "origin", "") else f"Opportunity: the {opp_source} estimate only. ")
-        msg = ("Dollars in millions ($MM), accounting format: $ first, two decimals, a negative in parentheses. RIVI = every product except FIXED (a blank product is RIVI). "
-               f"{opp_line}CRBG and EQH are two estimates of the same market and are never added. "
-               "Sales: all of them in the ZIP, both sources, whoever sold them, so a ZIP's whole book moves with the ZIP. "
-               "IFA = DIST_CH IFA, IFA/IMO = DIST_CH IFA/IMO or IMO, IFA + IFA/IMO = Total (sales only: opportunity has no IFA/IMO split); FI/IMO is not in the pack. "
-               "A sum over people counts a ZIP held by two people for each of them: the Reconciliation page. ")
-        if getattr(N, "origin", ""):
-            msg += f"Numbers from {N.origin if len(N.origin) <= 90 else N.origin[:89] + '…'}. "      # five lines at most: a long file name must not push the last one off the page
-        msg += f"fiscal year {getattr(N, 'fiscal_yr', '') or '2025'} only. "
-        tail = "SCREEN ONLY: names and sales, do not send."
-    msg += ("Kept = in the person's current and new territory, gained = new only, lost = current only, net = new - current = gained - lost. "
-            "Areas with no ZIP filled for display (the ledger and the counts are unchanged). " + tail)
-    for k, line in enumerate(textwrap.wrap(msg, 230)):
-        text(fig, 0.4, 7.82 + k * 0.14, line, 6, BLACK60)
+def stamp(fig, watermark):
+    """The sample watermark across the page; the PDF pages carry no footer (owner, 2026-12-17: "remove all footer text, including the 186 zips with no polygon text")."""
     if watermark:
         fig.text(0.5, 0.5, watermark, fontsize=30, color=BLACK40, alpha=0.30, ha="center", va="center", rotation=28, zorder=100)
 
@@ -803,26 +786,16 @@ def person_page(p, geo, N, opp_source, watermark, fill=None, zip_outlines=False)
     loaded = N is not None
     head(fig, "IFA transition  ·  new layout", f"{p.name}  ·  {p.title_source}",
          f"{p.region}  ·  {p.division}.  Current territory {len(p.current):,} ZIPs  →  new territory {len(p.newz):,} ZIPs: {len(p.sets['KEPT']):,} kept, {len(p.sets['GAINED']):,} gained, {len(p.sets['LOST']):,} lost")
-    missing, why = draw_map(fig, p, geo, p.home, fill, zip_outlines)
+    draw_map(fig, p, geo, p.home, fill, zip_outlines)
     x = 5.95
     text(fig, x, 1.40, "Opportunity and Sales Impact", 9.5, VIOLET, weight="bold")
     rows, bold = impact_rows(p.tot, loaded)
     w = [1.0] + [0.57] * 5 + [0.85]       # the Net header is two lines, "(New − Current)" is the wider
     hd = ["$MM" if loaded else ""] + list(STEP_HEAD)
     y = table(fig, x, 1.60, w, rows, head=hd, row_h=0.18, size=6.8, bold=bold | {len(rows) - 1}, bold_cols={6}, rule=(6,), head_rows=2)
-    if not loaded:
-        text(fig, x, y + 0.14, "Opportunity and Sales: numbers not loaded", 7.5, BLACK60, style="italic")
-        y += 0.12
     y = counterpart_list(fig, x, y + 0.22, "Gained from", p.top["GAINED"], loaded)
     y = counterpart_list(fig, x, y + 0.2, "Lost to", p.top["LOST"], loaded)
-    msgs = []
-    if missing:
-        msgs.append(f"{missing:,} ZIP{'s' if missing > 1 else ''} with no polygon: counted, not drawn")
-    if why in HOME_NOTE:
-        msgs.append(HOME_NOTE[why])
-    for k, m in enumerate(msgs):
-        text(fig, x, 7.55 - 0.15 * (len(msgs) - 1 - k), m, 7, BLACK60, style="italic")
-    footer(fig, opp_source, N, watermark)
+    stamp(fig, watermark)
     return fig
 
 
@@ -836,7 +809,7 @@ def ordered(people):
     return [p for _, divs in area_order(people) for _, ps in divs for p in ps]
 
 
-def cover_pages(people, N, opp_source, watermark, when, rec=None):
+def cover_pages(people, N, opp_source, watermark, when):
     loaded = N is not None
     people = ordered(people)
     pages = []
@@ -866,43 +839,13 @@ def cover_pages(people, N, opp_source, watermark, when, rec=None):
             if b <= len(w):
                 text(fig, x0 + (sum(w[:a]) + sum(w[:b])) / 2, 1.32, label, 7.5, VIOLET, "center", weight="bold")
         table(fig, x0, 1.45, w, rows, head=hd, row_h=0.158, size=6, bold=(len(rows) - 1,) if last else (), left=(0, 1, 2), bold_cols={12, 18} if loaded else (), rule=(12, 18) if loaded else ())
-        if not loaded:
-            text(fig, 0.4, 7.62, "Opportunity and sales: numbers not loaded.", 8, BLACK60, style="italic")
-        footer(fig, opp_source, N, watermark)
+        stamp(fig, watermark)
         pages.append(fig)
-    if rec is not None and loaded:
-        pages.append(reconcile_page(rec, N, opp_source, watermark, when))
     return pages
 
 
 REC_CODES = {"new": ("grand_total", "people_new_totals", "extra_copies_two_or_more_new_holders", "no_new_holder", "not_in_layout"),
              "cur": ("people_current_totals", "held_once", "extra_copies_two_or_more_holders"), "lost": ("people_lost_totals", "lost_once", "extra_copies_two_or_more_losers")}
-
-
-def reconcile_page(rec, N, opp_source, watermark, when):
-    """The cover section that shows nothing is counted twice or dropped: each identity of `reconcile` as lines, per part (RIVI, Fixed, Total; sales also IFA and IFA/IMO), with whether it ties."""
-    fig = new_fig()
-    head(fig, "IFA transition  ·  reconciliation", "Every ZIP once: nothing counted twice, nothing dropped",
-         f"Opportunity: the {opp_source} estimate. $MM. Each block adds up to the line it must equal, to the cent, in every part: the pack stops when one does not. Built {when}.")
-    w = [3.05, 0.5] + [0.78] * 8
-    hd = ["Line", "ZIPs"] + [n for n, _ in OPP_PARTS] + [n for n, _ in SAL_PARTS]
-    line = lambda label, t: [label, cnt(t[ZIPS])] + [acct(f(t)) for _, f in OPP_PARTS] + [acct(f(t)) for _, f in SAL_PARTS]
-    text(fig, 0.4 + 3.55 + 0.78 * 1.5, 1.28, "Opportunity $MM", 7.5, VIOLET, "center", weight="bold")
-    text(fig, 0.4 + 3.55 + 0.78 * 3 + 0.78 * 2.5, 1.28, "Sales $MM", 7.5, VIOLET, "center", weight="bold")
-    y = 1.4
-    for g in rec.groups:
-        text(fig, 0.4, y + 0.1, g.title, 9.5, VIOLET, weight="bold")
-        formula = "Line 2 - line 3 + lines 4 and 5, against line 1" if g.code == "new" else "Lines 2 + 3, against line 1"
-        rows = [line(f"{i}. {l}", t) for i, (l, t) in enumerate(g.rows, 1)] + [line(formula + (": TIES" if g.ties else ": DOES NOT TIE"), g.calc)]
-        y = table(fig, 0.4, y + 0.28, w, rows, head=hd, row_h=0.18, size=7, bold=(len(rows) - 1,), rule=(2, 5)) + 0.22
-    two = rec.two
-    note = (f"A ZIP held today by two people (a CRBG holder and an EQH holder) is in both people's current totals, because the owner ruled \"a ZIP's whole IFA sales book moves with the ZIP, whoever sold it\": "
-            f"{two['cur']:,} ZIPs are held by two or more people today, so the sum of the current totals is above the grand total of the held ZIPs by that book, and the same for the {two['lost']:,} ZIPs lost by two or more "
-            f"(and {two['new']:,} ZIPs with two or more new holders). That is not an error. The workbook's ZIP_changes has \"Holders today\" so a pivot can de-duplicate.")
-    for k, ln in enumerate(textwrap.wrap(note, 200)):
-        text(fig, 0.4, y + 0.05 + k * 0.15, ln, 7.5, BLACK60, style="italic")
-    footer(fig, opp_source, N, watermark)
-    return fig
 
 
 # ---- the region and division pages
@@ -997,7 +940,7 @@ AREA_W = [1.0, 0.3, 0.3]                 # Person, ZIPs (Current, New): the mone
 AREA_HEAD = ["Person", "Current", "New"] + ["Current", "Kept", "Gained", "Lost", "New", "Net"] * 2
 AREA_MAP_MIN = 3.0                      # inches: the narrowest the map beside the table may get before the table's font shrinks
 AREA_MIN_SIZE = 3.5                     # points: the smallest font the shrink loop uses
-CAVEAT = "Current totals count a ZIP held today by two people (a CRBG and an EQH holder) for each holder: see the reconciliation page."
+CAVEAT = "Current totals count a ZIP held today by two people (a CRBG and an EQH holder) for each holder: see the reconciliation lines in the workbook Notes."
 
 
 def _text_in(s, size, weight="normal"):
@@ -1078,7 +1021,7 @@ def area_page(kind, name, region, groups, geo, fill_new, N, opp_source, watermar
     y = table(fig, x, y0, w, rows, head=AREA_HEAD[:len(w)], row_h=row_h, size=size, bold=bold, bold_cols=bold_cols, rule=(8, 14) if loaded else (), swatch=swatch, shade=shade)
     for k, ln in enumerate(textwrap.wrap(CAVEAT, 100)):
         text(fig, x, y + 0.15 + k * 0.13, ln, 6, BLACK60, style="italic")
-    footer(fig, opp_source, N, watermark)
+    stamp(fig, watermark)
     return fig
 
 
@@ -1151,10 +1094,13 @@ def rec_text(rec):
     return [[t] for t in out]
 
 
-def notes_rows(N, opp_source, when, rec=None):
+def notes_rows(N, opp_source, when, rec=None, geo=None, L=None, people=()):
     src = N.source if N else opp_source
+    missing_map = sum(1 for z in (set(L.orig) | set(L.new) if L is not None else set()) if geo is not None and z not in geo.zips)
+    no_home = sum(1 for p in people if p.page and not p.home)
     return [["Note"],
             ["SCREEN ONLY: this workbook holds names" + (" and sales" if N else "") + ". Do not send it."],
+            ["The PDF pages hold names" + (" and sales" if N else "") + " and carry no footer (owner, 2026-12-17): the explanations are on this sheet; the sample watermark stays."],
             [f"Built {when} by tools/ifa/ifa_transition.py. The numbers are the script's: Copilot or anyone else only writes words around them."],
             [(f"Opportunity: the sum of MM_OPP by source, DIST_CH and ZIP ({src} estimate). CRBG and EQH are two estimates of the same market and are never added."
               if N and getattr(N, "origin", "") else (f"Opportunity is the {src} estimate only. CRBG and EQH are two estimates of the same market and are never added."
@@ -1164,17 +1110,21 @@ def notes_rows(N, opp_source, when, rec=None):
             *([[ex.reduced_line(*N.reduced_cells)]] if N and getattr(N, "origin", "") else []),
             *([[f"Numbers: fiscal year {getattr(N, 'fiscal_yr', '') or '2025'} only."]] if N and not getattr(N, "origin", "") else []),
             ["Sales are all of the family's sales in the ZIP, both sources added (actual dollars), whoever sold them: a ZIP's whole IFA sales book moves with the ZIP. Dollars (accounting format), not millions."],
+            ["The PDF pages show dollars in millions ($MM), accounting format: $ first, two decimals, a negative in parentheses. The workbook holds dollars."],
             ["RIVI = every product except FIXED (a blank product is RIVI); Fixed = PRODUCT_V2 FIXED; Total = both. In sales, IFA = DIST_CH IFA, IFA/IMO = DIST_CH IFA/IMO or IMO, IFA + IFA/IMO = Total. "
              "Opportunity has no IFA/IMO split. FI/IMO is not in the pack."],
             ["Kept = ZIPs of the person's current and new territory, gained = new only, lost = current only. Counterpart: for gained, who holds the ZIP today, for lost, who gets it."],
             ["Columns run Current, Kept, Gained, Lost, New, Net. Net = New - Current = Gained - Lost. Current = kept + lost, New = kept + gained."],
             ["Region and Division: the Census division that holds the most of the person's new-territory opportunity (ties by the home state); the region follows from the division. People are in region, division, name order."],
+            [f"ZIPs with no polygon are counted, not drawn: {missing_map:,} ZIP{'s' if missing_map != 1 else ''} of the file {'are' if missing_map != 1 else 'is'} not on the map (masked summary: zips_not_found_on_the_map). "
+             "Areas with no ZIP, and ZIPs with no holder, are filled for display into solid blocks; the ledger and the counts are unchanged."],
+            [f"Home ZIP: the star marks the person's home ZIP; there is no star when the person has no home ZIP in the file or the home ZIP is not on the map (people with no home ZIP in the file: {no_home:,})."],
             ["Holders today (ZIP_changes) = how many people hold the ZIP today (0, 1 or 2): a ZIP held by two is in both people's rows with its whole book, so a sum across people counts it twice: divide by Holders today or filter it to 1."]
             ] + (rec_text(rec) if rec else []) + [[q] for q in OWNER_QUOTES]
 
 
-def write_workbook(folder, people, L, N, opp_source, when, log, rec=None):
-    sheets = {"Summary": summary_rows(people, N), "ZIP_changes": change_rows(people, L, N), "Notes": notes_rows(N, opp_source, when, rec)}
+def write_workbook(folder, people, L, N, opp_source, when, log, rec=None, geo=None):
+    sheets = {"Summary": summary_rows(people, N), "ZIP_changes": change_rows(people, L, N), "Notes": notes_rows(N, opp_source, when, rec, geo, L, people)}
     try:
         import openpyxl
     except ImportError:
@@ -1300,10 +1250,10 @@ def run(file, numbers_path=None, out_root=None, geo_dir=None, geo=None, watermar
     n_people = sum(1 for p in people if p.page)
     done = 0
     with PdfPages(part) as pdf:
-        covers = cover_pages(people, N, src, watermark, when, rec)
-        for i, fig in enumerate(covers):
+        covers = cover_pages(people, N, src, watermark, when)
+        for fig in covers:
             fig.savefig(pdf, format="pdf")
-            seen.append(("reconcile" if rec is not None and i == len(covers) - 1 else "cover", ""))
+            seen.append(("cover", ""))
         n_pages += len(covers)
         for region, divs in order:
             log(f"region {region}")
@@ -1334,7 +1284,7 @@ def run(file, numbers_path=None, out_root=None, geo_dir=None, geo=None, watermar
                     n_pages += 1
     os.replace(part, main_pdf)
     files.insert(0, (main_pdf, sens))
-    for w in write_workbook(folder, people, L, N, src, when, log, rec):
+    for w in write_workbook(folder, people, L, N, src, when, log, rec, geo):
         files.append((w, sens))
     msum = os.path.join(folder, "ifa_summary_masked.csv")
     with open(msum, "w", encoding="utf-8", newline="") as f:
