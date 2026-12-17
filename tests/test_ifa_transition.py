@@ -675,7 +675,7 @@ def test_area_pages_by_hand():
 
 def test_area_page_columns_fit_the_rendered_money_values():
     """Regression: a Total row holding bold $(12,345.67) and $45,123.45 must not spill into the next cell; each money column is as wide as its widest rendered cell (bold Total row included) at the font
-    actually used, so adjacent cells' rendered text extents do not overlap in any row, with Arial and with the DejaVu Sans fallback."""
+    actually used, so in the page as saved (PDF at dpi=150, rendered at 150 dpi) adjacent cell texts do not overlap and no text crosses the Net rule lines, with Arial and with the DejaVu Sans fallback."""
     layout = {"11111": (Z, Z, "", "", ""), "22222": ("", "", Z, "CRBG", "")}       # Z loses 11111 (opportunity $12,345.67 MM), gains 22222 (sales $45,123.45 MM)
     numbers = {"11111": (12345.67 * M, 12345.67 * M, 0, 0, 0, 0, 0), "22222": (0, 0, 0, 0, 45123.45 * M, 0, 0)}
     d = tempfile.mkdtemp()
@@ -691,6 +691,11 @@ def test_area_page_columns_fit_the_rendered_money_values():
             for kind in ("division", "region"):
                 name_ = "Pacific" if kind == "division" else "West"
                 fig = it.area_page(kind, name_, "West", [("Pacific", ps)], geo, None, N, "CRBG", "", "when")
+                buf = io.BytesIO()
+                fig.savefig(buf, format="pdf", dpi=150)      # the pack's own save call
+                assert buf.getvalue().startswith(b"%PDF")
+                fig.set_dpi(150)
+                fig.canvas.draw()
                 r = fig.canvas.get_renderer()
                 by_y = collections.defaultdict(list)
                 for t in fig.texts:
@@ -705,8 +710,41 @@ def test_area_page_columns_fit_the_rendered_money_values():
                     boxes = sorted(((t.get_window_extent(r), t.get_text()) for t in ts), key=lambda b: b[0].x0)
                     for (a, sa), (b, sb) in zip(boxes, boxes[1:]):
                         assert a.x1 <= b.x0 + 1e-9, (family, kind, sa, sb, a.x1 - b.x0)
+                rules = [a for a in fig.artists if hasattr(a, "get_xdata") and len(a.get_xdata()) == 2 and a.get_xdata()[0] == a.get_xdata()[1]]
+                assert len(rules) == 2                                                                     # the rule before each Net column
+                for rule in rules:
+                    rx = fig.transFigure.transform((float(rule.get_xdata()[0]), 0.0))[0]
+                    ry0, ry1 = sorted(fig.transFigure.transform((0.0, float(y)))[1] for y in rule.get_ydata())
+                    for t in fig.texts:
+                        if not t.get_text().strip():
+                            continue
+                        b = t.get_window_extent(r)
+                        if b.y1 > ry0 and b.y0 < ry1:                                                      # a table cell at the rule's height
+                            assert b.x1 <= rx or b.x0 >= rx, (family, kind, t.get_text(), b.x0, b.x1, rx)
     finally:
         matplotlib.rcParams["font.family"] = keep
+
+
+def test_area_page_stops_when_the_table_cannot_fit_at_the_minimum_font():
+    """The shrink loop bottoms out at AREA_MIN_SIZE: when the money columns still do not fit beside an AREA_MAP_MIN map, area_page raises Stop naming the area and the widths; it never draws silently."""
+    layout = {"11111": (Z, Z, "", "", "")}
+    numbers = {"11111": (1e23 * M, 1e23 * M, 0, 0, 1e23 * M, 0, 0)}
+    d = tempfile.mkdtemp()
+    L = it.read_layout(write_csv(os.path.join(d, "l.csv"), HEAD, layout_rows(layout)))
+    N = it.read_numbers(write_numbers(os.path.join(d, "n.csv"), numbers=numbers))
+    ps = sorted(it.analyse(L, N), key=lambda p: p.name.casefold())
+    it.assign_areas(ps, L, N, {"ZZ": "Pacific"})
+    geo = fake_geo(layout)
+    avail = it.PAGE[0] - 0.35 - 0.35 - 0.15 - it.AREA_MAP_MIN
+    for kind, name_ in (("division", "Pacific"), ("region", "West")):
+        try:
+            it.area_page(kind, name_, "West", [("Pacific", ps)], geo, None, N, "CRBG", "", "when")
+        except it.Stop as e:
+            msg = str(e)
+            assert kind in msg and name_ in msg, msg
+            assert f"width available {avail:.2f} in" in msg and "width needed " in msg and f"{it.AREA_MIN_SIZE:g} pt" in msg, msg
+        else:
+            raise AssertionError(f"an {kind} table that cannot fit was drawn: {name_}")
 
 
 def test_people_colours_are_corebridge_with_tints_after_the_base_colours():

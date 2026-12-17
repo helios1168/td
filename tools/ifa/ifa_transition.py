@@ -49,9 +49,11 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg  # noqa: E402
 from matplotlib.backends.backend_pdf import PdfPages  # noqa: E402
 from matplotlib.collections import LineCollection  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
+from matplotlib.font_manager import FontProperties  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import PathPatch, Rectangle  # noqa: E402
 from matplotlib.path import Path  # noqa: E402
+from matplotlib.textpath import TextPath  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -991,26 +993,23 @@ def area_map(fig, rect, states, people, colour, geo, fill, zip_outlines=False, c
     return drawn, stars
 
 
-AREA_W = [0.95, 0.3, 0.3]                # Person, ZIPs (Current, New): the money columns are sized from their widest rendered cell in area_page
-AREA_W_NO_NUMBERS = [1.0, 0.3, 0.3]      # ZIP counts only: the old 1.0 Person column
+AREA_W = [1.0, 0.3, 0.3]                 # Person, ZIPs (Current, New): the money columns are sized from their widest rendered cell in area_page
 AREA_HEAD = ["Person", "Current", "New"] + ["Current", "Kept", "Gained", "Lost", "New", "Net"] * 2
 AREA_MAP_MIN = 3.0                      # inches: the narrowest the map beside the table may get before the table's font shrinks
 AREA_MIN_SIZE = 3.5                     # points: the smallest font the shrink loop uses
 CAVEAT = "Current totals count a ZIP held today by two people (a CRBG and an EQH holder) for each holder: see the reconciliation page."
 
 
-def _text_in(fig, s, size, weight="normal"):
-    """Width in inches of `s` drawn at `size` points in the figure's actual font (Arial, or the DejaVu Sans fallback)."""
-    t = fig.text(0, 0, s, fontsize=size, fontweight=weight)
-    w = t.get_window_extent(fig.canvas.get_renderer()).width / fig.dpi
-    t.remove()
-    return w
+def _text_in(s, size, weight="normal"):
+    """Width in inches of `s` drawn at `size` points in the font the pack actually resolves (Arial, or the DejaVu Sans fallback): font outlines, so no renderer or DPI dependence."""
+    prop = FontProperties(family=matplotlib.rcParams["font.family"], weight=weight)
+    return TextPath((0, 0), s, size=size, prop=prop).get_extents().width / 72
 
 
 def area_page(kind, name, region, groups, geo, fill_new, N, opp_source, watermark, when, zip_outlines=False, everyone=()):
     """One page for a region (`groups` = [(division, people)]) or a division (one group): the map of the area with each person's NEW territory in a colour, the table beside it (one row per person: ZIPs
     current and new, opportunity and sales current, kept, gained, lost, new and net, a total row).  The money columns are sized to their widest rendered cell (bold rows and columns included) in the font used
-    plus 0.10 in padding; if that would leave the map narrower than AREA_MAP_MIN, the font shrinks until it fits."""
+    plus 0.10 in padding; if that would leave the map narrower than AREA_MAP_MIN, the font shrinks until it fits, and raises Stop naming the area and the widths when it still does not fit at AREA_MIN_SIZE."""
     fig = new_fig()
     loaded = N is not None
     people = [p for _, ps in groups for p in ps]
@@ -1052,17 +1051,20 @@ def area_page(kind, name, region, groups, geo, fill_new, N, opp_source, watermar
             def tw(txt, weight):
                 k = (txt, weight)
                 if k not in cache:
-                    cache[k] = _text_in(fig, txt, at, weight)
+                    cache[k] = _text_in(txt, at, weight)
                 return cache[k]
             return [max([tw(AREA_HEAD[j], "bold")] + [tw(r[j], "bold" if i in bold or j in bold_cols else "normal") for i, r in enumerate(rows) if r[j]]) + 0.10
                     for j in range(len(AREA_W), len(AREA_HEAD))]
+        avail = PAGE[0] - 0.35 - 0.35 - 0.15 - AREA_MAP_MIN
         while True:
             w = AREA_W + money_widths(size)
-            if sum(w) <= PAGE[0] - 0.35 - 0.35 - 0.15 - AREA_MAP_MIN or size <= AREA_MIN_SIZE:
+            if sum(w) <= avail or size <= AREA_MIN_SIZE:
                 break
             size = max(AREA_MIN_SIZE, round(size - 0.2, 1))
+        if sum(w) > avail:
+            raise Stop(f"{kind} {name}: width needed {sum(w):.2f} in, width available {avail:.2f} in at {size:g} pt (map minimum {AREA_MAP_MIN:g} in): the area table does not fit")
     else:
-        w = AREA_W_NO_NUMBERS
+        w = AREA_W
     tw = sum(w)
     rect = (0.35, 1.30, PAGE[0] - 0.35 - 0.35 - tw - 0.15, 5.95)
     area_map(fig, rect, states, people, colour, geo, fill_new, zip_outlines, 16 if kind == "region" else 12, 8 if kind == "region" else 6,
