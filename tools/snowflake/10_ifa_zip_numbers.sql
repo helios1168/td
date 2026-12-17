@@ -26,7 +26,7 @@ use schema lr_strategy;
 --  INFO   ZIP rows, rows and dollars with no usable ZIP, the totals (with the FIXED parts), the blank-product opportunity and sales, sales by DIST_CH label, the opportunity of IFA cells outside the main map's channels NATIONAL, WH and FI (it is counted),
 --         and what is left out: DIST_CH FI/IMO (opportunity per source, sales) and DIST_CH NULL with NEW_DIST IFA (opportunity per source, sales).
 --Dollars are dollars (MM_OPP is in dollars despite its name), the pack shows them as $MM.
---FISCAL YEAR (owner, 2026-12-16: "no fiscal year should only be 2025"): SET fiscal_yr = '2025' (the statement below), FISCAL_YR is normalised to its 4-digit year (REGEXP_EXTRACT), so 2025, '2025', 'FY2025', 2025.0 and 'FY 2025' all read as 2025.
+--FISCAL YEAR (owner, 2026-12-16: "no fiscal year should only be 2025"): SET fiscal_yr = '2025' (the statement below), FISCAL_YR is normalised to its 4-digit year (REGEXP_SUBSTR), so 2025, '2025', 'FY2025', 2025.0 and 'FY 2025' all read as 2025.
 --  Only rows of that year are kept, before any summing.  A non-blank FISCAL_YR with no 4-digit year is a MUST_BE_ZERO check, and a blank year is excluded and counted in INFO.
 --  INFO rows size the other years and blanks (rows, opportunity per source, sales: screen only).  The TIE rows are of the kept year.
 
@@ -35,8 +35,8 @@ SET opp_source = 'CRBG';
 SET fiscal_yr = '2025';
 
 WITH
-tgt AS (SELECT NULLIF(REGEXP_EXTRACT(TRIM($fiscal_yr), '[0-9]{4}'), '') AS y),
-u00 AS (SELECT UPPER(TRIM(source)) AS source, fiscal_yr, NULLIF(REGEXP_EXTRACT(TRIM(fiscal_yr), '[0-9]{4}'), '') AS fy,
+tgt AS (SELECT NULLIF(REGEXP_SUBSTR(TRIM($fiscal_yr), '[0-9]{4}'), '') AS y),
+u00 AS (SELECT UPPER(TRIM(source)) AS source, fiscal_yr, NULLIF(REGEXP_SUBSTR(TRIM(CAST(fiscal_yr AS VARCHAR)), '[0-9]{4}'), '') AS fy,
               LPAD(LEFT(NULLIF(TRIM(zip_code), ''), 5), 5, '0') AS zip_code, cbd_id, firm, parent, firm_key, firm_crd,
               product_v2, dist_ch, new_dist, file_new_dist, channel, new_terr_channel, mm_opp, actual_sales_amount
        FROM IDENTIFIER($union_tbl)),

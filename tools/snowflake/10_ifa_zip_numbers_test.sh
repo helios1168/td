@@ -60,7 +60,7 @@ INSERT INTO rows_t VALUES
 INSERT INTO ssdb_integration.lr_strategy.union_t SELECT source, '2025', zip_code, cbd_id, 'F', 'P', 'K', 'C', product_v2, dist_ch, 'ND', NULL, channel, NULL, mm_opp, amt FROM rows_t;
 SQL
 echo "$2"
-sed -e "s/[\$]opp_source/'${3-CRBG}'/g" -e "s/[\$]fiscal_yr/'${4-2025}'/g" -e 's/REGEXP_LIKE(/regexp_matches(/g' -e '/^use /d' -e '/^SET /d' \
+sed -e "s/[\$]opp_source/'${3-CRBG}'/g" -e "s/[\$]fiscal_yr/'${4-2025}'/g" -e 's/REGEXP_LIKE(/regexp_matches(/g' -e 's/REGEXP_SUBSTR(/regexp_extract(/g' -e '/^use /d' -e '/^SET /d' \
     -e 's/^WITH$/CREATE TABLE full_result AS WITH/' -e 's/IDENTIFIER(\$union_tbl)/ssdb_integration.lr_strategy.union_t/' "$1"
 cat <<'SQL'
 CREATE MACRO chk(name, got, want) AS CASE WHEN got IS NOT DISTINCT FROM want THEN 'ok'
@@ -247,7 +247,7 @@ sed -e "s/SUM(CASE WHEN source = 'EQH' AND fx = 1 THEN opp ELSE 0 END) AS mm_opp
 sed -e "s/SELECT 'BLANK PRODUCT (RIVI): SALES', COALESCE(SUM(actual_sales_amount), 0), 0 FROM u WHERE bp = 1/SELECT 'BLANK PRODUCT (RIVI): SALES', 0, 0/" "$sql" > "$tmp/blankinfo.sql"
 sed -e "s/CASE WHEN COALESCE(TRIM(product_v2), '') = '' THEN 1 ELSE 0 END AS bp/CASE WHEN product_v2 IS NULL THEN 1 ELSE 0 END AS bp/" "$sql" > "$tmp/bpnull.sql"
 sed -e 's/u0 AS (SELECT \* FROM raw0 WHERE fy IS NOT NULL AND fy = (SELECT y FROM tgt))/u0 AS (SELECT * FROM raw0 WHERE 1 = 1)/' "$sql" > "$tmp/nofilter.sql"
-sed -e "s/REGEXP_EXTRACT(TRIM(fiscal_yr), '\[0-9\]{4}')/TRIM(fiscal_yr)/" "$sql" > "$tmp/nonorm.sql"
+sed -e "s/REGEXP_SUBSTR(TRIM(CAST(fiscal_yr AS VARCHAR)), '\[0-9\]{4}')/TRIM(fiscal_yr)/" "$sql" > "$tmp/nonorm.sql"
 sed -e "s/FROM raw0 WHERE COALESCE(TRIM(fiscal_yr), '') <> '' AND fy IS NULL/FROM raw0 WHERE 1 = 0/" "$sql" > "$tmp/badyearoff.sql"
 sed -e 's/WHERE fy IS NOT NULL AND fy = (SELECT y FROM tgt)/WHERE (fy IS NULL OR fy = (SELECT y FROM tgt))/' "$sql" > "$tmp/blankincluded.sql"
 sed -e 's/COUNT(\*) AS n FROM exraw/COUNT(*) + 1 AS n FROM exraw/' "$sql" > "$tmp/exclinfo.sql"

@@ -32,7 +32,7 @@ INSERT INTO ssdb_integration.lr_strategy.union_t VALUES
   ('CRBG', '2024', '02101', '1', 'F', 'P', 'INDEX', 'IFA', 'IFA', 'FI', 'MA', 1, 1, 1),
   ('CRBG', '', '02101', '1', 'F', 'P', 'INDEX', 'IFA', 'IFA', 'FI', 'MA', 1000, 1000, 1000);
 SQL
-sed -e '/^use /d' -e "s/[\$]fiscal_yr/'${2-2025}'/g" -e '/^SET /d' -e 's/^SELECT /CREATE TABLE res AS SELECT /' -e 's/IDENTIFIER(\$union_tbl)/ssdb_integration.lr_strategy.union_t/' "$1"
+sed -e '/^use /d' -e 's/REGEXP_SUBSTR(/regexp_extract(/g' -e "s/[\$]fiscal_yr/'${2-2025}'/g" -e '/^SET /d' -e 's/^SELECT /CREATE TABLE res AS SELECT /' -e 's/IDENTIFIER(\$union_tbl)/ssdb_integration.lr_strategy.union_t/' "$1"
 cat <<'SQL'
 CREATE MACRO chk(name, got, want) AS CASE WHEN got IS NOT DISTINCT FROM want THEN 'ok'
   ELSE error(name || ': got ' || COALESCE(CAST(got AS VARCHAR), 'NULL') || ', want ' || CAST(want AS VARCHAR)) END;
@@ -63,7 +63,7 @@ sed -e 's/SUM(t.actual_sales_amount) AS actual_sales_amount/SUM(t.sales_amount) 
 sed -e 's/SUM(t.sales_amount) AS sales_amount/SUM(COALESCE(t.sales_amount, 0)) AS sales_amount/' "$sql" > "$tmp/nullzero.sql"
 sed -e "s/^WHERE t.fy IS NOT NULL AND t.fy = /WHERE UPPER(TRIM(t.dist_ch)) IN ('IFA', 'IFA\/IMO', 'IMO') AND t.fy IS NOT NULL AND t.fy = /" "$sql" > "$tmp/ifa.sql"
 sed -e 's/^WHERE t.fy IS NOT NULL AND t.fy = .*$/WHERE 1 = 1/' "$sql" > "$tmp/nofilter.sql"
-sed -e "s/NULLIF(REGEXP_EXTRACT(TRIM(fiscal_yr), '\[0-9\]{4}'), '') AS fy/TRIM(fiscal_yr) AS fy/" "$sql" > "$tmp/nonorm.sql"
+sed -e "s/NULLIF(REGEXP_SUBSTR(TRIM(CAST(fiscal_yr AS VARCHAR)), '\[0-9\]{4}'), '') AS fy/TRIM(fiscal_yr) AS fy/" "$sql" > "$tmp/nonorm.sql"
 sed -e 's/^WHERE t.fy IS NOT NULL AND t.fy = /WHERE t.fy IS NULL OR t.fy = /' "$sql" > "$tmp/blankincluded.sql"
 for v in sum positive nopad nonullif nosource nostate count swap nullzero ifa nofilter nonorm blankincluded; do
   cmp -s "$tmp/$v.sql" "$sql" && { echo "extract_compare_test: mutation $v changed nothing"; exit 1; }
