@@ -125,7 +125,7 @@ SCORE = os.path.join(ROOT, "tools", "looks", "score.py")
 
 def score_constant(name):
     import ast
-    for node in ast.parse(open(SCORE).read()).body:
+    for node in ast.parse(open(SCORE, encoding="utf-8").read()).body:
         if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == name for t in node.targets):
             return ast.literal_eval(node.value)
     raise KeyError(name)
@@ -153,7 +153,7 @@ def cached(name, build, cache: str = CACHE):
 
 def all_zctas() -> list:
     import gzip
-    with gzip.open(os.path.join(geo.REFERENCE_DIR, "zcta_reference.csv.gz"), "rt") as fh:
+    with gzip.open(os.path.join(geo.REFERENCE_DIR, "zcta_reference.csv.gz"), "rt", encoding="utf-8") as fh:
         return sorted({r["zcta"] for r in csv.DictReader(fh) if r["graph_vertex"] == "1"})
 
 
@@ -223,13 +223,13 @@ def main(argv=None):
     look = dict(title=a.title, footer=not a.no_footer)
     FAC = read_fac(a.fac)
     polys, st, gap = geometry(a.cache)
-    with open(os.path.join(a.run_dir, "districts.csv"), newline="") as fh:
+    with open(os.path.join(a.run_dir, "districts.csv"), newline="", encoding="utf-8") as fh:
         names = {r["district"]: r["district_name"] for r in csv.DictReader(fh)}
     owned = collections.defaultdict(lambda: collections.defaultdict(set))
     usd = collections.defaultdict(collections.Counter)
     by_cbsa = collections.Counter()
     filed = set()
-    with open(os.path.join(a.run_dir, "ledger.csv"), newline="") as fh:
+    with open(os.path.join(a.run_dir, "ledger.csv"), newline="", encoding="utf-8") as fh:
         for r in csv.DictReader(fh):
             if not r["district"]:
                 continue
@@ -241,7 +241,7 @@ def main(argv=None):
                 if r.get("cbsa"):
                     by_cbsa[r["cbsa"]] += m * FAC[r["current_channel"]]
     zst = {}
-    with open(os.path.join(a.run_dir, "ledger.csv"), newline="") as fh:
+    with open(os.path.join(a.run_dir, "ledger.csv"), newline="", encoding="utf-8") as fh:
         for r in csv.DictReader(fh):
             zst[r["zip_code"]] = r["state"]
     insets = [NYC] + ([CORRIDOR] if a.corridor else [])

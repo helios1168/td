@@ -110,7 +110,7 @@ def read(data):
         for r in csv.DictReader(f):
             if in_scen(r) and r["EST_SOURCE"] == EST and r["CHOICE"] == "READD":
                 d.readd[r["SEAT"]].add(r["HOLDER"])
-    with gzip.open(WH_PLAN, "rt", newline="") as f:
+    with gzip.open(WH_PLAN, "rt", encoding="utf-8", newline="") as f:
         d.wh_states = {r["STATE"] for r in csv.DictReader(f)} & set(STATES)
     d.rule = rule_table()
     return d

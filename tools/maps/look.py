@@ -203,7 +203,7 @@ def top_metros(weight: dict, areas: dict, n: int = METROS) -> list:
 def read_areas(path: str) -> dict:
     """{cbsa: (title, lon, lat)} from `reference/2025/areas.csv.gz` (the gazetteer's points)."""
     import gzip
-    with gzip.open(path, "rt", newline="") as fh:
+    with gzip.open(path, "rt", encoding="utf-8", newline="") as fh:
         return {r["geoid"]: (r["name"], float(r["lon"]), float(r["lat"])) for r in csv.DictReader(fh)
                 if r["layer"] == "cbsa" and r["lon"] and r["lat"]}
 
