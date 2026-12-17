@@ -4,11 +4,11 @@ Run on the owner's machine:  .\\tools\\ifa\\profile_extract.ps1 -File "C:\\Users
 THE EXTRACT HOLDS WHOLESALER NAMES AND SALES and stays on this machine: its name columns are never read.  The output is SAFE: data\\safe\\ifa\\extract_profile_<yyyy-mm-dd_hhmm>.csv has no name, and sales
 only as counts of non-zero rows and of rows where SALES_AMOUNT differs from ACTUAL_SALES_AMOUNT; opportunity dollars are allowed (owner, 2026-09-30 and 2026-10-01).  Columns: section, key, metric, value.
 It reports: the rows and which of the 18 columns are found; per FISCAL_YR, SOURCE, DIST_CH, NEW_DIST, CHANNEL and PRODUCT_V2 value the rows, the opportunity (once per cell, per source: the two estimates are never
-added) and the sales counts; the rows whose ZIP cannot be made five digits (LPAD(LEFT(TRIM, 5), 5, '0')) and the opportunity in them; and THE CELL-KEY CHECK: the extract lacks FIRM_KEY, FIRM_CRD, FILE_NEW_DIST and
-NEW_TERR_CHANNEL, which 10_ifa_zip_numbers.sql's cell key has, so the cell is (SOURCE, FISCAL_YR, ZIP5, CBD_ID, FIRM, PARENT, PRODUCT_V2, DIST_CH, NEW_DIST, CHANNEL) and 10's MAX of a cell's positive MM_OPP is the
-same number only when every cell's positive MM_OPP values are equal.  Cells where they are not, and the opportunity at stake (max - min summed), are reported for all rows and for the IFA family
-(DIST_CH IFA, IFA/IMO, IMO), and the pack REFUSES the extract while an IFA-family cell is unequal: the owner decides.  FISCAL_YR is normalised to its 4-digit year and every year is still reported
-(rows and opportunity), with `kept` (the pack's --fiscal-yr, default 2025) and `excluded` listed so the owner sees what is dropped; a non-blank FISCAL_YR with no 4-digit year STOPs."""
+added) and the sales counts; the rows whose ZIP cannot be made five digits (LPAD(LEFT(TRIM, 5), 5, '0')) and the opportunity in them; and CELL-KEY INFORMATION: the extract lacks FIRM_KEY, FIRM_CRD, FILE_NEW_DIST and
+NEW_TERR_CHANNEL, which 10_ifa_zip_numbers.sql's cell key has, so the reduced cell is (SOURCE, FISCAL_YR, ZIP5, CBD_ID, FIRM, PARENT, PRODUCT_V2, DIST_CH, NEW_DIST, CHANNEL).  Cells with unequal positive MM_OPP
+values, and the spread (max - min summed), are reported for all rows and for the IFA family (DIST_CH IFA, IFA/IMO, IMO) as information only: the pack no longer refuses them (owner, 2026-12-16: "an opportunity cell in
+this case will just be distribution chanel and zip, we don't need the others for this exercise"), it sums positive MM_OPP over rows by SOURCE, DIST_CH and ZIP.  FISCAL_YR is normalised to its 4-digit year and every
+year is still reported (rows and opportunity), with `kept` (the pack's --fiscal-yr, default 2025) and `excluded` listed so the owner sees what is dropped; a non-blank FISCAL_YR with no 4-digit year STOPs."""
 from __future__ import annotations
 
 import argparse
@@ -88,7 +88,7 @@ def profile(path: str, log=print, fiscal_yr: str = DEFAULT_FISCAL_YR):
             n, nz, df = dims[d][v]
             S += [(d, lab(v), "rows", n), (d, lab(v), "sales_nonzero_rows", nz), (d, lab(v), "sales_amount_differs_from_actual_rows", df)]
             S += [(d, lab(v), "opportunity_usd_" + (s or "blank_source"), round(o, 2)) for (vv, s), o in sorted(opp[d].items()) if vv == v]
-    refuses = uneq_fam > 0
+    refuses = X.bad_amounts > 0 or bad_year > 0       # unequal cells are information only: the pack sums positive MM_OPP by SOURCE, DIST_CH and ZIP
     S += [("zip", "", "rows_with_zip_not_five_digits", bad_zip), ("zip", "", "opportunity_usd_in_cells_with_zip_not_five_digits", round(bad_zip_opp, 2)),
           ("cell_key", "", "cells", len(keys)), ("cell_key", "", "cells_with_positive_mm_opp", len(cells)), ("cell_key", "", "cells_with_positive_mm_opp_ifa_family", fam_cells),
           ("cell_key", "", "cells_with_unequal_positive_mm_opp", uneq), ("cell_key", "", "unequal_cells_opportunity_at_stake_usd", round(stake, 2)),
@@ -97,9 +97,9 @@ def profile(path: str, log=print, fiscal_yr: str = DEFAULT_FISCAL_YR):
           ("fiscal_yr", "", "kept", target), ("fiscal_yr", "", "excluded", ", ".join("(blank)" if y == "" else y for y in sorted(years) if y != target) or "(none)"),
           ("fiscal_yr", "", "rows_with_no_four_digit_year", bad_year),
           ("flags", "", "more_than_one_fiscal_yr", "Y" if len(years) > 1 else "N"), ("flags", "", "fiscal_yr_values", len(years)),
-          ("flags", "", "amount_cells_not_numbers", X.bad_amounts), ("verdict", "", "pack_refuses_extract", "Y" if refuses or X.bad_amounts or bad_year else "N")]
+          ("flags", "", "amount_cells_not_numbers", X.bad_amounts), ("verdict", "", "pack_refuses_extract", "Y" if refuses else "N")]
     stopped = f"{bad_year:,} row(s) have a FISCAL_YR with no 4-digit year (e.g. 'FY'): fix the extract" if bad_year else ""
-    return X, S, refuses or X.bad_amounts > 0 or bad_year > 0, stopped
+    return X, S, refuses, stopped
 
 
 def csv_text(rows):
@@ -133,15 +133,12 @@ def main(argv=None, stamp=None, log=print) -> int:
     m = {(s, k, me): v for s, k, me, v in S}
     log(f"{X.rows:,} rows, {m['cell_key', '', 'cells']:,} cells; rows with a ZIP that is not five digits: {m['zip', '', 'rows_with_zip_not_five_digits']:,}; "
         f"kept: {m['fiscal_yr', '', 'kept']}, excluded: {m['fiscal_yr', '', 'excluded']}")
-    log(f"cell-key check: {m['cell_key', '', 'cells_with_unequal_positive_mm_opp']:,} cells with unequal positive MM_OPP (${m['cell_key', '', 'unequal_cells_opportunity_at_stake_usd']:,.2f} at stake), "
-        f"{m['cell_key', '', 'ifa_family_cells_with_unequal_positive_mm_opp']:,} of them IFA family (${m['cell_key', '', 'ifa_family_unequal_cells_opportunity_at_stake_usd']:,.2f})")
+    log(f"cell-key information (never a stop): {m['cell_key', '', 'cells_with_unequal_positive_mm_opp']:,} cells with unequal positive MM_OPP (${m['cell_key', '', 'unequal_cells_opportunity_at_stake_usd']:,.2f} spread max-min), "
+        f"{m['cell_key', '', 'ifa_family_cells_with_unequal_positive_mm_opp']:,} of them IFA family (${m['cell_key', '', 'ifa_family_unequal_cells_opportunity_at_stake_usd']:,.2f}); "
+        "the pack sums MM_OPP by source, DIST_CH and ZIP")
     if X.bad_amounts:
         log(f"STOP: {X.bad_amounts:,} amount cell(s) in MM_OPP, ACTUAL_SALES_AMOUNT or SALES_AMOUNT are not numbers: the pack refuses the extract until they are fixed")
         return 1
-    if refuses:
-        log("THE PACK WILL REFUSE THIS EXTRACT: an IFA-family cell has unequal positive MM_OPP values, so 10's MAX of a cell is a guess without its FIRM_KEY, FIRM_CRD, FILE_NEW_DIST and NEW_TERR_CHANNEL. The owner decides.")
-    else:
-        log("cell-key check passed for the IFA family: every cell's positive MM_OPP values are equal.")
     return 0
 
 

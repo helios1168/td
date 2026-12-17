@@ -7,10 +7,11 @@ sales_wholesaler_has_territory, territory_wholesaler_has_territory, and parent."
 THE FILE HOLDS WHOLESALER NAMES AND SALES: it stays on the owner's machine.  The two name columns are found (so a missing one is reported) and never read: no value of them is kept, printed or written.
 Formats: .xlsx (openpyxl, read only, rows streamed) or CSV UTF-8.  Headers are matched without case, spaces or underscores.
 
-`build_numbers` is 10_ifa_zip_numbers.sql in Python, rule for rule (the test feeds the SQL test's hand-worked rows to both).  Only fiscal year 2025 rows are kept by default (`norm_year`: 2025, '2025', 'FY2025', 2025.0, 'FY 2025'
-all read as 2025): rows of other years and blanks are excluded before any summing and sized in INFO rows; a non-blank FISCAL_YR with no 4-digit year stops.  The extract lacks FIRM_KEY, FIRM_CRD, FILE_NEW_DIST and NEW_TERR_CHANNEL, which 10's cell
-key has, so the cell key here is the reduced one (`cell_key`); 10 takes a cell's MAX positive MM_OPP, which equals the full key's only when every cell's positive MM_OPP values are equal: the check
-`IFA-FAMILY CELLS WITH UNEQUAL POSITIVE MM_OPP` is a MUST_BE_ZERO row, so the pack refuses an extract that has one until the owner decides."""
+`build_numbers` is 10_ifa_zip_numbers.sql in Python except for opportunity on the extract path (the test feeds the SQL test's hand-worked rows to both).  Owner, 2026-12-16: "an opportunity cell in this case
+will just be distribution chanel and zip, we don't need the others for this exercise": opportunity here is the SUM of positive MM_OPP over the extract's rows, per SOURCE x ZIP x DIST_CH, split RIVI/FIXED
+by PRODUCT_V2 (10's SQL keeps its full-key MAX).  Only fiscal year 2025 rows are kept by default (`norm_year`: 2025, '2025', 'FY2025', 2025.0, 'FY 2025' all read as 2025): rows of other years and blanks are
+excluded before any summing and sized in INFO rows; a non-blank FISCAL_YR with no 4-digit year stops.  The reduced cell key (`cell_key`) is only used for the INFO count of cells with more than one positive
+MM_OPP row (information only, never a stop), not to take a MAX."""
 from __future__ import annotations
 
 import collections
@@ -178,8 +179,18 @@ def key_flags(key):
             int(key[7].strip() == "" and nd.strip().upper() == "IFA"))
 
 
+REDUCED_KEY = "SOURCE, FISCAL_YR, ZIP, CBD_ID, FIRM, PARENT, PRODUCT_V2, DIST_CH, NEW_DIST, CHANNEL"
+REDUCED_COUNT = f"REDUCED CELLS ({REDUCED_KEY}) WITH MORE THAN ONE POSITIVE MM_OPP ROW"
+REDUCED_USD = f"MM_OPP IN REDUCED CELLS ({REDUCED_KEY}) WITH MORE THAN ONE POSITIVE MM_OPP ROW"
+
+
+def reduced_line(cells: int, usd: float, source: str) -> str:
+    """The INFO line for the pack log and the workbook Notes: information only, never a stop."""
+    return f"reduced cells ({REDUCED_KEY}) with more than one positive MM_OPP row: {cells:,}, ${usd:,.2f} ({source})"
+
+
 def add_cell(cells: dict, key, mm_opp):
-    """cells[key] = [max positive MM_OPP, min positive MM_OPP] (a row with no positive MM_OPP adds nothing)."""
+    """profile diagnostics: cells[key] = [max positive MM_OPP, min positive MM_OPP] (a row with no positive MM_OPP adds nothing)."""
     if mm_opp is not None and mm_opp > 0:
         c = cells.get(key)
         if c is None:
@@ -196,19 +207,25 @@ def unequal(c) -> bool:
 # ---------------------------------------------------------------- 10_ifa_zip_numbers.sql in Python
 
 def build_numbers(rows, opp_source: str = "CRBG", fiscal_yr: str = "2025"):
-    """The result of 10_ifa_zip_numbers.sql for `rows` (Row tuples): -> SimpleNamespace(header NUM_HEAD, body [[str]], rows, years [fiscal_yr seen], fiscal_yr kept), one ZIP row per five-digit ZIP
-    with IFA-family opportunity or sales of the kept year, then the CHECK rows, with 10's names and its MUST_BE_ZERO flags, plus the reduced-key check IFA-FAMILY CELLS WITH UNEQUAL POSITIVE MM_OPP (and its dollars, INFO).  Rules, as in 10:
-    FISCAL_YR is its 4-digit year (`norm_year`); only rows of that year are kept, before any summing, and INFO rows give the other years and blanks (rows, opportunity per source, sales); a non-blank FISCAL_YR with no 4-digit year STOPS;
+    """The result of 10_ifa_zip_numbers.sql for `rows` (Row tuples): -> SimpleNamespace(header NUM_HEAD, body [[str]], rows, years [fiscal_yr seen], fiscal_yr kept,
+    reduced_cells (count, USD, source) of reduced cells with more than one positive MM_OPP row), one ZIP row per five-digit ZIP with IFA-family opportunity or sales of the kept year, then the
+    CHECK rows, with 10's names and its MUST_BE_ZERO flags (none for the reduced cell key: that is INFO only now).  Rules: FISCAL_YR is its 4-digit year (`norm_year`); only rows of that year are kept, before
+    any summing, and INFO rows give the other years and blanks (rows, opportunity per source, sales); a non-blank FISCAL_YR with no 4-digit year STOPS;
     the IFA family is DIST_CH IFA, IFA/IMO or IMO (trimmed, upper case, never NEW_DIST); FI/IMO is out; FIXED = PRODUCT_V2 FIXED (trimmed, upper case), RIVI = the rest, a blank included;
-    opportunity once per cell (the MAX positive MM_OPP), per source, CRBG and EQH never added; sales = ACTUAL_SALES_AMOUNT summed, both sources, every row once; IFA/IMO is sales only."""
+    opportunity is SUM(MM_OPP) over the positive rows, per source, CRBG and EQH never added (the extract path sums by SOURCE x ZIP x DIST_CH, split RIVI/FIXED by PRODUCT_V2; no reduced-cell MAX);
+    sales = ACTUAL_SALES_AMOUNT summed, both sources, every row once; IFA/IMO is sales only."""
     osrc = opp_source.strip().upper()
     target = norm_year(fiscal_yr)
     if not target:
         raise Stop(f"fiscal year {fiscal_yr!r} has no 4-digit year")
-    cells, n_rows, years = {}, 0, set()
-    ex_rows, ex_cells, ex_sales = collections.defaultdict(int), {}, collections.defaultdict(float)
+    pos_rows, n_rows, years = collections.defaultdict(lambda: [0, 0.0]), 0, set()       # reduced cell key -> [positive rows of the counted source, their MM_OPP]
+    ex_rows, ex_opp, ex_sales = collections.defaultdict(int), collections.defaultdict(float), collections.defaultdict(float)
     sums = collections.defaultdict(float)       # sales totals: 'all', 'fixed', 'imo', 'CRBG', 'EQH', 'blank', 'IFA', 'IFA/IMO', 'IMO', 'fimo', 'nul'; and the no-ZIP parts under 'nz_'
+    z = collections.defaultdict(lambda: [0.0] * 7)      # zip -> CRBG, EQH, CRBG FIXED, EQH FIXED, sales, sales FIXED, sales IMO
     zs = collections.defaultdict(lambda: [0.0, 0.0, 0.0])        # zip -> sales, fixed, imo
+    opp = collections.defaultdict(float)                # per tie measure: the family opportunity summed over rows, all, and the no-ZIP part under 'nz_'
+    outside = collections.defaultdict(float)
+    left = collections.defaultdict(float)
     other_source = label_bad = opp_on_imo = nozip_rows = 0
     for r in rows:
         n_rows += 1
@@ -221,24 +238,48 @@ def build_numbers(rows, opp_source: str = "CRBG", fiscal_yr: str = "2025"):
         if yr != target:
             ex_rows[yr] += 1
             if fam:
-                add_cell(ex_cells, key, r.mm_opp)
                 ex_sales[yr] += r.actual_sales_amount
+                if r.mm_opp is not None and r.mm_opp > 0 and key[0] in ("CRBG", "EQH"):
+                    ex_opp[(yr, key[0])] += r.mm_opp
             continue
         dc, src, amt = key[7].strip().upper(), key[0], r.actual_sales_amount
         zok = zip_ok(key[2])
-        live = (r.mm_opp is not None and r.mm_opp > 0) or amt != 0
+        pos = r.mm_opp is not None and r.mm_opp > 0
+        live = pos or amt != 0
         if "IMO" in dc and dc not in ("IMO", "IFA/IMO", "FI/IMO") and live:
             label_bad += 1
-        if imo and r.mm_opp is not None and r.mm_opp > 0:
+        if imo and pos:
             opp_on_imo += 1
-        if fam or fimo or nul:
-            add_cell(cells, key, r.mm_opp)
+        if pos:
+            if fimo:
+                left["fimo_" + src] += r.mm_opp
+            if nul:
+                left["nul_" + src] += r.mm_opp
         if fimo and amt:
             sums["fimo"] += amt
         if nul and amt:
             sums["nul"] += amt
         if not fam:
             continue
+        if pos:
+            if zok:
+                z[key[2]]      # a ZIP row for every family row with positive opportunity, whatever its source (10's `zo`)
+            if src == osrc:
+                pr = pos_rows[key]
+                pr[0] += 1
+                pr[1] += r.mm_opp
+            if src in ("CRBG", "EQH"):
+                for m, on in ((src, 1), (src + "_FIXED", fx)):
+                    if on:
+                        opp[m] += r.mm_opp
+                        if zok:
+                            z[key[2]][("CRBG", "EQH").index(src) + (2 if m.endswith("FIXED") else 0)] += r.mm_opp
+                        else:
+                            opp["nz_" + m] += r.mm_opp
+                if bp:
+                    opp["blank_" + src] += r.mm_opp
+                if key[9].strip() != "" and key[9].strip().upper() not in ("NATIONAL", "WH", "FI"):
+                    outside[src] += r.mm_opp
         if src not in ("CRBG", "EQH") and live:
             other_source += 1
         if not zok and live:
@@ -255,41 +296,8 @@ def build_numbers(rows, opp_source: str = "CRBG", fiscal_yr: str = "2025"):
                 a[0] += amt
                 a[1] += amt if fx else 0.0
                 a[2] += amt if imo else 0.0
-    z = collections.defaultdict(lambda: [0.0] * 7)      # zip -> CRBG, EQH, CRBG FIXED, EQH FIXED, sales, sales FIXED, sales IMO
-    opp = collections.defaultdict(float)                # per tie measure: the family cells' opportunity, all, and the no-ZIP part under 'nz_'
-    outside = collections.defaultdict(float)
-    left = collections.defaultdict(float)
-    unequal_cells, stake = 0, 0.0
-    for key, c in cells.items():
-        fam, imo, fimo, fx, bp, nul = key_flags(key)
-        src, zok, o = key[0], zip_ok(key[2]), c[0]
-        if fimo:
-            left["fimo_" + src] += o
-        if nul:
-            left["nul_" + src] += o
-        if not fam:
-            continue
-        if zok:
-            z[key[2]]      # a ZIP row for every cell of the family with opportunity, whatever its source (10's `zo`)
-        if unequal(c):
-            unequal_cells += 1
-            stake += c[0] - c[1]
-        if src in ("CRBG", "EQH"):
-            for m, on in ((src, 1), (src + "_FIXED", fx)):
-                if on:
-                    opp[m] += o
-                    if zok:
-                        z[key[2]][("CRBG", "EQH").index(src) + (2 if m.endswith("FIXED") else 0)] += o
-                    else:
-                        opp["nz_" + m] += o
-            if bp:
-                opp["blank_" + src] += o
-            if key[9].strip() != "" and key[9].strip().upper() not in ("NATIONAL", "WH", "FI"):
-                outside[src] += o
-    ex_opp = collections.defaultdict(float)
-    for key, c in ex_cells.items():
-        if key[0] in ("CRBG", "EQH"):
-            ex_opp[(key[1], key[0])] += c[0]
+    multi = [v for v in pos_rows.values() if v[0] > 1]
+    reduced_cells = (len(multi), round(float(sum(v[1] for v in multi)), 2), osrc)
     for k, (s, sf, si) in zs.items():
         z[k][4:7] = [s, sf, si]
     zr = {k: v for k, v in z.items()}
@@ -302,10 +310,9 @@ def build_numbers(rows, opp_source: str = "CRBG", fiscal_yr: str = "2025"):
             ("SALES_FIXED", S("zfixed") + S("nz_fixed"), tot(5), S("nz_fixed")), ("SALES_CRBG", S("zCRBG") + S("nz_CRBG"), S("zCRBG"), S("nz_CRBG")),
             ("SALES_EQH", S("zEQH") + S("nz_EQH"), S("zEQH"), S("nz_EQH")), ("SALES_IMO", S("zimo") + S("nz_imo"), tot(6), S("nz_imo"))]
     checks = [("OPP_SOURCE IS NOT CRBG OR EQH", 0 if osrc in ("CRBG", "EQH") else 1, 1), ("ROWS OF A SOURCE OTHER THAN CRBG OR EQH", other_source, 1),
-              ("DIST_CH LABELS WITH IMO NOT HANDLED", label_bad, 1), ("OPPORTUNITY ON AN IFA/IMO OR IMO ROW", opp_on_imo, 1),
-              ("IFA-FAMILY CELLS WITH UNEQUAL POSITIVE MM_OPP (REDUCED CELL KEY)", unequal_cells, 1)]
+              ("DIST_CH LABELS WITH IMO NOT HANDLED", label_bad, 1), ("OPPORTUNITY ON AN IFA/IMO OR IMO ROW", opp_on_imo, 1)]
     checks += [tie(*t) for t in ties]
-    checks += [info("IFA-FAMILY UNEQUAL CELLS: MM_OPP AT STAKE (MAX - MIN SUMMED)", round(stake, 2)), info("ZIP ROWS", len(z)),
+    checks += [info(f"{REDUCED_COUNT}: {osrc}", reduced_cells[0]), info(f"{REDUCED_USD}: {osrc}", reduced_cells[1]), info("ZIP ROWS", len(z)),
                info("ROWS WITH NO USABLE ZIP (NULL OR NOT FIVE DIGITS), WITH OPPORTUNITY OR SALES", nozip_rows)]
     checks += [info("NO USABLE ZIP: " + t[0], t[3]) for t in ties]
     checks += [info(n, tot(i)) for n, i in (("TOTAL MM_OPP_CRBG", 0), ("TOTAL MM_OPP_EQH", 1), ("TOTAL MM_OPP_CRBG_FIXED", 2), ("TOTAL MM_OPP_EQH_FIXED", 3), ("TOTAL SALES", 4), ("TOTAL SALES_FIXED", 5), ("TOTAL SALES_IMO", 6))]
@@ -322,4 +329,4 @@ def build_numbers(rows, opp_source: str = "CRBG", fiscal_yr: str = "2025"):
     pick = {"CRBG": 0, "EQH": 1}.get(osrc)
     body = [["ZIP", k, osrc, "" if pick is None else num(v[pick]), *(num(x) for x in v), "", "", ""] for k, v in sorted(zr.items())]
     body += [["CHECK", "", "", "", "", "", "", "", "", "", "", n, num(v), str(m)] for n, v, m in checks]
-    return SimpleNamespace(header=NUM_HEAD, body=body, rows=n_rows, years=sorted(years), fiscal_yr=target)
+    return SimpleNamespace(header=NUM_HEAD, body=body, rows=n_rows, years=sorted(years), fiscal_yr=target, reduced_cells=reduced_cells)

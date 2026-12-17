@@ -214,9 +214,11 @@ def read_numbers(path: str, opp_source: str | None = None, fiscal_yr: str = "202
 
 
 def read_extract_numbers(path: str, opp_source: str | None = None, log=print, fiscal_yr: str = "2025"):
-    """The teammates' extract (tools/ifa/extract.py) as the numbers: `ex.build_numbers` is 10_ifa_zip_numbers.sql in Python, and its table goes through the same `parse_numbers` as 10's file, so every MUST_BE_ZERO
-    check refuses it the same way (a cell with unequal positive MM_OPP among them: the extract lacks 10's full cell key, owner to decide).  Only fiscal year `fiscal_yr` (default 2025: its 4-digit year found in the
-    value) is kept; a non-blank FISCAL_YR with no 4-digit year STOPs.  N.origin says where the numbers came from; N.years the normalised FISCAL_YR values seen; N.fiscal_yr the kept year."""
+    """The teammates' extract (tools/ifa/extract.py) as the numbers: `ex.build_numbers` follows 10_ifa_zip_numbers.sql except opportunity (owner, 2026-12-16: "an opportunity cell in this case will just be
+    distribution chanel and zip, we don't need the others for this exercise"): it sums positive MM_OPP over rows by SOURCE, DIST_CH and ZIP instead of 10's reduced-cell MAX.  Its table goes through the same
+    `parse_numbers` as 10's file, so every MUST_BE_ZERO check refuses it the same way (the reduced cell key is INFO only, never a stop).  Only fiscal year `fiscal_yr` (default 2025: its 4-digit year found in the
+    value) is kept; a non-blank FISCAL_YR with no 4-digit year STOPs.  N.origin says where the numbers came from; N.years the normalised FISCAL_YR values seen; N.fiscal_yr the kept year; N.reduced_cells is
+    (count, USD, source) of reduced cells with more than one positive MM_OPP row, for the pack log and workbook Notes."""
     try:
         X, rows = ex.open_extract(path, log)
         ex.need(X, ex.PACK_FIELDS)
@@ -227,6 +229,7 @@ def read_extract_numbers(path: str, opp_source: str | None = None, log=print, fi
         raise Stop(f"{path}: {X.bad_amounts:,} amount cell(s) in MM_OPP, ACTUAL_SALES_AMOUNT or SALES_AMOUNT are not numbers: fix them in the extract (nothing is guessed)")
     N = parse_numbers(T.header, T.body, X.name, opp_source)
     N.origin, N.years, N.rows, N.fiscal_yr = f"the extract {X.name}, {T.rows:,} rows", T.years, T.rows, T.fiscal_yr
+    N.reduced_cells = T.reduced_cells
     return N
 
 
@@ -665,8 +668,9 @@ def footer(fig, opp_source, N, watermark):
         msg = "Opportunity and sales: numbers not loaded (ZIP counts only). "
         tail = "SCREEN ONLY: names, do not send."
     else:
+        opp_line = (f"Opportunity: the sum of MM_OPP by source, DIST_CH and ZIP ({opp_source} estimate). " if getattr(N, "origin", "") else f"Opportunity: the {opp_source} estimate only. ")
         msg = ("Dollars in millions ($MM), accounting format: $ first, two decimals, a negative in parentheses. RIVI = every product except FIXED (a blank product is RIVI). "
-               f"Opportunity: the {opp_source} estimate only. CRBG and EQH are two estimates of the same market and are never added. "
+               f"{opp_line}CRBG and EQH are two estimates of the same market and are never added. "
                "Sales: all of them in the ZIP, both sources, whoever sold them, so a ZIP's whole book moves with the ZIP. "
                "IFA = DIST_CH IFA, IFA/IMO = DIST_CH IFA/IMO or IMO, IFA + IFA/IMO = Total (sales only: opportunity has no IFA/IMO split); FI/IMO is not in the pack. "
                "A sum over people counts a ZIP held by two people for each of them: the Reconciliation page. ")
@@ -1119,9 +1123,12 @@ def notes_rows(N, opp_source, when, rec=None):
     return [["Note"],
             ["SCREEN ONLY: this workbook holds names" + (" and sales" if N else "") + ". Do not send it."],
             [f"Built {when} by tools/ifa/ifa_transition.py. The numbers are the script's: Copilot or anyone else only writes words around them."],
-            [(f"Opportunity is the {src} estimate only. CRBG and EQH are two estimates of the same market and are never added." if N else "Numbers not loaded: ZIP counts only, no opportunity or sales.")],
-            *([[f"Numbers from {N.origin} (tools/ifa/extract.py builds 10_ifa_zip_numbers.sql's per-ZIP numbers from it, rule for rule), not from Snowflake's sales_opp; "
+            [(f"Opportunity: the sum of MM_OPP by source, DIST_CH and ZIP ({src} estimate). CRBG and EQH are two estimates of the same market and are never added."
+              if N and getattr(N, "origin", "") else (f"Opportunity is the {src} estimate only. CRBG and EQH are two estimates of the same market and are never added."
+                                                       if N else "Numbers not loaded: ZIP counts only, no opportunity or sales."))],
+            *([[f"Numbers from {N.origin} (tools/ifa/extract.py builds the per-ZIP numbers from it, summing MM_OPP by source, DIST_CH and ZIP; 10_ifa_zip_numbers.sql's sales and checks), not from Snowflake's sales_opp; "
                 f"fiscal year {getattr(N, 'fiscal_yr', '') or '2025'} only."]] if N and getattr(N, "origin", "") else []),
+            *([[ex.reduced_line(*N.reduced_cells)]] if N and getattr(N, "origin", "") else []),
             *([[f"Numbers: fiscal year {getattr(N, 'fiscal_yr', '') or '2025'} only."]] if N and not getattr(N, "origin", "") else []),
             ["Sales are all of the family's sales in the ZIP, both sources added (actual dollars), whoever sold them: a ZIP's whole IFA sales book moves with the ZIP. Dollars (accounting format), not millions."],
             ["RIVI = every product except FIXED (a blank product is RIVI); Fixed = PRODUCT_V2 FIXED; Total = both. In sales, IFA = DIST_CH IFA, IFA/IMO = DIST_CH IFA/IMO or IMO, IFA + IFA/IMO = Total. "
@@ -1219,6 +1226,7 @@ def run(file, numbers_path=None, out_root=None, geo_dir=None, geo=None, watermar
     if extract_path:      # owner, 2026-12-16: the extract instead of the Snowflake table; -Extract replaces -Numbers
         N = read_extract_numbers(extract_path, opp_source, log, target)
         log(f"numbers: {len(N.opp):,} ZIPs from {N.origin} ({os.path.abspath(extract_path)}), opportunity {N.source}, fiscal year {N.fiscal_yr}")
+        log(ex.reduced_line(*N.reduced_cells))
     elif numbers_path and os.path.exists(numbers_path):
         N = read_numbers(numbers_path, opp_source, target)
         log(f"numbers: {len(N.opp):,} ZIPs from {os.path.abspath(numbers_path)}, opportunity {N.source}, fiscal year {N.fiscal_yr}")
