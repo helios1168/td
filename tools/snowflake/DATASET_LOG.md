@@ -2359,3 +2359,16 @@ Owner, 2026-12-16: "an opportunity cell in this case will just be distribution c
 - **No refusal on the reduced cell key:** the MUST_BE_ZERO check is gone from the builder and from `profile_extract.py`'s verdict (`pack_refuses_extract` is Y only for a non-numeric amount or a FISCAL_YR with no 4-digit year). Replaced by an INFO line, logged by the pack and shown in the workbook Notes: `reduced cells (SOURCE, FISCAL_YR, ZIP, CBD_ID, FIRM, PARENT, PRODUCT_V2, DIST_CH, NEW_DIST, CHANNEL) with more than one positive MM_OPP row: N, $X (CRBG)` (count and summed MM_OPP of those reduced cells for the counted source, family rows only; information only, never a stop). `profile_extract.py` keeps its reduced-cell diagnostics as information.
 - **Footer and workbook Notes:** for the extract path they say "Opportunity: the sum of MM_OPP by source, DIST_CH and ZIP (CRBG estimate)"; the 10-file path keeps its MAX wording.
 - **Tests:** `tests/test_ifa_extract.py` keeps 10's hand-worked fixture for everything, asserts the summed values where a cell's opportunity is repeated on several rows (02101 CRBG cbd 1: 100 on two rows -> 200; 02108 CRBG cbd 4: 60 and 50 -> 150; 03007: 25 on three rows -> 75; 2024 excluded 13 + 15 -> 28; FY2025/2025.0/FY 2025 10 x 3 -> 30), asserts the new INFO line is in the pack log and Notes, and updates the mutations; `tests/test_ifa_transition.py` unchanged and green.
+
+### 2026-12-16: the IFA pack: owner rulings on the extract numbers, the 769 ZIPs, the division rule and Kept in the area tables (tools/ifa/ifa_transition.py, tests/test_ifa_transition.py, docs/CODE_MAP.md)
+
+Owner rulings, 2026-12-16, each quoted:
+- **Extract numbers:** "ok its fine lets just go with what's in the extract". The pack uses the `-Extract` numbers; the extract's CRBG FY2025 opportunity is $65,115.0MM held once vs Snowflake 10's $75,195.7MM, Fixed $6,527.9MM vs $11,267.6MM. The gap is accepted, not explained.
+- **769 ZIPs with no new holder ($3,339.7MM extract opportunity):** "Intended, leave as is".
+- **Division rule (division holding most of a person's new opportunity, ties by home state):** "Keep it". It is now the owner's rule, not the session's default.
+- **Region and division page tables:** "Add Kept to the tables". The cover stays as built (no "New source" line).
+
+What changed:
+- **Area tables (`area_page`):** the Opportunity $MM and Sales $MM column groups are Current, Kept, Gained, Lost, New, Net in the owner's order (`STEP_KEYS` then `net`), for every person row and the Total row; the ZIPs group stays Current, New. `AREA_W` and `AREA_HEAD` add the Kept column, the group-label spans cover six columns each, and the bold Net column and its thin rule are at columns 8 and 14. The Total row's Kept is now the real sum (it was set to New). The person page and the cover are unchanged.
+- **Docs:** `assign_areas`' docstring gives the owner's rule (`"Keep it"`), and `docs/CODE_MAP.md` records the owner's rule and the area tables' columns.
+- Tests: `tests/test_ifa_transition.py::test_area_pages_by_hand` checks a Kept header in each group, each person's Kept against `p.tot["KEPT"]`, Current = Kept + Lost and New = Kept + Gained on every row, and the Total row's Current = Kept + Lost.

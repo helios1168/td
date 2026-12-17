@@ -334,7 +334,7 @@ def division_name(raw: str) -> str:
 
 
 def assign_areas(people, L, N, state_div):
-    """Sets p.division and p.region.  RULE (the session's default): a person belongs to the division that holds the most of their NEW-territory opportunity (their ZIPs' state, `L.state`, in the division
+    """Sets p.division and p.region.  RULE (the owner's, 2026-12-16: "Keep it"): a person belongs to the division that holds the most of their NEW-territory opportunity (their ZIPs' state, `L.state`, in the division
     of `state_div` {state: division}); ties, and a person with no opportunity there, by the number of their new ZIPs, then by the division of their home state; a person with no new territory (no page) is
     placed by their current territory the same way.  Still tied: the first in Census order.  No ZIP in a CONUS state: the home state's division, else OTHER."""
     order = [d for _, d in DIVISIONS]
@@ -989,14 +989,14 @@ def area_map(fig, rect, states, people, colour, geo, fill, zip_outlines=False, c
     return drawn, stars
 
 
-AREA_W = [1.0, 0.3, 0.3] + [0.46, 0.46, 0.46, 0.46, 0.5] * 2      # Person, ZIPs (Current, New), Opportunity and Sales (Current, Gained, Lost, New, Net)
-AREA_HEAD = ["Person", "Current", "New"] + ["Current", "Gained", "Lost", "New", "Net"] * 2
+AREA_W = [0.95, 0.3, 0.3] + [0.4, 0.38, 0.38, 0.38, 0.38, 0.46] * 2      # Person, ZIPs (Current, New), Opportunity and Sales (Current, Kept, Gained, Lost, New, Net)
+AREA_HEAD = ["Person", "Current", "New"] + ["Current", "Kept", "Gained", "Lost", "New", "Net"] * 2
 CAVEAT = "Current totals count a ZIP held today by two people (a CRBG and an EQH holder) for each holder: see the reconciliation page."
 
 
 def area_page(kind, name, region, groups, geo, fill_new, N, opp_source, watermark, when, zip_outlines=False, everyone=()):
     """One page for a region (`groups` = [(division, people)]) or a division (one group): the map of the area with each person's NEW territory in a colour, the table beside it (one row per person: ZIPs
-    current and new, opportunity and sales current, gained, lost, new and net, a total row)."""
+    current and new, opportunity and sales current, kept, gained, lost, new and net, a total row)."""
     fig = new_fig()
     loaded = N is not None
     people = [p for _, ps in groups for p in ps]
@@ -1023,14 +1023,13 @@ def area_page(kind, name, region, groups, geo, fill_new, N, opp_source, watermar
             T = p.tot
             r = [p.name if len(p.name) <= 17 else p.name[:16] + "…", cnt(T["CURRENT"][ZIPS]), cnt(T["NEW"][ZIPS])]
             if loaded:
-                cols = [T[k] for k in ("CURRENT", "GAINED", "LOST", "NEW")] + [net(T)]
+                cols = [T[k] for k in STEP_KEYS] + [net(T)]
                 r += [acct(t[OPP]) for t in cols] + [acct(t[SAL]) for t in cols]
             rows.append(r)
-    tot = {k: tuple(map(sum, zip(*([ZERO] + [p.tot[k] for p in people])))) if loaded else (sum(p.tot[k][ZIPS] for p in people),) + (None,) * 5 for k in ("CURRENT", "GAINED", "LOST", "NEW")}
-    tot["KEPT"] = tot["NEW"]    # unused by net(); net() needs GAINED and LOST only
+    tot = {k: tuple(map(sum, zip(*([ZERO] + [p.tot[k] for p in people])))) if loaded else (sum(p.tot[k][ZIPS] for p in people),) + (None,) * 5 for k in STEP_KEYS}
     r = ["Total", cnt(tot["CURRENT"][ZIPS]), cnt(tot["NEW"][ZIPS])]
     if loaded:
-        cols = [tot[k] for k in ("CURRENT", "GAINED", "LOST", "NEW")] + [net(tot)]
+        cols = [tot[k] for k in STEP_KEYS] + [net(tot)]
         r += [acct(t[OPP]) for t in cols] + [acct(t[SAL]) for t in cols]
     rows.append(r)
     bold.add(len(rows) - 1)
@@ -1038,11 +1037,11 @@ def area_page(kind, name, region, groups, geo, fill_new, N, opp_source, watermar
     row_h = min(0.19, (7.25 - y0) / (len(rows) + 1.6))
     size = 6 if row_h >= 0.14 else 5.2
     if loaded:
-        for a, b, label in ((1, 3, "ZIPs"), (3, 8, "Opportunity $MM"), (8, 13, "Sales $MM")):
+        for a, b, label in ((1, 3, "ZIPs"), (3, 9, "Opportunity $MM"), (9, 15, "Sales $MM")):
             text(fig, x + (sum(w[:a]) + sum(w[:b])) / 2, y0 - 0.17, label, 7, VIOLET, "center", weight="bold")
     else:
         text(fig, x, y0 - 0.17, "Opportunity and sales: numbers not loaded", 7, BLACK60, style="italic")
-    y = table(fig, x, y0, w, rows, head=AREA_HEAD[:len(w)], row_h=row_h, size=size, bold=bold, bold_cols={7, 12} if loaded else (), rule=(7, 12) if loaded else (), swatch=swatch, shade=shade)
+    y = table(fig, x, y0, w, rows, head=AREA_HEAD[:len(w)], row_h=row_h, size=size, bold=bold, bold_cols={8, 14} if loaded else (), rule=(8, 14) if loaded else (), swatch=swatch, shade=shade)
     for k, ln in enumerate(textwrap.wrap(CAVEAT, 100)):
         text(fig, x, y + 0.15 + k * 0.13, ln, 6, BLACK60, style="italic")
     footer(fig, opp_source, N, watermark)

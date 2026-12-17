@@ -638,16 +638,28 @@ def test_cover_totals_and_each_persons_net_by_hand():
 
 
 def test_area_pages_by_hand():
-    """A division page: one row per person (ZIPs current, new; opportunity and sales current, gained, lost, new, net) and a total row, worked out from NUMBERS; a region page adds the division's row."""
+    """A division page: one row per person (ZIPs current, new; opportunity and sales current, kept, gained, lost, new, net) and a total row, worked out from NUMBERS; a region page adds the division's row."""
     L, N, by = people()
     ps = sorted(by.values(), key=lambda p: p.name.casefold())
     rows = lambda fig: {r[0]: r[1:] for r in fig_rows(fig) if r and r[0] in [*by, "Total", "Pacific"]}
     w = lambda *v: [f"${x:,.2f}" if x >= 0 else f"$({-x:,.2f})" for x in v]
     div = it.area_page("division", "Pacific", "West", [("Pacific", ps)], fake_geo(), None, N, "CRBG", "", "when")
     r = rows(div)
-    assert r[B] == ["2", "2"] + w(70, 50, 40, 80, 10) + w(44.00, 3.21, 43.22, 3.99, -40.01)
-    assert r[NEW] == ["0", "1"] + w(0, 7, 0, 7, 7) + w(0, 77.77, 0, 77.77, 77.77) and r[G] == ["1", "0"] + w(20, 0, 20, 0, -20) + w(24.69, 0, 24.69, 0, -24.69)
-    assert r["Total"] == ["10", "8"] + w(455, 117, 260, 312, -143) + w(205.50, 148.89, 126.83, 227.56, 22.06)
+    assert r[B] == ["2", "2"] + w(70, 30, 50, 40, 80, 10) + w(44.00, 0.78, 3.21, 43.22, 3.99, -40.01)
+    assert r[NEW] == ["0", "1"] + w(0, 0, 7, 0, 7, 7) + w(0, 0, 77.77, 0, 77.77, 77.77) and r[G] == ["1", "0"] + w(20, 0, 0, 20, 0, -20) + w(24.69, 0, 0, 24.69, 0, -24.69)
+    assert r["Total"] == ["10", "8"] + w(455, 195, 117, 260, 312, -143) + w(205.50, 78.67, 148.89, 126.83, 227.56, 22.06)
+    # a Kept column in each of the Opportunity and Sales groups (owner, 2026-12-16: "Add Kept to the tables"), from p.tot["KEPT"]; Current = Kept + Lost and New = Kept + Gained on every row, Total included
+    assert it.AREA_HEAD == ["Person", "Current", "New"] + ["Current", "Kept", "Gained", "Lost", "New", "Net"] * 2
+    assert [t.get_text() for t in div.texts].count("Kept") == 2
+    for p in ps:
+        row = r[p.name]
+        assert row[3] == it.acct(p.tot["KEPT"][it.OPP]) and row[9] == it.acct(p.tot["KEPT"][it.SAL]), (p.name, row)
+    for row in [r[name] for name in [*by, "Total"]]:
+        v = [it.acct_value(c) for c in row]
+        for a in (2, 8):
+            assert abs(v[a] - (v[a + 1] + v[a + 3])) < 0.0101 and abs(v[a + 4] - (v[a + 1] + v[a + 2])) < 0.0101 and abs(v[a + 5] - (v[a + 4] - v[a])) < 0.0101, row
+    tot = r["Total"]
+    assert it.acct_value(tot[2]) == it.acct_value(tot[3]) + it.acct_value(tot[5]) and it.acct_value(tot[8]) == it.acct_value(tot[9]) + it.acct_value(tot[11])
     text = " ".join(t.get_text() for t in div.texts)
     assert "for each holder" in text and "reconciliation page" in text and "Opportunity $MM" in text and "Sales $MM" in text and "6 people" in text
     reg = it.area_page("region", "West", "West", [("Pacific", ps)], fake_geo(), None, N, "CRBG", "", "when")
