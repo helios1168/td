@@ -135,13 +135,13 @@ def test_blank_and_zero_rule():
 
 
 def impact_table(fig):
-    """{'Opportunity RIVI': [Current, Kept, Gained, Lost, New, Net], ..., 'Sales of which IFA': ..., 'ZIPs': ...} read off a person page, top to bottom."""
+    """{'Opportunity RIVI': [Current, Kept, Gained, Lost, New, Net], ..., 'Sales IFA': ..., 'Sales IFA/IMO': ..., 'ZIPs': ...} read off a person page, top to bottom."""
     out, group = {}, ""
     for r in fig_rows(fig):
         lab = r[0].strip() if r else ""
         if lab in ("Opportunity", "Sales"):
             group = lab
-        elif lab in ("RIVI", "Fixed", "Total") or lab.startswith("of which"):
+        elif lab in ("RIVI", "Fixed", "Total", "IFA", "IFA/IMO"):
             out[f"{group} {lab}"] = r[1:]
         elif lab == "ZIPs" and len(r) == 7:
             out["ZIPs"] = r[1:]
@@ -195,28 +195,32 @@ def test_accounting_format():
 
 
 def test_person_page_table_transposed_by_hand():
-    """Opportunity (RIVI, Fixed, Total), Sales (RIVI, Fixed, Total, of which IFA, of which IFA/IMO) and ZIPs on the rows, Current, Kept, Gained, Lost, New, Net on the columns (owner, 2026-12-16), worked out
+    """Opportunity (RIVI, Fixed, Total), Sales (RIVI, Fixed, Total, IFA, IFA/IMO) and ZIPs on the rows, Current, Kept, Gained, Lost, New, Net on the columns (owner, 2026-12-16), worked out
     for Blixt from NUMBERS: kept 33333, gained 22222, lost 77777; K = $10,000, so 4,322K = $43.22MM."""
     L, N, by = people()
     fig = it.person_page(by[B], fake_geo(), N, "CRBG", "")
     t = impact_table(fig)
-    assert list(t) == ["Opportunity RIVI", "Opportunity Fixed", "Opportunity Total", "Sales RIVI", "Sales Fixed", "Sales Total", "Sales of which IFA", "Sales of which IFA/IMO", "ZIPs"]
+    assert list(t) == ["Opportunity RIVI", "Opportunity Fixed", "Opportunity Total", "Sales RIVI", "Sales Fixed", "Sales Total", "Sales IFA", "Sales IFA/IMO", "ZIPs"]
     assert t["Opportunity RIVI"] == ["$60.00", "$30.00", "$45.00", "$30.00", "$75.00", "$15.00"]        # total - fixed: current 70 - 10, kept 30 - 0, gained 50 - 5, lost 40 - 10, new 80 - 5
     assert t["Opportunity Fixed"] == ["$10.00", "$0.00", "$5.00", "$10.00", "$5.00", "$(5.00)"]
     assert t["Opportunity Total"] == ["$70.00", "$30.00", "$50.00", "$40.00", "$80.00", "$10.00"]
     assert t["Sales Total"] == ["$44.00", "$0.78", "$3.21", "$43.22", "$3.99", "$(40.01)"]
     assert t["Sales Fixed"] == ["$3.30", "$0.08", "$0.21", "$3.22", "$0.29", "$(3.01)"]
     assert t["Sales RIVI"] == ["$40.70", "$0.70", "$3.00", "$40.00", "$3.70", "$(37.00)"]
-    assert t["Sales of which IFA"] == ["$40.78", "$0.78", "$3.00", "$40.00", "$3.78", "$(37.00)"]       # IFA = total - IFA/IMO
-    assert t["Sales of which IFA/IMO"] == ["$3.22", "$0.00", "$0.21", "$3.22", "$0.21", "$(3.01)"]
+    assert t["Sales IFA"] == ["$40.78", "$0.78", "$3.00", "$40.00", "$3.78", "$(37.00)"]       # IFA = total - IFA/IMO
+    assert t["Sales IFA/IMO"] == ["$3.22", "$0.00", "$0.21", "$3.22", "$0.21", "$(3.01)"]
     assert t["ZIPs"] == ["2", "1", "1", "1", "2", "0"]
+    # owner, 2026-12-17: the indented IFA rows are labelled "IFA" and "IFA/IMO", not "of which ..."
+    texts = [x.get_text() for x in fig.texts]
+    assert [s for s in texts if s.strip() in ("IFA", "IFA/IMO")] == [it.IND * 2 + "IFA", it.IND * 2 + "IFA/IMO"]
+    assert not any("of which" in s.lower() for s in texts)
     for lab, row in t.items():       # Net = Gained - Lost = New - Current, on every row
         v = [it.acct_value(c) if c.startswith("$") else float(c.replace("(", "-").replace(")", "")) for c in row]
         assert abs(v[5] - (v[2] - v[3])) < 1e-9 and abs(v[5] - (v[4] - v[0])) < 1e-9, (lab, row)
     for lab in ("Opportunity", "Sales"):      # RIVI + Fixed = Total, IFA + IFA/IMO = Total, in every column
         for j in range(6):
             assert abs(it.acct_value(t[f"{lab} RIVI"][j]) + it.acct_value(t[f"{lab} Fixed"][j]) - it.acct_value(t[f"{lab} Total"][j])) < 0.0101
-    assert all(abs(it.acct_value(t["Sales of which IFA"][j]) + it.acct_value(t["Sales of which IFA/IMO"][j]) - it.acct_value(t["Sales Total"][j])) < 0.0101 for j in range(6))
+    assert all(abs(it.acct_value(t["Sales IFA"][j]) + it.acct_value(t["Sales IFA/IMO"][j]) - it.acct_value(t["Sales Total"][j])) < 0.0101 for j in range(6))
     p = it.person_page(by[P], fake_geo(), N, "CRBG", "")
     tp = impact_table(p)
     assert tp["Opportunity Total"] == ["$0.00", "$0.00", "$60.00", "$0.00", "$60.00", "$60.00"] and tp["Sales Total"][2] == "$67.91" and tp["ZIPs"] == ["0", "0", "2", "0", "2", "2"]
@@ -227,7 +231,8 @@ def test_person_page_table_transposed_by_hand():
     assert head == ["Current", "Kept", "Gained", "Lost", "New", "Net\n(New − Current)"] and "Gained from" in texts and "Lost to" in texts
     bold = {x.get_text(): x.get_fontweight() for x in fig.texts if x.get_text() in ("$(40.01)", "$44.00")}
     assert bold["$(40.01)"] == "bold" and bold["$44.00"] == "bold"      # the Net column and the Total rows are bold
-    assert any(len(a.get_xdata()) == 2 and a.get_xdata()[0] == a.get_xdata()[1] for a in fig.artists if hasattr(a, "get_xdata"))    # the thin rule before Net
+    net_rules = [a for a in fig.artists if hasattr(a, "get_xdata") and len(a.get_xdata()) == 2 and a.get_xdata()[0] == a.get_xdata()[1]]
+    assert len(net_rules) == 1 and abs(float(net_rules[0].get_xdata()[0]) * it.PAGE[0] - (5.95 + 1.0 + 5 * 0.57)) < 1e-6     # the approved person-page rule before Net stays
     # gained from / lost to: opportunity in accounting format
     rows = {r[0]: r[1:] for r in fig_rows(fig)}
     assert rows["Frumpus, Wanda"] == ["1", "$50.00"] and rows["Pfeffernuss, Ada"] == ["1", "$40.00"]
@@ -495,6 +500,7 @@ def test_files_and_workbook():
     assert any("RIVI = every product except FIXED" in r[0] for r in notes) and any("Net = New - Current = Gained - Lost" in r[0] for r in notes)
     assert any("drop the imo opp" in r[0] and "ok lets stick with dist_ch" not in r[0] for r in notes) and any("ok lets stick with dist_ch" in r[0] and "double counting" in r[0] for r in notes)
     assert any("actaully order the table as current, kept, gained, lost, new" in r[0] for r in notes) and any("Opportunity and Sales Impact" in r[0] for r in notes)
+    assert not any("of which" in r[0].lower() for r in notes) and not any("of which" in h.lower() for h in s[0] + c[0])
 
 
 def test_workbook_uses_the_excel_accounting_format():
@@ -730,7 +736,7 @@ def test_area_page_columns_fit_the_rendered_money_values():
                     for (a, sa), (b, sb) in zip(boxes, boxes[1:]):
                         assert a.x1 <= b.x0 + 1e-9, (family, kind, sa, sb, a.x1 - b.x0)
                 rules = [a for a in fig.artists if hasattr(a, "get_xdata") and len(a.get_xdata()) == 2 and a.get_xdata()[0] == a.get_xdata()[1]]
-                assert len(rules) == 2                                                                     # the rule before each Net column
+                assert len(rules) == 3                                                                     # the three group boundaries; no Net rule on these tables
                 for rule in rules:
                     rx = fig.transFigure.transform((float(rule.get_xdata()[0]), 0.0))[0]
                     ry0, ry1 = sorted(fig.transFigure.transform((0.0, float(y)))[1] for y in rule.get_ydata())
@@ -1050,6 +1056,7 @@ def test_copilot_prompts_name_columns_that_exist():
     text = open(os.path.join(ROOT, "tools", "ifa", "copilot_prompts.md"), encoding="utf-8").read()
     quoted = set(re.findall(r'"([A-Za-z/ ]+ \(\$\))"', text))
     assert len(quoted) >= 8 and quoted <= heads, sorted(quoted - heads)
+    assert "of which" not in text.lower()
 
 
 def test_home_outside_the_territorys_view_is_still_marked():
@@ -1076,3 +1083,181 @@ def test_home_outside_the_territorys_view_is_still_marked():
     assert not any("home ZIP" in t.get_text() for t in page.texts)          # no footer or home note on the page; the star is the map's own legend
 
 
+
+
+# ---- table group borders and group headers
+
+def fig_rules(fig):
+    """(vertical rules, horizontal underlines) of a page: the Line2D artists in figure space, sorted left to right."""
+    vert = sorted([a for a in fig.artists if hasattr(a, "get_xdata") and len(a.get_xdata()) == 2 and a.get_xdata()[0] == a.get_xdata()[1]],
+                  key=lambda a: float(a.get_xdata()[0]))
+    horiz = sorted([a for a in fig.artists if hasattr(a, "get_ydata") and len(a.get_ydata()) == 2 and a.get_ydata()[0] == a.get_ydata()[1]],
+                   key=lambda a: float(a.get_xdata()[0]))
+    return vert, horiz
+
+
+def rule_inches(fig, line):
+    """(x0, x1, y_top, y_bottom) of a figure-space Line2D in page inches, y from the top."""
+    xs = [float(x) * it.PAGE[0] for x in line.get_xdata()]
+    ys = [(1.0 - float(y)) * it.PAGE[1] for y in line.get_ydata()]
+    return min(xs), max(xs), min(ys), max(ys)
+
+
+def text_top_inches(fig, t, rend):
+    b = t.get_window_extent(rend)
+    return (fig.bbox.height - b.y1) / fig.dpi, (fig.bbox.height - b.y0) / fig.dpi
+
+
+def test_cover_group_borders_and_group_headers_align_to_columns():
+    """Owner, 2026-12-17: the summary tables need clear vertical rules at the GROUP boundaries (labels | ZIPs | Opportunity | Sales), running from the group-header row through the totals row, each group
+    header centred over exactly its own columns with a thin underline spanning those columns only; no rule before Net on these tables (the person page keeps its approved Net divider)."""
+    L, N, by = people()
+    (fig,) = it.cover_pages(list(by.values()), N, "CRBG", "", "when")
+    fig.set_dpi(150)
+    fig.canvas.draw()
+    rend = fig.canvas.get_renderer()
+    w = it.COVER_W
+    xs = 0.4 + np.concatenate([[0.0], np.cumsum(w)])
+    vert, horiz = fig_rules(fig)
+    assert len(vert) == 3 and len(horiz) == 3
+    bounds = [(3, 7, "ZIPs"), (7, 13, "Opportunity $MM (CRBG estimate)"), (13, 19, "Sales $MM")]
+    bottom = 1.45 + 0.158 * 1.15 + (len(by) + 1) * 0.158
+    for (a, b, label), ln in zip(bounds, vert):
+        x0, x1, y0, y1 = rule_inches(fig, ln)
+        assert abs(x0 - xs[a]) < 1e-6 and abs(x1 - xs[a]) < 1e-6
+        assert abs(y1 - bottom) < 1e-6
+        hdr = next(t for t in fig.texts if t.get_text() == label)
+        htop, hbot = text_top_inches(fig, hdr, rend)
+        assert y0 <= htop and y1 >= hbot                                            # from the group-header row down through the totals row
+    assert all(all(abs(rule_inches(fig, ln)[0] - xs[j]) > 1e-6 for j in (12, 18)) for ln in vert)        # no rule before either Net column
+    for (a, b, label), ln in zip(bounds, horiz):
+        x0, x1, y0, y1 = rule_inches(fig, ln)
+        assert abs(x0 - xs[a]) < 1e-6 and abs(x1 - xs[b]) < 1e-6 and abs(y0 - 1.45) < 1e-6 and abs(y1 - 1.45) < 1e-6
+    spans = [float(fig.transFigure.transform((x / it.PAGE[0], 0.0))[0]) for x in (xs[3], xs[7], xs[13], xs[19])]
+    for i, (a, b, label) in enumerate(bounds):
+        t = next(t for t in fig.texts if t.get_text() == label)
+        box = t.get_window_extent(rend)
+        assert abs(t.get_position()[0] * it.PAGE[0] - (xs[a] + xs[b]) / 2) < 1e-6
+        assert spans[i] <= box.x0 and box.x1 <= spans[i + 1] and abs((box.x0 + box.x1) / 2 - (spans[i] + spans[i + 1]) / 2) < 1.0
+    # the rendered column header row sits inside its group rules (no cell crosses a group boundary), 4 ZIPs + 6 Opportunity + 6 Sales headers
+    vert_px = [float(fig.transFigure.transform((rule_inches(fig, ln)[0] / it.PAGE[0], 0.0))[0]) for ln in vert]
+    y_hdr = 1.45 + 0.158 * (0.6 + 0.55) / 2
+    heads = []
+    for t in fig.texts:
+        if abs((1.0 - t.get_position()[1]) * it.PAGE[1] - y_hdr) < 1e-6:
+            b = t.get_window_extent(rend)
+            heads.append((b.x0, b.x1))
+    assert len(heads) == 19
+    assert all(all(x1 <= rx or x0 >= rx for rx in vert_px) for x0, x1 in heads)
+    assert [sum(1 for x0, x1 in heads if spans[i] < (x0 + x1) / 2 < spans[i + 1]) for i in range(3)] == [4, 6, 6]
+    # without numbers: only the labels | ZIPs boundary and the ZIPs group exist
+    (fig0,) = it.cover_pages(list(by.values()), None, "CRBG", "", "when")
+    v0, h0 = fig_rules(fig0)
+    assert len(v0) == 1 and len(h0) == 1
+    assert abs(rule_inches(fig0, v0[0])[0] - (0.4 + sum(it.COVER_W[:3]))) < 1e-6
+    assert abs(rule_inches(fig0, h0[0])[0] - (0.4 + sum(it.COVER_W[:3]))) < 1e-6 and abs(rule_inches(fig0, h0[0])[1] - (0.4 + sum(it.COVER_W[:7]))) < 1e-6
+
+
+def test_area_group_borders_and_group_headers_align_to_columns():
+    """The region and division tables: three clear vertical rules at the group boundaries (Person | ZIPs | Opportunity | Sales), from the group-header row through the Total row; group headers centred over
+    exactly their columns with underlines spanning those columns only; no rule before Net; header cells aligned inside their groups at the rendered size."""
+    L, N, by = people()
+    ps = sorted(by.values(), key=lambda p: p.name.casefold())
+    for kind, name_, nrows in (("division", "Pacific", len(by) + 1), ("region", "West", len(by) + 2)):
+        fig = it.area_page(kind, name_, "West", [("Pacific", ps)], fake_geo(), None, N, "CRBG", "", "when")
+        fig.set_dpi(150)
+        fig.canvas.draw()
+        rend = fig.canvas.get_renderer()
+        vert, horiz = fig_rules(fig)
+        assert len(vert) == 3 and len(horiz) == 3
+        y0, row_h = 1.75, 0.19
+        y_hdr = y0 + row_h * (0.6 + 0.55) / 2
+        person_hdr = next(t for t in fig.texts if t.get_text() == "Person" and abs((1.0 - t.get_position()[1]) * it.PAGE[1] - y_hdr) < 1e-6)
+        x = person_hdr.get_position()[0] * it.PAGE[0] - 0.05       # the table's left edge (left-aligned cells start at x + 0.05)
+        right = it.PAGE[0] - 0.35
+        assert abs(rule_inches(fig, vert[0])[0] - (x + it.AREA_W[0])) < 1e-6       # the Person | ZIPs boundary
+        spans = [rule_inches(fig, vert[0])[0], rule_inches(fig, vert[1])[0], rule_inches(fig, vert[2])[0], right]
+        bottom = y0 + row_h * 1.15 + nrows * row_h
+        for i, (a, b, label) in enumerate(((1, 3, "ZIPs"), (3, 9, "Opportunity $MM"), (9, 15, "Sales $MM"))):
+            x0, x1, yt, yb = rule_inches(fig, vert[i])
+            assert abs(x0 - spans[i]) < 1e-6 and abs(x1 - spans[i]) < 1e-6
+            assert abs(yb - bottom) < 1e-6 and yt <= y0 - 0.17 <= yb
+            hdr = next(t for t in fig.texts if t.get_text() == label)
+            htop, hbot = text_top_inches(fig, hdr, rend)
+            assert yt <= htop and yb >= hbot
+        # underlines span exactly each group's columns
+        for i, (a, b, label) in enumerate(((1, 3, "ZIPs"), (3, 9, "Opportunity $MM"), (9, 15, "Sales $MM"))):
+            x0, x1, yt, yb = rule_inches(fig, horiz[i])
+            assert abs(x0 - spans[i]) < 1e-6 and abs(x1 - spans[i + 1]) < 1e-6 and abs(yt - y0) < 1e-6 and abs(yb - y0) < 1e-6
+            t = next(t for t in fig.texts if t.get_text() == label)
+            box = t.get_window_extent(rend)
+            left = float(fig.transFigure.transform((spans[i] / it.PAGE[0], 0.0))[0])
+            rgt = float(fig.transFigure.transform((spans[i + 1] / it.PAGE[0], 0.0))[0])
+            assert abs(t.get_position()[0] * it.PAGE[0] - (spans[i] + spans[i + 1]) / 2) < 1e-6
+            assert left <= box.x0 and box.x1 <= rgt and abs((box.x0 + box.x1) / 2 - (left + rgt) / 2) < 1.0
+        # rendered column headers: 1 Person + 2 ZIPs + 6 Opportunity + 6 Sales, none crossing a rule
+        vert_px = [float(fig.transFigure.transform((spans[i] / it.PAGE[0], 0.0))[0]) for i in range(3)]
+        heads = []
+        for t in fig.texts:
+            if abs((1.0 - t.get_position()[1]) * it.PAGE[1] - y_hdr) < 1e-6:
+                b = t.get_window_extent(rend)
+                heads.append((b.x0, b.x1))
+        assert len(heads) == 15
+        assert all(all(x1 <= rx or x0 >= rx for rx in vert_px) for x0, x1 in heads)
+        left_px = float(fig.transFigure.transform((x / it.PAGE[0], 0.0))[0])
+        right_px = float(fig.transFigure.transform((right / it.PAGE[0], 0.0))[0])
+        cuts = [left_px] + vert_px + [right_px]
+        assert [sum(1 for x0, x1 in heads if cuts[i] < (x0 + x1) / 2 < cuts[i + 1]) for i in range(4)] == [1, 2, 6, 6]
+        assert len(vert) == 3                                                    # the three group rules only: no rule before Net
+
+
+def test_area_map_person_labels_are_collision_free_and_never_dropped():
+    """Owner, 2026-12-17: person labels on the summary map pages must not overlap each other or clutter: biggest territory first at its pole of inaccessibility, nearby points inside the territory, or a thin
+    60% Black leader line into free space; every person keeps a label, and city labels give way."""
+    state = shapely.box(0, 0, 200000, 120000)
+    zips, people = {}, []
+    for i in range(12):
+        row, col = divmod(i, 4)
+        nm, z = f"P{i:02d}zzq", f"9{i:04d}"
+        zips[z] = shapely.box(30000 + col * 8000, 20000 + row * 8000, 36000 + col * 8000, 26000 + row * 8000)
+        people.append(SimpleNamespace(key=nm, name=nm, newz={z}, home=""))
+    people[5].home = "99999"
+    zips["99999"] = shapely.box(70000, 50000, 76000, 56000)
+    zips["99998"] = shapely.box(130000, 70000, 160000, 100000)
+    people.append(SimpleNamespace(key="Bigzzq", name="Bigzzq", newz={"99998"}, home=""))
+    geo = SimpleNamespace(zips=zips, states={"ZZ": state}, divisions=[("Pacific", ["ZZ"])], metros=[(50000.0, 38000.0, "Metrozzq", 1.0)], roads={})
+    colour = {p.key: it.PEOPLE_COLOURS[i % len(it.PEOPLE_COLOURS)] for i, p in enumerate(people)}
+    fig = it.new_fig()
+    it.area_map(fig, (0.35, 1.30, 5.5, 5.9), ["ZZ"], people, colour, geo, None, False, 4, 0)
+    fig.set_dpi(150)
+    fig.canvas.draw()
+    rend = fig.canvas.get_renderer()
+    ax = fig.axes[0]
+    names = {p.name for p in people}
+    labels = {t.get_text(): t for t in ax.texts if t.get_text() in names}
+    assert set(labels) == names                                                   # every person has a label
+    boxes = {nm: t.get_window_extent(rend) for nm, t in labels.items()}
+    assert all(not boxes[a].overlaps(boxes[b]) for i, a in enumerate(sorted(boxes)) for b in sorted(boxes)[i + 1:])
+    assert all(any(isinstance(e, matplotlib.patheffects.withStroke) and e._gc.get("foreground") == "white" for e in t.get_path_effects()) for t in labels.values())
+    leaders = [ln for ln in ax.lines if ln.get_linestyle() != "None" and ln.get_color() == it.LEADER_COLOR and abs(ln.get_linewidth() - it.LEADER_LW) < 1e-9]
+    assert len(leaders) > 0                                                       # the dense cluster needs leaders
+    le_ends = []
+    for ln in leaders:
+        p0 = ax.transData.transform((float(ln.get_xdata()[0]), float(ln.get_ydata()[0])))
+        p1 = ax.transData.transform((float(ln.get_xdata()[1]), float(ln.get_ydata()[1])))
+        le_ends.append((p0, p1))
+    for p in people:
+        t = labels[p.name]
+        own = zips[next(iter(p.newz))]
+        pos = t.get_position()
+        direct = own.covers(shapely.Point(pos))
+        if not direct:
+            b = boxes[p.name]
+            assert any((b.x0 - 3 <= q[0] <= b.x1 + 3 and b.y0 - 3 <= q[1] <= b.y1 + 3) for end in le_ends for q in end), p.name
+    big = labels["Bigzzq"]
+    assert zips["99998"].covers(shapely.Point(big.get_position())) and abs(big.get_position()[0] - 145000) < 1000 and abs(big.get_position()[1] - 85000) < 1000
+    assert not any(boxes["Bigzzq"].x0 - 3 <= q[0] <= boxes["Bigzzq"].x1 + 3 and boxes["Bigzzq"].y0 - 3 <= q[1] <= boxes["Bigzzq"].y1 + 3 for end in le_ends for q in end)
+    cities = [t for t in ax.texts if t.get_text() == "Metrozzq"]
+    for t in cities:
+        cb = t.get_window_extent(rend)
+        assert all(not cb.overlaps(boxes[nm]) for nm in boxes) and not any(it._seg_hits_box(p0, p1, cb) for p0, p1 in le_ends)

@@ -45,6 +45,7 @@ matplotlib.use("Agg")
 import matplotlib.patheffects as pe  # noqa: E402
 import numpy as np  # noqa: E402
 import shapely  # noqa: E402
+import shapely.ops  # noqa: E402
 from matplotlib.backends.backend_agg import FigureCanvasAgg  # noqa: E402
 from matplotlib.backends.backend_pdf import PdfPages  # noqa: E402
 from matplotlib.collections import LineCollection  # noqa: E402
@@ -54,6 +55,7 @@ from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import PathPatch, Rectangle  # noqa: E402
 from matplotlib.path import Path  # noqa: E402
 from matplotlib.textpath import TextPath  # noqa: E402
+from matplotlib.transforms import Bbox  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -667,6 +669,22 @@ def table(fig, x, y, widths, rows, head=None, row_h=0.2, size=8, bold=(), span=N
     return y
 
 
+GROUP_RULE_COLOR, GROUP_RULE_LW = BLACK40, 0.8
+GROUP_UNDERLINE_COLOR, GROUP_UNDERLINE_LW = VIOLET, 0.6
+
+
+def group_headers(fig, x, widths, groups, y_label, y_underline, y_rule_top, y_rule_bottom, size=7.5):
+    """The group header row above a table: each `groups` entry (first column, end column excluded, label) is centred over exactly its own columns (`xs[first]` to `xs[end]`) with a thin underline
+    spanning those columns, and a clear vertical rule at each group boundary (`xs[first]`) runs from the group-header row (`y_rule_top`) down through the totals row (`y_rule_bottom`).  Inches, y from the top."""
+    xs = x + np.concatenate([[0.0], np.cumsum(widths)])
+    for a, b, label in groups:
+        text(fig, (xs[a] + xs[b]) / 2, y_label, label, size, VIOLET, "center", weight="bold")
+        fig.add_artist(Line2D([fx(xs[a]), fx(xs[b])], [fy(y_underline)] * 2, transform=fig.transFigure, color=GROUP_UNDERLINE_COLOR, linewidth=GROUP_UNDERLINE_LW))
+    for a, b, label in groups:
+        fig.add_artist(Line2D([fx(xs[a])] * 2, [fy(y_rule_top), fy(y_rule_bottom)], transform=fig.transFigure, color=GROUP_RULE_COLOR, linewidth=GROUP_RULE_LW))
+    return xs
+
+
 def stamp(fig, watermark):
     """The sample watermark across the page; the PDF pages carry no footer (owner, 2026-12-17: "remove all footer text, including the 186 zips with no polygon text")."""
     if watermark:
@@ -765,7 +783,7 @@ IND = " "
 
 
 def impact_rows(T, loaded):
-    """The person page's table, transposed (owner, 2026-12-16): the rows Opportunity (RIVI, Fixed, Total), Sales (RIVI, Fixed, Total, of which IFA, of which IFA/IMO) and ZIPs, the columns Current, Kept,
+    """The person page's table, transposed (owner, 2026-12-16): the rows Opportunity (RIVI, Fixed, Total), Sales (RIVI, Fixed, Total, IFA, IFA/IMO) and ZIPs, the columns Current, Kept,
     Gained, Lost, New, Net.  -> (rows of text, indexes of the bold rows)."""
     cols = [T[k] for k in STEP_KEYS] + ([net(T)] if loaded else [net(T)])
     rows, bold = [], set()
@@ -774,7 +792,7 @@ def impact_rows(T, loaded):
             rows.append([group] + [""] * 6)
             bold.add(len(rows) - 1)
             for name, f in parts:
-                rows.append([(IND * 2 + "of which " if name in ("IFA", "IFA/IMO") else IND) + name] + [acct(f(t)) for t in cols])
+                rows.append([(IND * 2 if name in ("IFA", "IFA/IMO") else IND) + name] + [acct(f(t)) for t in cols])
                 if name == "Total":
                     bold.add(len(rows) - 1)
     rows.append(["ZIPs"] + [cnt(t[ZIPS]) for t in cols])
@@ -801,7 +819,7 @@ def person_page(p, geo, N, opp_source, watermark, fill=None, zip_outlines=False)
 
 # ---- the cover: one row per person in region, division, name order
 
-COVER_W = [1.15, 0.6, 0.95] + [0.34] * 4 + [0.5] * 12       # Person, Region, Division, ZIPs (Current, Gained, Lost, New), Opportunity and Sales (Current, Kept, Gained, Lost, New, Net)
+COVER_W = [1.15, 0.6, 0.95] + [0.42, 0.34, 0.34, 0.34] + [0.5] * 12       # Person, Region, Division, ZIPs (Current, Gained, Lost, New), Opportunity and Sales (Current, Kept, Gained, Lost, New, Net); the first ZIPs column fits "Current" inside the group rule
 
 
 def ordered(people):
@@ -835,10 +853,9 @@ def cover_pages(people, N, opp_source, watermark, when):
         w = COVER_W if loaded else COVER_W[:7]
         hd = ["Person", "Region", "Division", "Current", "Gained", "Lost", "New"] + (list(STEP_HEAD[:5]) + ["Net"]) * 2 * loaded
         x0 = 0.4
-        for a, b, label in ((3, 7, "ZIPs"), (7, 13, f"Opportunity $MM ({opp_source} estimate)"), (13, 19, "Sales $MM")):
-            if b <= len(w):
-                text(fig, x0 + (sum(w[:a]) + sum(w[:b])) / 2, 1.32, label, 7.5, VIOLET, "center", weight="bold")
-        table(fig, x0, 1.45, w, rows, head=hd, row_h=0.158, size=6, bold=(len(rows) - 1,) if last else (), left=(0, 1, 2), bold_cols={12, 18} if loaded else (), rule=(12, 18) if loaded else ())
+        groups = [(3, 7, "ZIPs")] + ([(7, 13, f"Opportunity $MM ({opp_source} estimate)"), (13, 19, "Sales $MM")] if loaded else [])
+        y_bot = table(fig, x0, 1.45, w, rows, head=hd, row_h=0.158, size=6, bold=(len(rows) - 1,) if last else (), left=(0, 1, 2), bold_cols={12, 18} if loaded else ())
+        group_headers(fig, x0, w, groups, y_label=1.32, y_underline=1.45, y_rule_top=1.20, y_rule_bottom=y_bot, size=7.5)
         stamp(fig, watermark)
         pages.append(fig)
     return pages
@@ -879,6 +896,175 @@ def people_colours(people, shape):
     return {p.key: col.get(p.key, BLACK40) for p in people}
 
 
+LABEL_FS = 5.5
+LABEL_GAP_PT = 3.0
+LEADER_COLOR, LEADER_LW = BLACK60, 0.5
+
+
+class _Extent:
+    """A display-space Bbox with the get_window_extent interface `decorate` and `look.place_labels` expect."""
+    def __init__(self, bbox):
+        self.bbox = bbox
+
+    def get_window_extent(self, renderer=None):
+        return self.bbox
+
+
+def _expand(b, px):
+    return Bbox.from_extents(b.x0 - px, b.y0 - px, b.x1 + px, b.y1 + px)
+
+
+def _seg_hits_box(p0, p1, b):
+    """Whether the display-space segment p0-p1 meets the display-space Bbox `b` (Liang-Barsky)."""
+    (x0, y0), (x1, y1) = p0, p1
+    dx, dy = x1 - x0, y1 - y0
+    lo, hi = 0.0, 1.0
+    for p, q in ((-dx, x0 - b.x0), (dx, b.x1 - x0), (-dy, y0 - b.y0), (dy, b.y1 - y0)):
+        if p == 0:
+            if q < 0:
+                return False
+            continue
+        t = q / p
+        if p < 0:
+            lo = max(lo, t)
+        else:
+            hi = min(hi, t)
+        if lo > hi:
+            return False
+    return True
+
+
+def _pole(part):
+    """A point inside the polygon `part`, at its pole of inaccessibility (`shapely.ops.polylabel`), never a centroid that can fall outside."""
+    b = part.bounds
+    tol = min(max(min(b[2] - b[0], b[3] - b[1]) / 40.0, 100.0), 2000.0)
+    pt = shapely.ops.polylabel(part, tolerance=tol)
+    return pt if not pt.is_empty and part.covers(pt) else part.representative_point()
+
+
+def place_territory_labels(ax, items):
+    """Label every person of a region or division map, biggest visible territory first: centred at its territory's pole of inaccessibility (`shapely.ops.polylabel`), then at nearby points inside its territory;
+    when none is free, in free space nearby (outside the territories where possible: the sea or empty land) with a thin 60% Black leader line to the territory.  A label's text box keeps LABEL_GAP_PT from every
+    other label, state label and home star, and never crosses an earlier leader; a person label is never dropped.  `items` is [(person, visible territory polygon)].  -> (placed texts, leader _Extent boxes)."""
+    ax.apply_aspect()
+    rr = ax.figure.canvas.get_renderer()
+    frame = ax.get_window_extent(rr)
+    to_disp, to_data = ax.transData.transform, ax.transData.inverted().transform
+    gap = rr.points_to_pixels(LABEL_GAP_PT)
+    taken = [t.get_window_extent(rr) for t in ax.texts]
+    labels, leaders, leader_boxes = [], [], []
+    style = dict(fontsize=LABEL_FS, color=DARK_VIOLET, ha="center", va="center", zorder=8, fontweight="bold",
+                 path_effects=[pe.withStroke(linewidth=2, foreground="white", alpha=0.85)])
+    territories = [(g.bounds, g) for _, g in items]
+
+    for _, g in territories:
+        shapely.prepare(g)
+
+    def on_territory(pt):
+        return any(b[0] <= pt[0] <= b[2] and b[1] <= pt[1] <= b[3] and g.covers(shapely.Point(pt[0], pt[1])) for b, g in territories)
+
+    def box_clear(box):
+        (ax0, ay0), (ax1, ay1) = to_data((box.x0, box.y0)), to_data((box.x1, box.y1))
+        tx0, tx1, ty0, ty1 = min(ax0, ax1), max(ax0, ax1), min(ay0, ay1), max(ay0, ay1)
+        for pt in ((tx0, ty0), (tx1, ty0), (tx0, ty1), (tx1, ty1), ((tx0 + tx1) / 2, (ty0 + ty1) / 2)):
+            if on_territory(pt):
+                return False
+        bg = shapely.box(tx0, ty0, tx1, ty1)
+        return not any(b[0] <= tx1 and b[2] >= tx0 and b[1] <= ty1 and b[3] >= ty0 and g.intersects(bg) for b, g in territories)
+
+    def fits(box):
+        if not (frame.x0 <= box.x0 and box.x1 <= frame.x1 and frame.y0 <= box.y0 and box.y1 <= frame.y1):
+            return False
+        grown = _expand(box, gap)
+        if any(grown.overlaps(o) for o in taken):
+            return False
+        return not any(_seg_hits_box(p0, p1, grown) for p0, p1 in leaders)
+
+    for p, vis in sorted(items, key=lambda pg: (-pg[1].area, pg[0].name.casefold(), pg[0].key)):
+        parts = sorted([g for g in shapely.get_parts(vis) if g.geom_type == "Polygon" and not g.is_empty and g.area > 0], key=lambda g: g.area, reverse=True)
+        if not parts:
+            continue
+        label = p.name if len(p.name) <= 18 else p.name[:17] + "…"
+        poles = [_pole(g) for g in parts[:3]]
+        anchor = poles[0]
+        end = anchor
+        placed = None
+
+        def direct_points():
+            for pl in poles:
+                if vis.covers(pl):
+                    yield pl.x, pl.y
+            px, py = to_disp((anchor.x, anchor.y))
+            for rad in (6, 12, 18, 26, 36, 48, 64, 84, 108):
+                for k in range(12):
+                    ang = math.tau * k / 12
+                    pt = to_data((px + rad * math.cos(ang), py + rad * math.sin(ang)))
+                    if vis.covers(shapely.Point(pt[0], pt[1])):
+                        yield float(pt[0]), float(pt[1])
+
+        for pt in direct_points():
+            t = ax.text(pt[0], pt[1], label, **style)
+            b = t.get_window_extent(rr)
+            if fits(b):
+                placed = (t, b, None)
+                break
+            t.remove()
+        if placed is None:
+            probe = ax.text(anchor.x, anchor.y, label, **style)
+            pb = probe.get_window_extent(rr)
+            w, h = pb.width, pb.height
+            probe.remove()
+            ad = to_disp((anchor.x, anchor.y))
+            if any(o.x0 <= ad[0] <= o.x1 and o.y0 <= ad[1] <= o.y1 for o in taken):       # the pole is under an earlier label: aim the leader at another point inside the territory
+                for pt in direct_points():
+                    d = to_disp(pt)
+                    if not any(o.x0 <= d[0] <= o.x1 and o.y0 <= d[1] <= o.y1 for o in taken):
+                        ad, end = d, shapely.Point(pt)
+                        break
+            maxr = math.hypot(frame.width, frame.height) / 2.0 + max(w, h)
+            for require_outside in (True, False):
+                for rad in range(8, int(maxr) + 1, 8):
+                    found = False
+                    for k in range(24):
+                        ang = math.tau * k / 24
+                        cx, cy = ad[0] + rad * math.cos(ang), ad[1] + rad * math.sin(ang)
+                        approx = Bbox.from_extents(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+                        if not fits(approx):
+                            continue
+                        pt = to_data((cx, cy))
+                        if require_outside and not box_clear(approx):
+                            continue
+                        t = ax.text(pt[0], pt[1], label, **style)
+                        b = t.get_window_extent(rr)
+                        if not fits(b):
+                            t.remove()
+                            continue
+                        sx, sy = min(max(ad[0], b.x0), b.x1), min(max(ad[1], b.y0), b.y1)
+                        if any(_seg_hits_box((sx, sy), ad, _expand(o, 1.0)) for o in taken):
+                            t.remove()
+                            continue
+                        placed = (t, b, (ad, (sx, sy)))
+                        found = True
+                        break
+                    if found:
+                        break
+                if placed is not None:
+                    break
+            if placed is None:       # never drop a person label: last resort at the territory's pole, with no leader
+                t = ax.text(anchor.x, anchor.y, label, **style)
+                placed = (t, t.get_window_extent(rr), None)
+        t, b, seg = placed
+        labels.append(t)
+        taken.append(b)
+        if seg is not None:
+            ad, start = seg
+            leaders.append((ad, start))
+            lx, ly = to_data(start)
+            ax.add_line(Line2D([float(lx), end.x], [float(ly), end.y], color=LEADER_COLOR, linewidth=LEADER_LW, zorder=7))
+            leader_boxes.append(_Extent(_expand(Bbox.from_extents(min(ad[0], start[0]), min(ad[1], start[1]), max(ad[0], start[0]), max(ad[1], start[1])), rr.points_to_pixels(1.0))))
+    return labels, leader_boxes
+
+
 def area_map(fig, rect, states, people, colour, geo, fill, zip_outlines=False, cities=12, routes=6, rest=()):
     """The map of a region or division: its states, each person's NEW territory in their colour (solid: `fill`), the person's name and the home star.  -> (people drawn, home markers drawn)."""
     ax = fig.add_axes([fx(rect[0]), fy(rect[1] + rect[3]), rect[2] / PAGE[0], rect[3] / PAGE[1]])
@@ -914,20 +1100,23 @@ def area_map(fig, rect, states, people, colour, geo, fill, zip_outlines=False, c
             ax.text(c.x, c.y, s, fontsize=6, color=BLACK40, ha="center", va="center", zorder=4, fontweight="bold", path_effects=[pe.withStroke(linewidth=1.5, foreground="white", alpha=0.6)])
     stars, keep = 0, []
     for p in people:
-        u = territory(p, shape)
-        if u is not None:
-            part = max(shapely.get_parts(u.intersection(view)), key=lambda g: g.area, default=None)
-            if part is not None and not part.is_empty:
-                c = look.exec_label_point(part)
-                ax.text(c.x, c.y, p.name if len(p.name) <= 18 else p.name[:17] + "…", fontsize=5.5, color=DARK_VIOLET, ha="center", va="center", zorder=5, fontweight="bold",
-                        path_effects=[pe.withStroke(linewidth=2, foreground="white", alpha=0.85)])
         hx, hy, _ = home_point(p.home, geo.zips)
         if hx is not None and box_[0] < hx < box_[2] and box_[1] < hy < box_[3]:
             ax.plot([hx], [hy], marker="*", markersize=9, markerfacecolor=DARK_VIOLET, markeredgecolor="white", markeredgewidth=0.9, linestyle="none", zorder=6)
             stars += 1
             keep.append(ax.text(hx, hy, "★", fontsize=13, alpha=0, ha="center", va="center"))
+    items = []
+    for p in people:
+        u = territory(p, shape)
+        if u is not None:
+            vis = u.intersection(view)
+            if not vis.is_empty and vis.area > 0:
+                items.append((p, vis))
+    labels, leader_boxes = place_territory_labels(ax, items)
     ax.set_xlim(box_[0], box_[2])
     ax.set_ylim(box_[1], box_[3])
+    rr = fig.canvas.get_renderer()
+    keep += [_Extent(_expand(t.get_window_extent(rr), rr.points_to_pixels(LABEL_GAP_PT))) for t in labels] + leader_boxes
     decorate(ax, geo, box_, cities, routes, keep_clear=keep)
     handles = [Line2D([0], [0], marker="*", markersize=10, linestyle="none", markerfacecolor=DARK_VIOLET, markeredgecolor="white", label="Home ZIP")]
     if others:
@@ -989,18 +1178,21 @@ def area_page(kind, name, region, groups, geo, fill_new, N, opp_source, watermar
     size = 6 if row_h >= 0.14 else 5.2
     bold_cols = {8, 14} if loaded else ()
     if loaded:
-        def money_widths(at):
+        def col_widths(at):
             cache = {}
             def tw(txt, weight):
                 k = (txt, weight)
                 if k not in cache:
                     cache[k] = _text_in(txt, at, weight)
                 return cache[k]
-            return [max([tw(AREA_HEAD[j], "bold")] + [tw(r[j], "bold" if i in bold or j in bold_cols else "normal") for i, r in enumerate(rows) if r[j]]) + 0.10
-                    for j in range(len(AREA_W), len(AREA_HEAD))]
+            out = [AREA_W[0]]
+            for j in range(1, len(AREA_HEAD)):
+                need = max([tw(AREA_HEAD[j], "bold")] + [tw(r[j], "bold" if i in bold or j in bold_cols else "normal") for i, r in enumerate(rows) if r[j]]) + 0.10
+                out.append(max(AREA_W[j] if j < len(AREA_W) else 0.0, need))
+            return out
         avail = PAGE[0] - 0.35 - 0.35 - 0.15 - AREA_MAP_MIN
         while True:
-            w = AREA_W + money_widths(size)
+            w = col_widths(size)
             if sum(w) <= avail or size <= AREA_MIN_SIZE:
                 break
             size = max(AREA_MIN_SIZE, round(size - 0.2, 1))
@@ -1013,12 +1205,11 @@ def area_page(kind, name, region, groups, geo, fill_new, N, opp_source, watermar
     area_map(fig, rect, states, people, colour, geo, fill_new, zip_outlines, 16 if kind == "region" else 12, 8 if kind == "region" else 6,
              [p for p in everyone if p not in people])
     x = PAGE[0] - 0.35 - tw
-    if loaded:
-        for a, b, label in ((1, 3, "ZIPs"), (3, 9, "Opportunity $MM"), (9, 15, "Sales $MM")):
-            text(fig, x + (sum(w[:a]) + sum(w[:b])) / 2, y0 - 0.17, label, 7, VIOLET, "center", weight="bold")
-    else:
+    if not loaded:
         text(fig, x, y0 - 0.17, "Opportunity and sales: numbers not loaded", 7, BLACK60, style="italic")
-    y = table(fig, x, y0, w, rows, head=AREA_HEAD[:len(w)], row_h=row_h, size=size, bold=bold, bold_cols=bold_cols, rule=(8, 14) if loaded else (), swatch=swatch, shade=shade)
+    y = table(fig, x, y0, w, rows, head=AREA_HEAD[:len(w)], row_h=row_h, size=size, bold=bold, bold_cols=bold_cols, swatch=swatch, shade=shade)
+    if loaded:
+        group_headers(fig, x, w, [(1, 3, "ZIPs"), (3, 9, "Opportunity $MM"), (9, 15, "Sales $MM")], y_label=y0 - 0.17, y_underline=y0, y_rule_top=y0 - 0.29, y_rule_bottom=y, size=7)
     for k, ln in enumerate(textwrap.wrap(CAVEAT, 100)):
         text(fig, x, y + 0.15 + k * 0.13, ln, 6, BLACK60, style="italic")
     stamp(fig, watermark)
