@@ -673,6 +673,42 @@ def test_area_pages_by_hand():
     assert "numbers not loaded" in " ".join(t.get_text() for t in d0.texts)
 
 
+def test_area_page_columns_fit_the_rendered_money_values():
+    """Regression: a Total row holding bold $(12,345.67) and $45,123.45 must not spill into the next cell; each money column is as wide as its widest rendered cell (bold Total row included) at the font
+    actually used, so adjacent cells' rendered text extents do not overlap in any row, with Arial and with the DejaVu Sans fallback."""
+    layout = {"11111": (Z, Z, "", "", ""), "22222": ("", "", Z, "CRBG", "")}       # Z loses 11111 (opportunity $12,345.67 MM), gains 22222 (sales $45,123.45 MM)
+    numbers = {"11111": (12345.67 * M, 12345.67 * M, 0, 0, 0, 0, 0), "22222": (0, 0, 0, 0, 45123.45 * M, 0, 0)}
+    d = tempfile.mkdtemp()
+    L = it.read_layout(write_csv(os.path.join(d, "l.csv"), HEAD, layout_rows(layout)))
+    N = it.read_numbers(write_numbers(os.path.join(d, "n.csv"), numbers=numbers))
+    ps = sorted(it.analyse(L, N), key=lambda p: p.name.casefold())
+    it.assign_areas(ps, L, N, {"ZZ": "Pacific"})
+    geo = fake_geo(layout)
+    keep = matplotlib.rcParams["font.family"]
+    try:
+        for family in (keep, ["DejaVu Sans"]):
+            matplotlib.rcParams["font.family"] = family
+            for kind in ("division", "region"):
+                name_ = "Pacific" if kind == "division" else "West"
+                fig = it.area_page(kind, name_, "West", [("Pacific", ps)], geo, None, N, "CRBG", "", "when")
+                r = fig.canvas.get_renderer()
+                by_y = collections.defaultdict(list)
+                for t in fig.texts:
+                    if t.get_text().strip():
+                        x, y = t.get_position()
+                        by_y[round(y, 4)].append(t)
+                total = [ts for ts in by_y.values() if any(t.get_text() == "Total" for t in ts)]
+                assert len(total) == 1
+                cells = {t.get_text(): t for t in total[0]}
+                assert cells["$(12,345.67)"].get_fontweight() == "bold" and cells["$45,123.45"].get_fontweight() == "bold"
+                for ts in by_y.values():
+                    boxes = sorted(((t.get_window_extent(r), t.get_text()) for t in ts), key=lambda b: b[0].x0)
+                    for (a, sa), (b, sb) in zip(boxes, boxes[1:]):
+                        assert a.x1 <= b.x0 + 1e-9, (family, kind, sa, sb, a.x1 - b.x0)
+    finally:
+        matplotlib.rcParams["font.family"] = keep
+
+
 def test_people_colours_are_corebridge_with_tints_after_the_base_colours():
     brand = {"#4F00CA", "#20113E", "#E0E0FB", "#C053EF", "#902BF8", "#3562FF", "#008368", "#EC602F", "#42ACF6", "#4CD6BB", "#FA9454"}      # brand.md section 1
     assert set(it.PEOPLE_BASE) <= brand and len(it.PEOPLE_BASE) == 9 and it.DARK_VIOLET not in it.PEOPLE_BASE        # Dark Violet is the home star

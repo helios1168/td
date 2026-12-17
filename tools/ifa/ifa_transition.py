@@ -334,9 +334,11 @@ def division_name(raw: str) -> str:
 
 
 def assign_areas(people, L, N, state_div):
-    """Sets p.division and p.region.  RULE (the owner's, 2026-12-16: "Keep it"): a person belongs to the division that holds the most of their NEW-territory opportunity (their ZIPs' state, `L.state`, in the division
-    of `state_div` {state: division}); ties, and a person with no opportunity there, by the number of their new ZIPs, then by the division of their home state; a person with no new territory (no page) is
-    placed by their current territory the same way.  Still tied: the first in Census order.  No ZIP in a CONUS state: the home state's division, else OTHER."""
+    """Sets p.division and p.region.  RULE (the owner's, 2026-12-16: "Keep it"): a person belongs to the Census division that holds the most of their territory's opportunity (their ZIPs' state, `L.state`, in the
+    division of `state_div` {state: division}; the new territory, or the current territory when they have no new ZIPs).  `N` sums the opportunity of each division the person has a ZIP in (negative values
+    included); when the greatest division total is positive, the division at that maximum wins: a tie (within 1e-9 relative, 1e-6 dollars) goes to the home state's division if it is among the tied, else the
+    first in Census order, and ZIP counts do not break it.  When no division's opportunity total is positive (numbers not loaded, zero or all negative), the division with the most ZIPs wins, a tie the same
+    way (the home state's division if among the tied, else Census order).  A person with no territory ZIP in a division of `state_div`: the home state's division, else OTHER."""
     order = [d for _, d in DIVISIONS]
     region_of = {d: r for r, d in DIVISIONS}
     for p in people:
@@ -989,14 +991,26 @@ def area_map(fig, rect, states, people, colour, geo, fill, zip_outlines=False, c
     return drawn, stars
 
 
-AREA_W = [0.95, 0.3, 0.3] + [0.4, 0.38, 0.38, 0.38, 0.38, 0.46] * 2      # Person, ZIPs (Current, New), Opportunity and Sales (Current, Kept, Gained, Lost, New, Net)
+AREA_W = [0.95, 0.3, 0.3]                # Person, ZIPs (Current, New): the money columns are sized from their widest rendered cell in area_page
+AREA_W_NO_NUMBERS = [1.0, 0.3, 0.3]      # ZIP counts only: the old 1.0 Person column
 AREA_HEAD = ["Person", "Current", "New"] + ["Current", "Kept", "Gained", "Lost", "New", "Net"] * 2
+AREA_MAP_MIN = 3.0                      # inches: the narrowest the map beside the table may get before the table's font shrinks
+AREA_MIN_SIZE = 3.5                     # points: the smallest font the shrink loop uses
 CAVEAT = "Current totals count a ZIP held today by two people (a CRBG and an EQH holder) for each holder: see the reconciliation page."
+
+
+def _text_in(fig, s, size, weight="normal"):
+    """Width in inches of `s` drawn at `size` points in the figure's actual font (Arial, or the DejaVu Sans fallback)."""
+    t = fig.text(0, 0, s, fontsize=size, fontweight=weight)
+    w = t.get_window_extent(fig.canvas.get_renderer()).width / fig.dpi
+    t.remove()
+    return w
 
 
 def area_page(kind, name, region, groups, geo, fill_new, N, opp_source, watermark, when, zip_outlines=False, everyone=()):
     """One page for a region (`groups` = [(division, people)]) or a division (one group): the map of the area with each person's NEW territory in a colour, the table beside it (one row per person: ZIPs
-    current and new, opportunity and sales current, kept, gained, lost, new and net, a total row)."""
+    current and new, opportunity and sales current, kept, gained, lost, new and net, a total row).  The money columns are sized to their widest rendered cell (bold rows and columns included) in the font used
+    plus 0.10 in padding; if that would leave the map narrower than AREA_MAP_MIN, the font shrinks until it fits."""
     fig = new_fig()
     loaded = N is not None
     people = [p for _, ps in groups for p in ps]
@@ -1006,18 +1020,13 @@ def area_page(kind, name, region, groups, geo, fill_new, N, opp_source, watermar
     states = sorted({s for r, d in DIVISIONS if (r == name if kind == "region" else d == name) for s in dv.get(d, ())})
     head(fig, f"IFA transition  ·  {kind}" + (f"  ·  {region}" if kind == "division" else ""), name,
          f"{len(people):,} people, {sum(len(p.newz) for p in people):,} ZIPs in their new territories (a colour each; a grey swatch: no new territory). Built {when}.")
-    w = AREA_W if loaded else AREA_W[:3]
-    tw = sum(w)
-    rect = (0.35, 1.30, PAGE[0] - 0.35 - 0.35 - tw - 0.15, 5.95)
-    area_map(fig, rect, states, people, colour, geo, fill_new, zip_outlines, 16 if kind == "region" else 12, 8 if kind == "region" else 6,
-             [p for p in everyone if p not in people])
-    x = PAGE[0] - 0.35 - tw
     rows, bold, swatch, shade = [], set(), {}, {}
+    ncol = len(AREA_HEAD) if loaded else 3
     for d, ps in groups:
         if kind == "region":
             shade[len(rows)] = LIGHT_VIOLET
             bold.add(len(rows))
-            rows.append([d] + [""] * (len(w) - 1))
+            rows.append([d] + [""] * (ncol - 1))
         for p in ps:
             swatch[len(rows)] = colour[p.key]
             T = p.tot
@@ -1036,12 +1045,35 @@ def area_page(kind, name, region, groups, geo, fill_new, N, opp_source, watermar
     y0 = 1.75
     row_h = min(0.19, (7.25 - y0) / (len(rows) + 1.6))
     size = 6 if row_h >= 0.14 else 5.2
+    bold_cols = {8, 14} if loaded else ()
+    if loaded:
+        def money_widths(at):
+            cache = {}
+            def tw(txt, weight):
+                k = (txt, weight)
+                if k not in cache:
+                    cache[k] = _text_in(fig, txt, at, weight)
+                return cache[k]
+            return [max([tw(AREA_HEAD[j], "bold")] + [tw(r[j], "bold" if i in bold or j in bold_cols else "normal") for i, r in enumerate(rows) if r[j]]) + 0.10
+                    for j in range(len(AREA_W), len(AREA_HEAD))]
+        while True:
+            w = AREA_W + money_widths(size)
+            if sum(w) <= PAGE[0] - 0.35 - 0.35 - 0.15 - AREA_MAP_MIN or size <= AREA_MIN_SIZE:
+                break
+            size = max(AREA_MIN_SIZE, round(size - 0.2, 1))
+    else:
+        w = AREA_W_NO_NUMBERS
+    tw = sum(w)
+    rect = (0.35, 1.30, PAGE[0] - 0.35 - 0.35 - tw - 0.15, 5.95)
+    area_map(fig, rect, states, people, colour, geo, fill_new, zip_outlines, 16 if kind == "region" else 12, 8 if kind == "region" else 6,
+             [p for p in everyone if p not in people])
+    x = PAGE[0] - 0.35 - tw
     if loaded:
         for a, b, label in ((1, 3, "ZIPs"), (3, 9, "Opportunity $MM"), (9, 15, "Sales $MM")):
             text(fig, x + (sum(w[:a]) + sum(w[:b])) / 2, y0 - 0.17, label, 7, VIOLET, "center", weight="bold")
     else:
         text(fig, x, y0 - 0.17, "Opportunity and sales: numbers not loaded", 7, BLACK60, style="italic")
-    y = table(fig, x, y0, w, rows, head=AREA_HEAD[:len(w)], row_h=row_h, size=size, bold=bold, bold_cols={8, 14} if loaded else (), rule=(8, 14) if loaded else (), swatch=swatch, shade=shade)
+    y = table(fig, x, y0, w, rows, head=AREA_HEAD[:len(w)], row_h=row_h, size=size, bold=bold, bold_cols=bold_cols, rule=(8, 14) if loaded else (), swatch=swatch, shade=shade)
     for k, ln in enumerate(textwrap.wrap(CAVEAT, 100)):
         text(fig, x, y + 0.15 + k * 0.13, ln, 6, BLACK60, style="italic")
     footer(fig, opp_source, N, watermark)
