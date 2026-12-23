@@ -896,7 +896,7 @@ function personCard(k) {
     const t = targetLine(ci, p.usd), kp = E.kept(NOW, k, ci, inArea()), where = S.area ? ` in ${esc(areaName())}` : '';
     return `<section class="role" data-ch="${c}"><h3>${CH_TAB[c]}</h3>
       <div class="big"><span class="capsule">${money(p.usd)}</span><span class="of">${t.g.html} of ${t.words}</span></div>
-      <p class="kept" data-kept="${kp.kept}" data-held="${kp.held}">${kp.held > 0 ? `Keeps <b>${pct(kp.kept, kp.held)}</b> of today's book${where}: ${money(kp.kept)} of ${money(kp.held)} in the ZIPs they hold today${where} (the $ nobody is assigned to cover included, as in the table's Kept share).` : `Holds nothing today${where}, so there is no book to keep.`}</p>
+      <p class="kept" data-kept="${kp.kept}" data-held="${kp.held}">${kp.held > 0 ? `Keeps <b>${pct(kp.kept, kp.held)}</b> of today's book${where}: ${money(kp.kept)} of ${money(kp.held)} in the ZIPs they hold today${where}, at the plan's $ (the $ nobody is assigned to cover included, as in the table's Kept share).` : `Holds nothing today${where}, so there is no book to keep.`}</p>
       ${p.shared ? `<p class="warn">Shares ZIPs worth ${money(p.shared)} with others in ${[...p.sharedSt].sort((a, b) => a - b).map((s) => ST[s].id).join(' ')}: not in the $ above until they are split.</p>` : ''}
       <table class="mini"><thead><tr><th class="l">State</th><th>ZIPs</th><th>$</th></tr></thead><tbody>${[...p.st].sort((a, b) => b[1] - a[1]).map(([s, v]) => `<tr><td class="l">${stateBtn(s)}</td><td>${int(E.zipsOf[s].filter((z) => NOW.own[ci][z] === k).length)}</td><td>${money(v)}</td></tr>`).join('')}</tbody></table></section>`;
   }).join('');
