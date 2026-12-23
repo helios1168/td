@@ -743,7 +743,7 @@ function paintLabels(v) {                       // the floating labels of a view
   const list = !on ? [] : kind === 'today' ? E.gapLabels(NOW, BASE, ci, S.firm, centre).filter(bright).map((c) => ({at: c.at, text: c.text, tier: 1, sort: -c.need, k: c.k, zs: lit(c)}))
     : [...E.territories(NOW, ci, centre).filter(bright).map((c) => ({at: c.at, text: c.text, tier: 0, sort: -2e12 - c.usd, k: c.k, zs: lit(c)})), ...areas.filter(bright).map((c) => ({at: c.at, text: E.areaText(c), tier: c.total >= 5e8 ? 0 : c.total >= 1e8 ? 1 : 2, sort: -1e12 - c.total, zs: c.zs}))];       // the option territories first: a person's label has fewer places to go than an area's
   v.areaAt = new Map(areas.flatMap((c) => c.zs.map((z) => [z, c])));
-  v.lab = {key, list: list.sort((a, b) => a.sort - b.sort), shown: null};
+  v.lab = {key, tab: S.tab, list: list.sort((a, b) => a.sort - b.sort), shown: null};
   document.body.dataset[v.i ? 'labs2' : 'labs'] = JSON.stringify(v.lab.list.map((l) => l.text));
   layoutLabels(v);
 }
@@ -756,7 +756,7 @@ const ROUND = [8, 24, 40, 56, 72, 88, 104, 120].flatMap((d) => [...Array(16).key
 // middle; with no such place it goes beside them with a short line to them, else it is dropped; it is never on a ZIP in another's colour.  A contested or shared area's: on the spot, below, above, beside it, two lines off, else beside it the same way.
 function layoutLabels(v) {
   const m = v.map, lab = v.lab;
-  if (!m || !lab || !m.areTilesLoaded()) return;       // (whose ZIP is under a label is read off the drawn map: once it is all there, on idle)
+  if (!m || !lab || lab.tab !== S.tab || !m.areTilesLoaded()) return;       // (not another tab's list: a map that moves before it is painted, or Compare's closed one; and whose ZIP is under a label is read off the drawn map: once it is all there, on idle)
   const zoom = m.getZoom(), cv = m.getCanvas(), W = cv.clientWidth, H = cv.clientHeight, out = [];
   const sz = 11 + 3 * Math.min(1, Math.max(0, (zoom - 3) / 4)), sw_ = 2 * 0.62 * sz + 8, sh_ = sz * 1.2 + 6;       // a state name on the map: 2 letters, text-size 11 at zoom 3 to 14 at 7, padding 3
   let shownStates; try { shownStates = new Map(m.queryRenderedFeatures({layers: ['labels']}).map((f) => [f.properties.t, f.geometry.coordinates])); } catch (e) { shownStates = null; }       // the names the library placed (it drops one that meets another)
