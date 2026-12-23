@@ -80,9 +80,14 @@ GROUPS = [
 # (owner, 2026-12-09: R13 off the shortlist, one California WH among the 12, then compact WH within ~300 miles with partial coverage; owner, 2026-12-23, on WH12-CA as the default: "yes and add the wh12 as well").
 # A variant not here is a choice named WH-<id>, never the default.  The counts of seats, the reach and the distance are results/wh/2026-12-09/<id>/wh_summary.csv's; "no 12 reached $0.85B" holds for the candidate shapes wh_compact.py generated only.
 # A new known plan is a row here, no other change.
-WH_VARIANTS = {"c12w": ("WH12-CA", "12 territories, 6 of them seats with no name yet; some are very large (one runs from Michigan to Washington state)", 1),
-               "compact": ("WH11-COMPACT", "11 territories, 5 of them seats with no name yet, each within about 300 miles of its centre; wirehouse $ outside them goes to the regional person, or is open. "
+WH_VARIANTS = {"c12w": ("WH12-CA", "12 territories, 6 of them seats with no name yet, one of those for California; western PA goes to {R37}; some are very large (one runs from Michigan to Washington state)", 1),
+               "compact": ("WH11-COMPACT", "11 territories, 5 of them seats with no name yet, each within about 300 miles of its centre and designed on Dec 9 to hold $0.85B to $1.15B "
+                           "(the $ on this page can differ, mostly because Hawaii and ZIPs with no state on record are in no one's $ here); wirehouse $ outside them goes to the regional person, or is open. "
                            "Of the shapes tried, no set of 12 reached $0.85B each", 2)}
+# "How dollars are assigned" as this page works: dash.RULE (#155, by state, shared with dashboard.html) with the two statements that are not so here.  WH is by ZIP (owner, 2026-12-09, #155: "To regional"; tools/channel_rule.csv,
+# whose WH column is "the ZIP is inside a WH territory"); the others are the same in the table.
+RULE = [*dash.RULE[:2], ["National and regional wholesalers are assigned states; a WH wholesaler is assigned a territory of ZIPs, which can end inside a state."],
+        [dash.RULE[3][0], [dash.RULE[3][1][0], "a wirehouse dollar goes to WH only if its ZIP is inside a WH territory of the chosen plan; if not, it goes to regional, or is open if there is no regional;", dash.RULE[3][1][2]]], dash.RULE[4]]
 # The "Decisions and open items" panel (2026-12-23, #153): the reader's questions.  A decision is (question, the choice of GROUPS it is, the tab its options are seen on, one or per option, the area, its options: None is all of
 # the choice's); the options' names and words are GROUPS' and WH_VARIANTS', not written again.  No choice: Hawaii and Alaska, which no option assigns.  An open item is (item, what is missing, the area to show or None).
 DECISIONS = [("California: 4 or 5 nationals, and who are the regionals?", "ca", "NATIONAL", "CA", None),
@@ -389,7 +394,7 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
         "offMap": [{"id": s, "name": n, "u": [round(off[s][d], 2) for d in DISTS], "sales": round(off_sales[s], 2) if any_sales else None} for s, n in OFF_NAME.items()],
         "decisions": [{"q": q, "group": gid, "area": area, "options": [{"id": o["id"], "tab": tab if isinstance(tab, str) else tab[o["id"]]} for g in groups if g["id"] == gid for o in g["options"] if only is None or o["id"] in only]}
                       for q, gid, tab, area, only in DECISIONS], "openItems": [list(i) for i in OPEN_ITEMS],
-        "groups": groups, "sets": [list(t) for t in sets], "rule5": dash.RULE}
+        "groups": groups, "sets": [list(t) for t in sets], "rule5": RULE}
 
 
 def colours(geo, data):

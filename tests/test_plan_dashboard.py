@@ -476,7 +476,7 @@ def test_the_page_opens_in_chromium_shows_the_plan_and_asks_for_nothing_online()
                                                          "--hash=sel=R47", LOOK, "--hash=mode=today&tab=REGIONAL", LOOK)
     assert (first["tab"], first["mode"], first["ca"], first["bprime"], first["map"], first["title"]) == ("National", "Plan", "B", True, True, "WIFI Scenarios: National, plan"), first
     assert re.search(r"Plan National 10 of 11 1 short WH 12 \$[\d.]+B = \$[\d.]+B in WH territories \+ \$[\d.]+MM in ZIPs with no state\s*Regional 28 Open \$[\d.]+B\s*Shared, not yet split \$[\d.]+B\s*In band \(within 15% of target\): national \d+ of \d+", first["foot"]) and "outside WH territories" not in first["foot"], first["foot"]       # the default WH plan (WH12-CA): California is a territory, nothing of the WH $ is outside them but the ZIPs with no state
-    assert re.search(r"Plan National 10 of 11 1 short WH 11 \$[\d.]+B = \$[\d.]+B in WH territories \+ \$[\d.]+B outside WH territories \(goes to regional, open where there is none; California \$[\d.]+MM\) \+ \$[\d.]+MM in ZIPs with no state\s*Regional 28 Open", compact["foot"]), compact["foot"]       # WH11-COMPACT (partial coverage): $1.35B of the WH $ is outside them, a little of it California's (NEW-CA covers CA and NV)
+    assert re.search(r"Plan National 10 of 11 1 short WH 11 \$[\d.]+B = \$[\d.]+B in WH territories \+ \$[\d.]+B outside WH territories \(goes to regional, open where there is none; California \$[\d.]+MM\) \+ \$[\d.]+MM in ZIPs with no state\s*Regional 28 Open \$[\d.]+B\s*Shared, not yet split \$[\d.]+B\s*In band \(within 15% of target\): national \d+ of \d+ \(\d+ wait on the split\) · WH \d+ of 11 · regional \d+ of \d+", compact["foot"]), compact["foot"]       # WH11-COMPACT (partial coverage): $1.35B of the WH $ is outside them, a little of it California's (NEW-CA covers CA and NV)
     assert re.search(r"Plan National 10 of 11 1 short WH 12 \$[\d.]+B = \$[\d.]+B in WH territories \+ \$[\d.]+B outside WH territories \(goes to regional, open where there is none; California \$[\d.]+B\)[^R]*Regional 28 Open \$[\d.]+B\s*Shared, not yet split \$[\d.]+B\s*In band \(within 15% of target\): national \d+ of \d+", old_wh["foot"]), old_wh["foot"]
     assert "Qalderz" in first["side"] and "Qbirchz" in first["side"] and "Ann" not in first["side"] and "Bo " not in first["side"] and first["zips"] > 1000, first    # last names on screen
     assert "National 11 of 11" in ca_a["foot"] and "short" not in ca_a["foot"] and "NEW-N" in ca_a["side"], ca_a
@@ -602,6 +602,7 @@ with becomes has no only fifth new four five six two three one n r for takes
 seats within miles wirehouse goes older plan with name some are very large runs from michigan washington state territories them about its centre outside person shapes tried set reached each yet compact
 nationals who regionals ones fills covers it jersey hawaii alaska southern layout proposed on stakeholder call its lists dallas moves splitting decision east bay overlaps advisor level sales data client firm chase wells keeping
 relationships worth extra complexity by coverage is zip seat
+those designed dec hold this page can differ mostly because in zips s here record
 """.split())      # the last line: the words of the WH plans' descriptions, and the decisions' and open items', plain English
 CODE_TOKENS = {"b", "bprime", "c", "njn", "njr", "w"}                  # the option codes' letters (B, B', C, NJN, NJR, b12w, c12w): named, not a pattern that lets any short word through
 
@@ -1154,18 +1155,20 @@ def test_every_button_of_the_decisions_panel_lands_on_its_tab_plan_mode_area_and
 
 
 def test_the_six_questions_are_on_the_first_screen_and_one_decision_is_open_at_a_time():
-    """At 1440x900 and 1366x768 a fresh page shows every question of the panel, and "4 open items", whole and with no scrolling, each closed, with the option now chosen under it; so are Hawaii's and Alaska's $ in the footer.  Opening one
+    """At 1440x900 and 1366x768 a fresh page shows every question of the panel, and "4 open items", whole and with no scrolling, each closed, with the option now chosen under it; so is the footer, Hawaii's and Alaska's $ in it, under WH12-CA and WH11-COMPACT.  Opening one
     closes the others; a click on an option leaves its decision open and changes the words under the question.  The selected option is readable with the mouse on it and with the focus: its text and ground differ by 7 to 1 at least."""
     if not have_geo() or chromium() is None:
         return
-    seen = ("--dump=(() => { const s = document.querySelector('#side').getBoundingClientRect(), f = document.querySelector('#offmap').getBoundingClientRect(); return {top: document.querySelector('#side').scrollTop, foot: f.bottom <= innerHeight && f.right <= innerWidth,"
+    seen = ("--dump=(() => { const s = document.querySelector('#side').getBoundingClientRect(), f = document.querySelector('#offmap').getBoundingClientRect(); return {top: document.querySelector('#side').scrollTop, foot: f.bottom <= innerHeight && [...document.querySelectorAll('#foot > span')].every((e) => { const r = e.getBoundingClientRect(); return r.top >= s.bottom && r.bottom <= innerHeight && r.right <= innerWidth; }), said: document.querySelector('#foot').textContent.replace(/\\s+/g, ' '),"
             " decs: [...document.querySelectorAll('#decide .dec')].map((d) => { const r = d.querySelector('summary').getBoundingClientRect(); return [r.top >= s.top && r.bottom <= s.bottom, d.open, d.querySelector('b').textContent, d.querySelector('.now').textContent]; })}; })()")
     ground = ("--dump=(() => { const b = document.querySelector('[data-opt=c12w]'), c = getComputedStyle(b), r = b.getBoundingClientRect(), lum = (t) => { const v = t.match(/[\\d.]+/g).slice(0, 3).map((x) => x / 255).map((x) => x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; },"
               " a = lum(c.color), z = lum(c.backgroundColor); return {on: b.getAttribute('aria-pressed'), hover: b.matches(':hover'), focus: b === document.activeElement, ratio: (Math.max(a, z) + 0.05) / (Math.min(a, z) + 0.05), at: [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]}; })()")
     with built(NAMES, made_up_sales()) as (_, path):
         for size in ("1440x900", "1366x768"):
-            first, = in_chromium(path, seen, size=size)
-            assert first["top"] == 0 and first["foot"] and [d[2] for d in first["decs"]] == [q.replace("{R105}", "R105") for q, *_ in pdash.DECISIONS] + ["4 open items"], first
+            first, compact = in_chromium(path, seen, "--hash=wh=compact", seen, size=size)
+            for got, k in ((first, 12), (compact, 11)):                                                   # the footer whole in the window too, its Shared and In band with it
+                assert got["foot"] and re.search(rf"Shared, not yet split \$[\d.]+B\s*In band \(within 15% of target\): national \d+ of \d+ .*· WH \d+ of {k} · regional \d+ of \d+", got["said"]), (size, got["said"])
+            assert first["top"] == 0 and [d[2] for d in first["decs"]] == [q.replace("{R105}", "R105") for q, *_ in pdash.DECISIONS] + ["4 open items"], first
             assert all(d[0] and not d[1] for d in first["decs"]), (size, first["decs"])
             assert [d[3].split(":")[0:2] for d in first["decs"][:3]] == [["Now", " CA-4N (suggested)"], ["Now", " TX-R105-REG (suggested)"], ["Now", " WH12-CA (suggested)"]], first["decs"]
         ca, picked, wh, at = in_chromium(path, CLICK(".dec[data-group=ca] > summary"), seen, CLICK("[data-opt=A]"), seen, CLICK(".dec[data-group=wh] > summary"), seen, ground)
@@ -1363,13 +1366,16 @@ def test_a_persons_kept_share_is_the_same_in_the_row_and_the_card():
         return
     assert eng["state"] and 0 < eng["all"]["kept"] < eng["all"]["held"], eng                       # (a state where they keep part, or all, of what they hold there)
     d = ("--dump=({card: [...document.querySelectorAll('#side-body section[data-ch=REGIONAL] p.kept')].map((p) => [+p.dataset.kept, +p.dataset.held, p.querySelector('b') ? p.querySelector('b').textContent : '']),"
-         " row: [...document.querySelectorAll('#cmp tbody tr[data-k=R138][data-ch=REGIONAL] td[data-c=kept]')].map((c) => [+c.dataset.kept, +c.dataset.held, c.textContent])})")
+         " row: [...document.querySelectorAll('#cmp tbody tr[data-k=R138][data-ch=REGIONAL] td[data-c=kept]')].map((c) => [+c.dataset.kept, +c.dataset.held, c.textContent]),"
+         " says: [document.querySelector('#side-body section[data-ch=REGIONAL] p.kept').textContent, [...document.querySelectorAll('#cmp p.small')].find((p) => p.textContent.includes('kept share')).textContent]})")
     with built(NAMES) as (_, path):
         country, state = in_chromium(path, "--hash=tab=REGIONAL&sel=R138", d, f"--hash=tab=REGIONAL&sel=R138&area={eng['state']}", d)
     for name, got in (("country", country), ("state", state)):
         assert len(got["card"]) == 1 and len(got["row"]) == 1, (name, got)
         (ck, ch_, cp), (rk, rh, rp) = got["card"][0], got["row"][0]
         assert near(ck, rk, 0.01) and near(ch_, rh, 0.01) and cp == rp and 0 < ck <= ch_ and cp.endswith("%"), (name, got)
+        for text in got["says"]:                                                                                                       # what it is, where it is explained: the plan's $ over the plan's $
+            assert "in the ZIPs they keep" in text and "in all the ZIPs they hold today" in text and "not a share of the" in text and "the part of today's $ still theirs" not in text, (name, text)
     assert near(country["row"][0][0], eng["all"]["kept"], 0.01) and near(country["row"][0][1], eng["all"]["held"], 0.01), (country["row"], eng["all"])
 
 
@@ -1907,6 +1913,66 @@ def test_the_wh_plans_words_are_their_summaries_numbers():
             assert any({"MI", "WA"} <= set(r["STATES"].split()) for r in rows) and "one runs from Michigan to Washington state" in pdash.WH_VARIANTS[v][1]
         else:
             assert max(float(r["MAX_RADIUS_MI"]) for r in rows) <= 300 and "within about 300 miles" in pdash.WH_VARIANTS[v][1]
+
+
+def test_the_wh_plans_trade_offs_are_said_and_are_the_summaries_facts():
+    """REVIEWER (2026-12-23): the facts read here from the two wh_summary.csv, the words written out here (not the production text against itself).  WH12-CA: a California seat (NEW-CA holds CA alone), western PA with R37 (who holds a part of PA,
+    beside R68), 12 and 6, Michigan to Washington state.  WH11-COMPACT: 11 and 5, each $0.85B to $1.15B by design and under 300 miles.  And why this page's $ differ from the design: for each of the 11, to the $, design - page = its
+    ZIPs with no state on record + its Hawaii ZIPs + the Wells wirehouse $ of New Jersey, which has a national in this plan; the first two are more than 9 parts in 10 (R131: $851.0MM by design, $710.0MM here, $138.5MM of it no state)."""
+    if not have_run():
+        return
+    rows = {v: {r["TERRITORY"]: r for r in read_csv(os.path.join(pdash.RESULTS, "wh", "2026-12-09", v, "wh_summary.csv"))} for v in ("c12w", "compact")}
+    states = lambda v, k, col="STATES": rows[v][k][col].split()
+    c12w, compact = ({o["id"]: o["desc"] for g in core()["groups"] if g["id"] == "wh" for o in g["options"]}[v] for v in ("c12w", "compact"))
+    assert states("c12w", "NEW-CA") == ["CA"] and {k for k in rows["c12w"] if "PA" in states("c12w", k)} == {"R37", "R68"} and states("c12w", "R37", "SPLIT_STATES") == ["PA"], rows["c12w"]["R37"]
+    assert c12w == ("12 territories, 6 of them seats with no name yet, one of those for California; western PA goes to {R37}; some are very large (one runs from Michigan to Washington state)"), c12w
+    usd = {k: float(r["CRBG_USD"]) for k, r in rows["compact"].items()}
+    assert len(usd) == 11 and 0.85e9 < min(usd.values()) < 0.86e9 and 1.14e9 < max(usd.values()) < 1.15e9 and round(usd["R131"] / 1e6, 1) == 851.0, usd
+    assert "11 territories, 5 of them seats with no name yet, each within about 300 miles of its centre and designed on Dec 9 to hold $0.85B to $1.15B (the $ on this page can differ, mostly because Hawaii and ZIPs with no state on record are in no one's $ here)" in compact, compact
+    assert "wirehouse $ outside them goes to the regional person, or is open" in compact and "no set of 12 reached $0.85B each" in compact, compact
+    got = node_engine(f"(() => {{ const r = E.run({{...{DEFAULTS}, wh: 'compact'}}); return Object.fromEntries([...r.per[1].values()].map((p) => [P.keys[p.k], p.usd])); }})()")
+    if got is None:
+        return
+    with gzip.open(os.path.join(pdash.RESULTS, "wh", "2026-12-09", "compact", "wh_ledger.csv.gz"), "rt", encoding="utf-8", newline="") as f:
+        who = {r["ZIP"]: r["TERRITORY"] for r in csv.DictReader(f)}
+    gone = {w: collections.Counter() for w in ("no state", "Hawaii", "Wells NJ")}
+    for r in base_cells():
+        k, d = who.get(r["ZIP_CODE"]), r["NEW_DIST"]
+        w = None if k is None or d not in ("WH", "WELLS WH") else "Hawaii" if off(r["ZIP_CODE"]) == "HI" else "no state" if not r["STATE"] else "Wells NJ" if d == "WELLS WH" and r["STATE"] == "NJ" else None
+        if w:
+            gone[w][k] += float(r["MM_OPP"] or 0)
+    assert set(got) == set(usd) and all(abs(usd[k] - got[k] - sum(g[k] for g in gone.values())) < 1.0 for k in usd), {k: (usd[k], got[k], [g[k] for g in gone.values()]) for k in usd}
+    assert round(got["R131"] / 1e6, 1) == 710.0 and round(gone["no state"]["R131"] / 1e6, 1) == 138.5, (got["R131"], gone)
+    parts = {w: sum(g.values()) for w, g in gone.items()}
+    assert parts["no state"] + parts["Hawaii"] > 0.9 * sum(parts.values()) > 1e8, parts
+
+
+def test_how_dollars_are_assigned_is_this_pages_rule_and_the_channel_rule_tables():
+    """OWNER, 2026-12-09 (#155, "To regional"): a wirehouse $ is WH's only if its ZIP is in a WH territory of the chosen plan, else regional, else open.  The page's five statements say so (dashboard.html's, by state, are untouched), and the
+    five as a rule, written out here, are tools/channel_rule.csv's 40 rows.  In the engine, under WH11-COMPACT: California has a WH territory and $30MM of its wirehouse $ is outside it, all regional's."""
+    p = core()
+    said = " ".join(b if isinstance(b, str) else " ".join(b) for st in p["rule5"] for b in st)
+    assert len(p["rule5"]) == 5 and "a wirehouse dollar goes to WH only if its ZIP is inside a WH territory of the chosen plan; if not, it goes to regional, or is open if there is no regional;" in said, said
+    assert "National and regional wholesalers are assigned states; a WH wholesaler is assigned a territory of ZIPs, which can end inside a state." in said and "Each wholesaler is assigned states" not in said and "if there is no WH person" not in said, said
+    assert "if there is no WH person" in dash.RULE[3][1][1] and [st for i, st in enumerate(p["rule5"]) if i in (0, 1, 4)] == [dash.RULE[i] for i in (0, 1, 4)], "dashboard.html's statements are its own"
+    def taker(dist, nat, in_wh, reg):                                                    # the statements, by hand
+        if dist in ("NATIONAL (CHASE)", "WELLS FI", "WELLS WH") and nat:
+            return "NATIONAL"
+        if dist in ("WH", "WELLS WH") and in_wh:
+            return "WH"
+        return "REGIONAL" if reg else "OPEN"
+    rows = read_csv_rule()
+    assert len(rows) == 40 and all(taker(r["NEW_DIST"], *(r[c] == "1" for c in ("NATIONAL", "WH", "REGIONAL"))) == r["TAKER"] for r in rows), rows
+    if not have_run():
+        return
+    got = node_engine(f"(() => {{ const r = E.run({{...{DEFAULTS}, wh: 'compact'}}), ca = P.states.findIndex((s) => s.id === 'CA'); let reg = 0; for (let z = 0; z < P.zips.length; z++) if (P.ust[z] === ca && r.own[1][z] < 0) reg += P.u[P.dists.indexOf('WH')][z]; return [r.asg[1][ca].length, r.whOutS[ca], reg, r.byState[ca][3]]; }})()")
+    if got is not None:
+        assert got[0] == 1 and 29e6 < got[1] < 31e6 and near(got[1], got[2], 0.01) and got[3] == 0, got
+
+
+def read_csv_rule():
+    with open(pdash.RULE_CSV, newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(line for line in f if not line.startswith("#")))
 
 
 def test_the_real_c12w_plan_is_the_wh12_ca_choice_and_the_default():
