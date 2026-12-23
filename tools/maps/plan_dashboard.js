@@ -485,9 +485,9 @@ const whoSet = () => new Set(S.who ? S.who.split(',').map((k) => P.keys.indexOf(
 let NOTE = '';                                  // what the last choice took out of the wholesaler filter
 function setState(patch) { for (const [k, v] of Object.entries(patch)) if (k in DEF) S[k] = k === 'who' ? cleanWho(v) : VALID[k](v) ? v : DEF[k]; }
 function readHash() { Object.assign(S, DEF); setState(Object.fromEntries(new URLSearchParams(location.hash.slice(1)))); }
-function writeHash() {
+function writeHash(push) {
   const h = new URLSearchParams(Object.entries(S).filter(([k, v]) => v !== DEF[k])).toString();
-  if (location.hash.slice(1) !== h) history.replaceState(null, '', h ? '#' + h : location.pathname + location.search);
+  if (location.hash.slice(1) !== h) history[push ? 'pushState' : 'replaceState'](null, '', h ? '#' + h : location.pathname + location.search);
 }
 function present(k, tab = S.tab) {              // does the person have a place on the page (on the tab): a role in the plan, or ZIPs held today?
   if (tab === 'ALL') return false;
@@ -495,7 +495,7 @@ function present(k, tab = S.tab) {              // does the person have a place 
 }
 const goTo = (k) => { const key = P.keys[k], tab = present(k) ? S.tab : CHS.find((c) => present(k, c)); return tab && tab !== S.tab ? `tab=${tab}&sel=${key}` : `sel=${key}`; };       // select a person from anywhere: on All (or a tab they have no place on) in the first channel where they do, as Find does
 const placed = (k) => CHS.some((_, ci) => NOW.per[ci].has(k)) || E.heldZ.has(k);       // does the person have a place anywhere: a role under the choices, or ZIPs held today?
-function commit() {                             // one colouring at a time (Sales, or Changes only); the engine for the choices, a selection they leave without a place is let go, so is a person of the filter, then the hash says what is left
+function commit(push) {                         // one colouring at a time (Sales, or Changes only); the engine for the choices, a selection they leave without a place is let go, so is a person of the filter, then the hash says what is left
   if (S.by) S.chg = '';
   NOW = E.run(choicesOf());
   const {key} = sel();
@@ -504,14 +504,14 @@ function commit() {                             // one colouring at a time (Sale
   if (gone.length) { S.who = picked.filter(placed).map((k) => P.keys[k]).join(','); NOTE = `${gone.map(label).join(', ')} left the filter: no place under these choices`; }
   const w = whoSet(), now = sel().key;
   if (now !== undefined && w.size && !w.has(now)) S.sel = '';       // the filter leaves the selected person out: one person on the card, another in the table is a conflict, so the selection goes (a hash that says both too)
-  writeHash();
+  writeHash(push);
 }
-function go(patch) {
+function go(patch, push) {                      // `push`: a jump from the decisions panel is one history entry, so Back is the view the reader left (hashchange draws it); any other change replaces the entry
   NOTE = '';
   if (P.groups.some((g) => g.id in patch)) IMPACT_OPEN = null;
   if ('sel' in patch && patch.sel === S.sel && Object.keys(patch).length === 1) patch = {sel: ''};       // a second press lets go
   if (('tab' in patch || 'area' in patch || patch.mode === 'compare') && !('sel' in patch)) patch = {...patch, sel: ''};       // a new tab, area or Compare starts without a selection (as dashboard.js's focus does)
-  setState(patch); commit(); render();
+  setState(patch); commit(push); render();
   if (patch.sel && S.sel) $('side').scrollTop = $('side-body').offsetTop - 8;       // the card is under the decisions: bring it up
 }
 
@@ -818,7 +818,7 @@ function renderLegend() {
     const sums = E.soldSums(S.mode === 'today' ? BASE : NOW, S.tab === 'ALL' ? [0, 1, 2] : [CI()], inArea()), when = S.mode === 'today' ? 'today' : 'plan';
     html = `<span id="sold-note" title="Every ZIP of the area is counted, also the ones with no shape on the map"><b>2025 sales in ${esc(areaName())}</b> (one of the company's sellers sold more than $0 there), and the ${S.tab === 'ALL' ? 'opportunity of all channels' : cw + ' opportunity'} (${when}):</span>`
       + SOLD.map(([t, c], k) => k === 3 && !sums[k].n ? '' : `<span class="key" data-sold="${k}" data-n="${sums[k].n}" data-usd="${sums[k].usd}">${sw(c)}${t}: ${int(sums[k].n)} ${sums[k].n === 1 ? 'ZIP' : 'ZIPs'}, ${money(sums[k].usd)}</span>`).join('')
-      + `<span class="sub">Sales have no channel: the colours are the same on every tab.${NO_SELLER && ' Sales with no known seller colour nothing.' + NO_SELLER}</span>`;
+      + `<span class="sub">Sales have no channel: the same colours on every tab.${NO_SELLER}</span>`;
   } else if (chgOn()) html = [C_MOVE, C_NEW, C_OVLP, C_OPEN, C_SHAR].map((t) => key(CHG[t][1], `${CHG[t][0]}: ${CHG[t][2]}`)).join('') + key(CHG[C_UNCH][1], 'dimmed: unchanged, or open both ways') + key('#fff', 'white: no opportunity');
   else if (S.tab === 'ALL') html = CLASSES.map(([n, c, w]) => key(c, `${n}: ${w}`)).join('') + key(DARK, 'shared, not yet split') + key('#fff', 'white: no opportunity');
   else if (S.mode === 'today') html = `<span class="key">${people}held today by one ${cw} person</span>` + key(DARK, 'held by two or more') + key('#fff', 'white: no one holds it today');
@@ -829,7 +829,7 @@ function renderLegend() {
 // Hawaii and Alaska: on no map and in no other number of the page (plan_dashboard.py, OFF_MAP), so they have a line of their own, always there
 const OFFMAP = P.offMap.map((o) => `<span data-off="${o.id}" data-usd="${o.u.reduce((a, b) => a + b, 0)}"><b>${o.name} ${money(o.u.reduce((a, b) => a + b, 0))}</b> (${o.u.map((v, d) => [v, d]).filter(([v]) => v).sort((a, b) => b[0] - a[0]).map(([v, d]) => `${P.distWords[d]} ${money(v)}`).join(', ')}${o.sales === null ? '' : `; 2025 sales ${money(o.sales)}`})</span>`).join(' · ');
 // The file has no ZIP for a sale with no known seller, so it is on no line: said wherever the off-map sales are, and in the Sales legend and note
-const NO_SELLER = Math.abs(P.salesNoKey) >= 0.5 ? ` Hawaii's and Alaska's sales here are those of known sellers. ${money(P.salesNoKey)} of sales with no known seller has no location in this file, so some of it could be in Hawaii or Alaska.` : '';
+const NO_SELLER = Math.abs(P.salesNoKey) >= 0.5 ? ` Hawaii's and Alaska's sales are those of known sellers; ${money(P.salesNoKey)} of sales with no known seller has no location in this file, so some of it could be there.` : '';
 function renderFoot() {
   const r = NOW, c = r.counts, b = r.band, f = (ci) => `${b[ci].inBand} of ${b[ci].settled}` + (b[ci].n > b[ci].settled ? ` <span class="sub">(${b[ci].n - b[ci].settled} wait on the split)</span>` : '');
   $('foot').innerHTML = `<span class="lead">Plan</span>
@@ -1100,12 +1100,17 @@ function moversNote() {                         // computed once, after the firs
 }
 
 // ---- Decisions and open items: written once (the words are the choices'), then the option on screen is marked.  A button is one choice and the view it is seen on: its tab, the plan, its area, nothing filtered or dimmed; the other choices stay
-$('decide-body').innerHTML = `<p class="small">${P.decisions.length} decisions and ${P.openItems.length} open items: scroll for the rest. Click an option to see it on the map.</p><ol>${P.decisions.map((d) => {
+// One <details> each, all closed on load so that every question is on screen, one open at a time (their shared `name`); the panel is not written again, so a click on an option leaves its decision open
+const dec = (head, now, body, group = '') => `<details class="dec" name="decision" data-group="${group}"><summary>${head}<span class="now">${now}</span></summary>${body}</details>`;
+$('decide-body').innerHTML = `<p class="small">Open a question to see its options, then click one to see it on the map.</p>${P.decisions.map((d) => {
   const g = P.groups.find((g) => g.id === d.group), opts = d.options.map(({id, tab}) => { const o = g.options.find((o) => o.id === id);
     return `<button type="button" class="opt" data-group="${g.id}" data-opt="${id}" data-go="${esc(new URLSearchParams({tab, mode: 'plan', area: d.area, who: '', chg: '', by: '', [g.id]: id}))}"${o.off ? ' disabled' : ''}><b>${esc(fill(o.name))}</b> ${esc(fill(o.desc))}${id === g.default ? ' (suggested)' : ''}${o.off ? ` (${esc(o.off)})` : ''}</button>`; });
-  return `<li><p class="q">${esc(fill(d.q))}</p>${g ? opts.join('') : `<p id="offmap-item">No option assigns them yet. They are not on the map and in no other total here: ${OFFMAP}.${NO_SELLER}</p>`}</li>`; }).join('')}</ol>
-  <h3>Open items: nothing to choose yet</h3><ul>${P.openItems.map(([item, missing, area]) => `<li><b>${esc(item)}.</b> Missing: ${esc(missing)}${/[?.]$/.test(missing) ? '' : '.'}${area ? ` <button type="button" class="link" data-go="area=${area}">Show ${esc(nameOf(area))}</button>` : ''}</li>`).join('')}</ul>`;
-function renderDecide() { for (const b of document.querySelectorAll('#decide .opt')) b.setAttribute('aria-pressed', S.mode !== 'today' && S[b.dataset.group] === b.dataset.opt); }
+  return dec(`<b class="q">${esc(fill(d.q))}</b>`, 'Nothing to choose yet', g ? opts.join('') : `<p id="offmap-item">No option assigns them yet. They are not on the map and in no other total here: ${OFFMAP}.${NO_SELLER}</p>`, d.group || ''); }).join('')}
+  ${dec(`<b>${P.openItems.length} open items</b>`, 'Nothing to choose yet', `<ul>${P.openItems.map(([item, missing, area]) => `<li><b>${esc(item)}.</b> Missing: ${esc(missing)}${/[?.]$/.test(missing) ? '' : '.'}${area ? ` <button type="button" class="link" data-go="area=${area}">Show ${esc(nameOf(area))}</button>` : ''}</li>`).join('')}</ul>`)}`;
+function renderDecide() {
+  for (const b of document.querySelectorAll('#decide .opt')) b.setAttribute('aria-pressed', S.mode !== 'today' && S[b.dataset.group] === b.dataset.opt);
+  for (const g of P.groups) { const o = g.options.find((o) => o.id === S[g.id]), now = document.querySelector(`.dec[data-group=${g.id}] .now`); now.textContent = now.title = `Now: ${fill(o.name)}${o.id === g.default ? ' (suggested)' : ''}: ${fill(o.desc)}`; }
+}
 
 // ---- drawing it all
 function render() {
@@ -1159,7 +1164,7 @@ document.addEventListener('click', (e) => {
   else if (e.target.closest('[data-whole]')) whole();
   else if (e.target.id === 'licence-open') { $('licence-text').textContent = $('licence').textContent; $('licence-box').showModal(); }
   else if (e.target.closest('[data-reset]')) go(Object.fromEntries(P.groups.map((g) => [g.id, g.default])));
-  else if (el && !el.disabled) go(Object.fromEntries(new URLSearchParams(el.dataset.go)));
+  else if (el && !el.disabled) go(Object.fromEntries(new URLSearchParams(el.dataset.go)), el.closest('#decide') !== null);
 });
 document.addEventListener('keydown', (e) => {   // Esc is "whole map" unless a control owns the key: a text box, a list or a picker (its own Esc closes it or clears it)
   const at = document.activeElement;

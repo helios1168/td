@@ -429,9 +429,9 @@ def chromium():
     return node, shot
 
 
-def in_chromium(path, *steps):
+def in_chromium(path, *steps, size="1500x900"):
     node, shot = chromium()
-    r = subprocess.run([node, shot, path, "-", "--size=1500x900", *steps], capture_output=True, text=True, timeout=300)
+    r = subprocess.run([node, shot, path, "-", f"--size={size}", *steps], capture_output=True, text=True, timeout=300)
     assert r.returncode == 0 and "EXCEPTION" not in r.stdout and "requests not local: []" in r.stdout, r.stdout + r.stderr
     return [json.loads(line[6:]) for line in r.stdout.splitlines() if line.startswith("dump: ")]
 
@@ -1124,10 +1124,10 @@ def test_every_button_of_the_decisions_panel_lands_on_its_tab_plan_mode_area_and
               " return {group: b.dataset.group, opt: b.dataset.opt, text: b.textContent, before, after: %s}; })") % (view, view)
     first = ("--dump=({top: document.querySelector('#side').firstElementChild.id, open: document.querySelector('#decide').open, on: [...document.querySelectorAll('#decide .opt[aria-pressed=true]')].map((b) => b.dataset.opt),"
              " qs: [...document.querySelectorAll('#decide .q')].map((q) => q.textContent), off: document.querySelector('#offmap-item').textContent, foot: document.querySelector('#offmap').textContent,"
-             " items: [...document.querySelectorAll('#decide-body > ul > li')].map((l) => [l.textContent, l.querySelector('[data-go]')?.dataset.go || '']), shut: (() => { document.querySelector('#decide > summary').click(); return !document.querySelector('#decide').open; })()})")
+             " items: [...document.querySelectorAll('#decide-body .dec li')].map((l) => [l.textContent, l.querySelector('[data-go]')?.dataset.go || '']), shut: (() => { document.querySelector('#decide > summary').click(); return !document.querySelector('#decide').open; })()})")
     with built(NAMES, made_up_sales()) as (_, path):
         opened, pressed, today, item = in_chromium(path, first, "--hash=ca=C&tx=national&wh=b10&n=N1&g=G3&who=R47", clicks, "--hash=mode=today", "--dump=document.querySelectorAll('#decide .opt[aria-pressed=true]').length",
-                                             "--hash=tab=REGIONAL&mode=compare&ca=A", CLICK("#decide-body > ul [data-go]"), f"--dump={view}")
+                                             "--hash=tab=REGIONAL&mode=compare&ca=A", CLICK("#decide-body .dec li [data-go]"), f"--dump={view}")
     assert opened["top"] == "decide" and opened["open"] and opened["shut"] and opened["on"] == ["B", "regional", "c12w", "N2", "G1"], opened
     assert opened["qs"] == [q.replace("{R105}", "R105") for q, *_ in pdash.DECISIONS] and len(opened["qs"]) == 6
     for text in (opened["off"], opened["foot"]):
@@ -1151,6 +1151,47 @@ def test_every_button_of_the_decisions_panel_lands_on_its_tab_plan_mode_area_and
         assert after["choice"] == {**before["choice"], k[0]: k[1]} and list(k) in after["on"] and sum(g == k[0] for g, _ in after["on"]) == 1 and after["impact"], (k, before["choice"], after)
     assert today == 0, "Today shows no option"
     assert (item["area"], item["tab"], item["mode"], item["choice"]["ca"]) == ("CA", "Regional", "Compare", "A"), item              # an open item only goes to its area
+
+
+def test_the_six_questions_are_on_the_first_screen_and_one_decision_is_open_at_a_time():
+    """At 1440x900 and 1366x768 a fresh page shows every question of the panel, and "4 open items", whole and with no scrolling, each closed, with the option now chosen under it; so are Hawaii's and Alaska's $ in the footer.  Opening one
+    closes the others; a click on an option leaves its decision open and changes the words under the question.  The selected option is readable with the mouse on it and with the focus: its text and ground differ by 7 to 1 at least."""
+    if not have_geo() or chromium() is None:
+        return
+    seen = ("--dump=(() => { const s = document.querySelector('#side').getBoundingClientRect(), f = document.querySelector('#offmap').getBoundingClientRect(); return {top: document.querySelector('#side').scrollTop, foot: f.bottom <= innerHeight && f.right <= innerWidth,"
+            " decs: [...document.querySelectorAll('#decide .dec')].map((d) => { const r = d.querySelector('summary').getBoundingClientRect(); return [r.top >= s.top && r.bottom <= s.bottom, d.open, d.querySelector('b').textContent, d.querySelector('.now').textContent]; })}; })()")
+    ground = ("--dump=(() => { const b = document.querySelector('[data-opt=c12w]'), c = getComputedStyle(b), r = b.getBoundingClientRect(), lum = (t) => { const v = t.match(/[\\d.]+/g).slice(0, 3).map((x) => x / 255).map((x) => x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; },"
+              " a = lum(c.color), z = lum(c.backgroundColor); return {on: b.getAttribute('aria-pressed'), hover: b.matches(':hover'), focus: b === document.activeElement, ratio: (Math.max(a, z) + 0.05) / (Math.min(a, z) + 0.05), at: [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]}; })()")
+    with built(NAMES, made_up_sales()) as (_, path):
+        for size in ("1440x900", "1366x768"):
+            first, = in_chromium(path, seen, size=size)
+            assert first["top"] == 0 and first["foot"] and [d[2] for d in first["decs"]] == [q.replace("{R105}", "R105") for q, *_ in pdash.DECISIONS] + ["4 open items"], first
+            assert all(d[0] and not d[1] for d in first["decs"]), (size, first["decs"])
+            assert [d[3].split(":")[0:2] for d in first["decs"][:3]] == [["Now", " CA-4N (suggested)"], ["Now", " TX-R105-REG (suggested)"], ["Now", " WH12-CA (suggested)"]], first["decs"]
+        ca, picked, wh, at = in_chromium(path, CLICK(".dec[data-group=ca] > summary"), seen, CLICK("[data-opt=A]"), seen, CLICK(".dec[data-group=wh] > summary"), seen, ground)
+        x, y = at["at"]
+        hovered, = in_chromium(path, CLICK(".dec[data-group=wh] > summary"), f"--mouse={x},{y},click", ground)
+    is_open = lambda d: [i for i, x in enumerate(d["decs"]) if x[1]]
+    assert is_open(ca) == [0] and is_open(picked) == [0] and is_open(wh) == [2], (ca, picked, wh)
+    assert picked["decs"][0][3].startswith("Now: CA-5N-ADD: add a fifth national"), picked["decs"][0]
+    assert hovered["on"] == "true" and hovered["hover"] and hovered["focus"] and hovered["ratio"] >= 7 and at["ratio"] >= 7, (hovered, at)
+
+
+def test_back_from_a_jump_of_the_decisions_panel_is_the_view_the_reader_left():
+    """REVIEWER (2026-12-23): Compare, Regional, CA-5N-ADD and a filter on R38; a click on WH11-COMPACT: Back is that view, with its choice and filter, on the page too, and Forward is the jump.  One entry for a jump, none for a
+    jump to where the page is or for any other change (a tab, a choice, an area, the filter)."""
+    if not have_geo() or chromium() is None:
+        return
+    d = ("--dump=({n: history.length, hash: decodeURIComponent(location.hash), tab: document.querySelector('#tabs [aria-pressed=true]').textContent, mode: document.querySelector('#mode [aria-pressed=true]').textContent, area: document.querySelector('[data-area]').value,"
+         " ca: document.querySelector('[data-choice=ca]').value, wh: document.querySelector('[data-choice=wh]').value, chips: [...document.querySelectorAll('#chips .chip')].map((c) => c.dataset.k)})")
+    with built(NAMES) as (_, path):
+        fresh, left, jump, same, back, forward, moved, home = in_chromium(
+            path, d, CLICK("[data-go='mode=compare']"), choose("ca", "A"), CLICK("#tabs [data-go='tab=REGIONAL']"), "--eval=(() => { const i = document.querySelector('#c-filter'); i.value = 'R38'; i.dispatchEvent(new Event('change', {bubbles: true})); })()", d,
+            CLICK("[data-opt=compact]"), d, CLICK("[data-opt=compact]"), d, "--eval=history.back()", d, "--eval=history.forward()", d, CLICK("#tabs [data-go='tab=NATIONAL']"), d, "--eval=history.back()", d)
+    assert left["n"] == fresh["n"] and (left["tab"], left["mode"], left["ca"], left["chips"]) == ("Regional", "Compare", "A", ["R38"]), (fresh, left)
+    assert jump["n"] == left["n"] + 1 and (jump["tab"], jump["mode"], jump["ca"], jump["wh"], jump["chips"]) == ("WH", "Plan", "A", "compact", []) and same == jump, (jump, same)
+    assert back == {**left, "n": jump["n"]} and forward == jump, (back, left, forward, jump)
+    assert moved["n"] == jump["n"] and moved["tab"] == "National" and home == back, (moved, home)             # a tab replaced the jump's entry: Back is still the view before it
 
 
 PROJECT_WORDS = [r"\b07\b", "τ", "NEW_DIST", "TERR_CHANNEL", "gap_cell", r"\bledgers?\b", r"\bengine\b", r"#\d", r"\(owner", r"\bCONUS\b", r"\bshortlist", r"this (?:run|build)\b", r"R13 left", r"re-add"]
@@ -1267,7 +1308,7 @@ def test_sales_with_no_known_seller_are_disclosed_and_no_sales_is_said_only_of_a
     with built(NAMES, [("R172", z["off_page"], 900), ("R47", "96813", 60)]) as (_, path):
         elsewhere, = in_chromium(path, "--hash=by=sales&sel=R47", texts)
     for where in ("foot", "item", "legend", "note"):
-        assert "sales here are those of known sellers. $0.8MM of sales with no known seller has no location in this file, so some of it could be in Hawaii or Alaska." in some[where], (where, some[where])
+        assert "Hawaii's and Alaska's sales are those of known sellers; $0.8MM of sales with no known seller has no location in this file, so some of it could be there." in some[where], (where, some[where])
     assert "2025 sales $60)" in some["foot"] and "2025 sales $70)" in some["foot"], some["foot"]                                  # Hawaii's and Alaska's own: the row with no seller is in neither
     assert "no sales in this file" not in elsewhere["all"] and "no known seller has no location" not in elsewhere["all"] and "2025 sales $60)" in elsewhere["foot"], elsewhere
     assert "this file has sales, but none for the rows shown" in elsewhere["note"] and "$1K of sales has no known seller, a seller with no territory" in elsewhere["note"], elsewhere["note"]
