@@ -598,7 +598,9 @@ def test_placeholders_resolve_to_last_names_and_fall_back_to_keys():
 ALLOWED = set("""a add adds an and as banks california ca conv de e g keeps left manhattan national nat nj ny nyc of open or part pa reg regional re stays swap texas the to today tx west western wh
 with becomes has no only fifth new four five six two three one n r for takes
 seats within miles wirehouse goes older plan with name some are very large runs from michigan washington state territories them about its centre outside person shapes tried like these reached each yet compact
-""".split())      # the last line: the words of the WH plans' descriptions, plain English
+nationals who regionals ones fills covers it jersey hawaii alaska southern layout proposed on stakeholder call its lists dallas moves splitting decision east bay overlaps advisor level sales data client firm chase wells keeping
+relationships worth extra complexity by coverage is zip
+""".split())      # the last line: the words of the WH plans' descriptions, and the decisions' and open items', plain English
 CODE_TOKENS = {"b", "bprime", "c", "njn", "njr", "w"}                  # the option codes' letters (B, B', C, NJN, NJR, b12w, c12w): named, not a pattern that lets any short word through
 
 
@@ -607,7 +609,8 @@ def test_no_name_is_in_a_committed_file_only_key_placeholders():
     list on purpose).  The page's last names come from the owner's run at build time, never from the repo."""
     p = core()
     texts = [g["label"] for g in p["groups"]] + [t for g in p["groups"] for o in g["options"] for t in (o["name"], o["desc"], o["old"])] + [c for c, n in p["oldCodes"]] + [n for c, n in p["oldCodes"]] \
-        + [a["id"] for a in p["areas"]] + [t for n, d, _ in pdash.WH_VARIANTS.values() for t in (n, d)]         # the table's plans too, before their folders exist (compact)
+        + [a["id"] for a in p["areas"]] + [t for n, d, _ in pdash.WH_VARIANTS.values() for t in (n, d)] \
+        + [q for q, *_ in pdash.DECISIONS] + [t for i in pdash.OPEN_ITEMS for t in i[:2]]         # the table's plans too, before their folders exist (compact)
     def unknown_words(ts):
         words = {w.lower() for t in ts for w in re.findall(r"[A-Za-z]+", re.sub(r"\{R\d+\}", " ", t))}
         return sorted(words - ALLOWED - {w.lower() for a in p["areas"] for w in re.findall(r"[A-Za-z]+", a["id"])} - CODE_TOKENS)
@@ -1105,6 +1108,47 @@ def test_changes_only_in_chromium_shows_the_types_and_the_page_ties_to_the_engin
     assert on["ties"] and near(on["ties"][0], on["total"][0], 0.01) and near(on["ties"][1], on["total"][1], 0.01), (on["ties"], on["total"])
     assert not toggled["chg"] and toggled["toggle"] and not toggled["gain"], toggled                                             # the toggle turns it off again
     assert not today["toggle"] and not today["chg"] and not today["gain"] and today["dim"] == 0, today                          # Today has no changes to show
+
+
+def test_every_button_of_the_decisions_panel_lands_on_its_tab_plan_mode_area_and_option():
+    """DECISIONS AND OPEN ITEMS (2026-12-23), in Chromium: the panel is first in the side, open on load and closes.  From Compare, All, a picked person and every choice away from the suggested one, each option's button
+    sets its own choice, its tab, Plan and its area, clears the filter and leaves the other four choices as they were; it is then the one marked in its decision, and "Impact of this choice" is open.  The buttons are the
+    options of the choices (WH: WH12-CA and WH11-COMPACT only) in their words, with names filled in; Hawaii and Alaska have their $ and no button; an open item says what is missing and goes to its area."""
+    if not have_geo() or chromium() is None:
+        return
+    view = ("({tab: document.querySelector('#tabs [aria-pressed=true]').textContent, mode: document.querySelector('#mode [aria-pressed=true]').textContent, area: document.querySelector('[data-area]').value, chips: document.querySelectorAll('#chips .chip').length,"
+            " choice: Object.fromEntries([...document.querySelectorAll('[data-choice]')].map((s) => [s.dataset.choice, s.value])), on: [...document.querySelectorAll('#decide .opt[aria-pressed=true]')].map((b) => [b.dataset.group, b.dataset.opt]), impact: document.querySelector('#impact').open})")
+    clicks = ("--dump=[...document.querySelectorAll('#decide .opt')].map((b) => { const press = (go) => document.querySelector(`[data-go=\"${go}\"]`).click(); press('mode=compare'); press('tab=ALL'); const before = %s; b.click();"
+              " return {group: b.dataset.group, opt: b.dataset.opt, text: b.textContent, before, after: %s}; })") % (view, view)
+    first = ("--dump=({top: document.querySelector('#side').firstElementChild.id, open: document.querySelector('#decide').open, on: [...document.querySelectorAll('#decide .opt[aria-pressed=true]')].map((b) => b.dataset.opt),"
+             " qs: [...document.querySelectorAll('#decide .q')].map((q) => q.textContent), off: document.querySelector('#offmap-item').textContent, foot: document.querySelector('#offmap').textContent,"
+             " items: [...document.querySelectorAll('#decide-body > ul > li')].map((l) => [l.textContent, l.querySelector('[data-go]')?.dataset.go || '']), shut: (() => { document.querySelector('#decide > summary').click(); return !document.querySelector('#decide').open; })()})")
+    with built(NAMES, made_up_sales()) as (_, path):
+        opened, pressed, today, item = in_chromium(path, first, "--hash=ca=C&tx=national&wh=b10&n=N1&g=G3&who=R47", clicks, "--hash=mode=today", "--dump=document.querySelectorAll('#decide .opt[aria-pressed=true]').length",
+                                             "--hash=tab=REGIONAL&mode=compare&ca=A", CLICK("#decide-body > ul [data-go]"), f"--dump={view}")
+    assert opened["top"] == "decide" and opened["open"] and opened["shut"] and opened["on"] == ["B", "regional", "c12w", "N2", "G1"], opened
+    assert opened["qs"] == [q.replace("{R105}", "R105") for q, *_ in pdash.DECISIONS] and len(opened["qs"]) == 6
+    for text in (opened["off"], opened["foot"]):
+        assert "Hawaii $369.8MM (banks $319.3MM, wirehouses $38.1MM, Wells banks $12.4MM; 2025 sales $" in text and "Alaska $14.2MM (wirehouses $5.9MM, Wells banks $4.5MM, banks $3.8MM; 2025 sales $" in text and "in no other total here" in text, text
+    assert "No option assigns them yet" in opened["off"] and "not assigned to anyone yet" in opened["foot"], opened
+    assert [go_ for _, go_ in opened["items"]] == ["area=CA", "area=TX", "area=CA", ""] and all("Missing: " in t for t, _ in opened["items"]), opened["items"]
+    want = {"ca": ("National", "CA"), "n": ("National", "NY NJ PA"), "g": ("Regional", "NY NJ PA"), "wh": ("WH", "")}
+    options = {(g["id"], o["id"]): o for g in core()["groups"] for o in g["options"]}
+    shown = [k for k in options if (k[0] != "wh" or k[1] in ("c12w", "compact")) and k != ("ca", "Bprime")]          # (B' is not built in this fixture: its button is there and disabled)
+    assert [(p["group"], p["opt"]) for p in pressed if p["opt"] != "Bprime"] == shown and len(pressed) == len(shown) + 1 == 15, pressed
+    for p in pressed:
+        k, before, after = (p["group"], p["opt"]), p["before"], p["after"]
+        assert (before["tab"], before["mode"]) == ("All", "Compare")
+        words = options[k]["name"] + " " + options[k]["desc"]
+        assert p["text"].startswith(re.sub(r"\{(R\d+)\}", lambda m: {"R47": "Qalderz", "R11": "Qbirchz"}.get(m.group(1), m.group(1)), words)), (p["text"], words)
+        if p["opt"] == "Bprime":
+            assert "not built yet" in p["text"] and after == before, p
+            continue
+        tab, area = want.get(k[0]) or ({"regional": "Regional", "national": "National"}[k[1]], "TX")
+        assert (after["tab"], after["mode"], after["area"], after["chips"]) == (tab, "Plan", area, 0), (k, after)
+        assert after["choice"] == {**before["choice"], k[0]: k[1]} and list(k) in after["on"] and sum(g == k[0] for g, _ in after["on"]) == 1 and after["impact"], (k, before["choice"], after)
+    assert today == 0, "Today shows no option"
+    assert (item["area"], item["tab"], item["mode"], item["choice"]["ca"]) == ("CA", "Regional", "Compare", "A"), item              # an open item only goes to its area
 
 
 # ---------------------------------------------------------------- the reviewer's findings on the dashboard (2026-12-09): one reproduction each

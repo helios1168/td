@@ -81,6 +81,18 @@ GROUPS = [
 WH_VARIANTS = {"c12w": ("WH12-CA", "12 territories, 6 of them seats with no name yet; some are very large (one runs from Michigan to Washington state)", 1),
                "compact": ("WH11-COMPACT", "11 territories, 5 of them seats with no name yet, each within about 300 miles of its centre; wirehouse $ outside them goes to the regional person. "
                            "Of the shapes tried, no 12 like these reached $0.85B each", 2)}
+# The "Decisions and open items" panel (2026-12-23, #153): the reader's questions.  A decision is (question, the choice of GROUPS it is, the tab its options are seen on, one or per option, the area, its options: None is all of
+# the choice's); the options' names and words are GROUPS' and WH_VARIANTS', not written again.  No choice: Hawaii and Alaska, which no option assigns.  An open item is (item, what is missing, the area to show or None).
+DECISIONS = [("California: 4 or 5 nationals, and who are the regionals?", "ca", "NATIONAL", "CA", None),
+             ("Texas: is {R105} regional or national?", "tx", {"regional": "REGIONAL", "national": "NATIONAL"}, "TX", None),
+             ("Wirehouse: 12 territories or 11 compact ones, and who fills the seats with no name yet?", "wh", "WH", "", ("c12w", "compact")),
+             ("New Jersey national: who covers it?", "n", "NATIONAL", "NY NJ PA", None),
+             ("New Jersey regional: who covers it?", "g", "REGIONAL", "NY NJ PA", None),
+             ("Hawaii and Alaska: national or regional?", None, None, None, None)]
+OPEN_ITEMS = [("The Southern California layout proposed on the stakeholder call", "its ZIP lists", "CA"),
+              ("Texas: the Dallas moves, and splitting national coverage", "a decision on who moves", "TX"),
+              ("East Bay overlaps", "advisor-level sales data", "CA"),
+              ("Splitting territories by client firm (Chase, Wells)", "a decision: is keeping relationships worth the extra complexity?", None)]
 assert [g[2] for g in GROUPS] == ["B", "regional", "b12w", "N2", "G1"]
 assert {o[0] for g in GROUPS if g[0] == "wh" for o in g[3]} <= {p for p, _ in dash.WH_PLANS}
 SCENARIO_CODES = [("CA1_R105R", "B", "regional"), ("CA1_R105N", "B", "national"), ("CA2_R105N", "Bprime", "national")]     # the run's scenario codes: the California and Texas options they are
@@ -352,6 +364,8 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
         "salesOff": sum(v for k, _, v in sales if k) - sum(v for _, _, v in on_page),
         "salesNoKey": sum(v for k, _, v in sales if not k),
         "offMap": [{"id": s, "name": n, "u": [round(off[s][d], 2) for d in DISTS], "sales": round(off_sales[s], 2) if any_sales else None} for s, n in OFF_NAME.items()],
+        "decisions": [{"q": q, "group": gid, "area": area, "options": [{"id": o["id"], "tab": tab if isinstance(tab, str) else tab[o["id"]]} for g in groups if g["id"] == gid for o in g["options"] if only is None or o["id"] in only]}
+                      for q, gid, tab, area, only in DECISIONS], "openItems": [list(i) for i in OPEN_ITEMS],
         "groups": groups, "sets": [list(t) for t in sets], "rulePanel": {"source": dash.RULE_SOURCE, "statements": dash.RULE}}
 
 
@@ -396,7 +410,7 @@ def payload(geo, folder, names=None, run_label="", results=None, sales=None, pro
     for s, p in zip(states, pts):
         s.update(box=[round(v, 3) for v in ll[s["id"]].bounds], pt=[round(p.x, 3), round(p.y, 3)])
     drawn = data["zips"][:data["nShape"]]
-    named = set(data["keys"]) | set(re.findall(r"\{(R\d+)\}", repr(GROUPS)))              # the people on the page, and the ones the choices' names point at
+    named = set(data["keys"]) | set(re.findall(r"\{(R\d+)\}", repr((GROUPS, DECISIONS))))              # the people on the page, and the ones the choices' names point at
     data.update(run=run_label, products=products, madeUp=list(made_up), names={k: str(names[k]) for k in sorted(named, key=keynum) if names and names.get(k)}, colour=colours(geo, data), q=dash.Q,
                 geom={"zips": [dash.encode(g) for g in dash.lonlat(geo.zips[z] for z in drawn)], "states": [dash.encode(ll[s["id"]]) for s in states]})
     return data

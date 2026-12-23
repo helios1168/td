@@ -452,13 +452,16 @@ const ORANGE = '#EC602F', DARK = '#20113E';     // open (nobody can cover it); s
 const CLASSES = [['Uncontested', '#C9C9F5', 'the assigned person already covers it'], ['Contested', '#C053EF', 'two or more cover it today'],
   ['Transition', '#4F00CA', 'moves to the assigned person'], ['Open', ORANGE, 'no one covers it today, or no one is assigned']];
 const TABS = [...CHS, 'ALL'];
+const TOGETHER = [...new Set(P.decisions.map((d) => d.area).filter((a) => a && a.includes(' ')))];       // the decisions' areas of several states ("NY NJ PA"): an area too, beside the presets
+const statesOf = (v) => (P.areas.find((a) => a.id === v) || {states: v.split(' ')}).states.map((s) => SIX.get(s));
+const nameOf = (v) => P.areas.some((a) => a.id === v) ? v : statesOf(v).map((s) => ST[s].name).join(', ').replace(/, ([^,]*)$/, ' and $1');
 const ALL_STATES = [...ST.keys()];
 
 // ---- state: the URL hash, only what differs from the default
 const DEF = {tab: 'NATIONAL', mode: 'plan', firm: P.firms[0], sel: '', area: '', who: '', chg: '', lab: '', ...Object.fromEntries(P.groups.map((g) => [g.id, g.default]))};
 const S = {...DEF};
 const VALID = {tab: (v) => TABS.includes(v), firm: (v) => v === 'both' || P.firms.includes(v), mode: (v) => ['plan', 'today', 'compare'].includes(v),
-  sel: (v) => v === '' || P.keys.includes(v) || /^st:[A-Z]{2}$/.test(v) && SIX.has(v.slice(3)), area: (v) => v === '' || P.areas.some((a) => a.id === v) || SIX.has(v), who: (v) => typeof v === 'string', chg: (v) => v === '' || v === '1', lab: (v) => v === '' || v === '0' || v === '1',
+  sel: (v) => v === '' || P.keys.includes(v) || /^st:[A-Z]{2}$/.test(v) && SIX.has(v.slice(3)), area: (v) => v === '' || P.areas.some((a) => a.id === v) || TOGETHER.includes(v) || SIX.has(v), who: (v) => typeof v === 'string', chg: (v) => v === '' || v === '1', lab: (v) => v === '' || v === '0' || v === '1',
   ...Object.fromEntries(P.groups.map((g) => [g.id, (v) => g.options.some((o) => o.id === v && !o.off)]))};
 const cleanWho = (v) => [...new Set(String(v).split(',').map((k) => P.keys.indexOf(k)).filter((i) => i >= 0))].sort((a, b) => a - b).map((i) => P.keys[i]).join(',');       // the picked people's keys, in key order, the unknown ones gone
 const whoSet = () => new Set(S.who ? S.who.split(',').map((k) => P.keys.indexOf(k)) : []);
@@ -491,6 +494,7 @@ function go(patch) {
   if ('sel' in patch && patch.sel === S.sel && Object.keys(patch).length === 1) patch = {sel: ''};       // a second press lets go
   if (('tab' in patch || 'area' in patch || patch.mode === 'compare') && !('sel' in patch)) patch = {...patch, sel: ''};       // a new tab, area or Compare starts without a selection (as dashboard.js's focus does)
   setState(patch); commit(); render();
+  if (patch.sel && S.sel) $('side').scrollTop = $('side-body').offsetTop - 8;       // the card is under the decisions: bring it up
 }
 
 // ---- words and numbers (esc, money, signed, pct, int: in the engine block above)
@@ -503,9 +507,9 @@ const sw = (c) => `<i class="sw" style="background:${c}"></i>`;
 const CI = () => CHS.indexOf(S.tab);             // -1 on All
 const sel = () => S.sel.startsWith('st:') ? {state: SIX.get(S.sel.slice(3))} : S.sel ? {key: P.keys.indexOf(S.sel)} : {};
 const choicesOf = () => Object.fromEntries(P.groups.map((g) => [g.id, S[g.id]]));
-const pickedStates = () => { if (!S.area) return ALL_STATES; const a = P.areas.find((a) => a.id === S.area); return (a ? a.states : [S.area]).map((s) => SIX.get(s)); };      // what the area picker says
+const pickedStates = () => S.area ? statesOf(S.area) : ALL_STATES;      // what the area picker says
 const areaStates = () => { const {state} = sel(); return state !== undefined ? [state] : pickedStates(); };       // the area on screen: a state selected, else the picker's (no area: the country)
-const areaName = () => { const {state} = sel(); return state !== undefined ? ST[state].name : !S.area ? 'All of CONUS' : P.areas.some((a) => a.id === S.area) ? S.area : ST[SIX.get(S.area)].name; };
+const areaName = () => { const {state} = sel(); return state !== undefined ? ST[state].name : !S.area ? 'All of CONUS' : nameOf(S.area); };
 const inArea = () => { const {state} = sel(); if (!S.area && state === undefined) return null; const set = new Set(areaStates()); return (z) => set.has(P.zst[z]); };      // null: the whole country
 const isPlan = () => S.mode === 'plan';
 let NOW = null;                                 // the engine's result for the choices on screen
@@ -776,8 +780,8 @@ function renderBar() {
   $('labseg').hidden = S.tab === 'ALL';
   $('labseg').innerHTML = `<button type="button" data-go="lab=${next === auto ? '' : next ? '1' : '0'}" aria-pressed="${labelsOn()}" title="Floating labels on the map: ${S.mode === 'today' ? 'who is short of target (zoom in)' : 'contested or shared areas, and the option territories'}">Labels</button>`;
   const n = pickedStates().length, clear = !S.area && !S.sel;
-  const area = `<div class="ctl area"><label class="lab" for="c-area">Area</label><span class="pick"><select id="c-area" data-area><option value=""${S.area ? '' : ' selected'}>All of CONUS</option><optgroup label="Regions">${P.areas.map((a) =>
-    `<option value="${esc(a.id)}"${a.id === S.area ? ' selected' : ''}>${esc(a.id)}</option>`).join('')}</optgroup><optgroup label="States">${ST.map((s) =>
+  const area = `<div class="ctl area"><label class="lab" for="c-area">Area</label><span class="pick"><select id="c-area" data-area><option value=""${S.area ? '' : ' selected'}>All of CONUS</option><optgroup label="Regions">${[...P.areas.map((a) => a.id), ...TOGETHER].map((a) =>
+    `<option value="${esc(a)}"${a === S.area ? ' selected' : ''}>${esc(nameOf(a))}</option>`).join('')}</optgroup><optgroup label="States">${ST.map((s) =>
     `<option value="${s.id}"${s.id === S.area ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</optgroup></select><button type="button" class="x" data-whole aria-label="Whole country: clear the area and the selection" title="Whole country: clear the area and the selection (Esc)"${clear ? ' disabled' : ''}>✕</button></span><span class="desc">${S.area ? `${n} state${n === 1 ? '' : 's'}: ${esc(pickedStates().map((s) => ST[s].id).join(' '))}` : 'the whole country'}</span></div>`;
   $('choices').innerHTML = area + P.groups.map((g) => { const cur = g.options.find((o) => o.id === S[g.id]); return `<label class="ctl"><span class="lab">${esc(fill(g.label))}</span><select data-choice="${g.id}"${S.mode === 'today' ? ' disabled' : ''}>${g.options.map((o) =>
     `<option value="${o.id}"${o.id === S[g.id] ? ' selected' : ''}${o.off ? ' disabled' : ''}>${esc(optionText(g, o))}</option>`).join('')}</select><span class="desc" title="${esc(fill(cur.desc))}">${esc(fill(cur.desc))}</span></label>`; }).join('') +
@@ -807,7 +811,7 @@ function renderFoot() {
     <span class="sep">In band: national <b>${f(0)}</b> · WH <b>${f(1)}</b> · regional <b>${f(2)}</b></span>
     <span class="sub" title="Opportunity in ZIPs with no state: on no map">no state ${money(r.noState)}</span>
     <span class="sub">${esc(P.est)} estimate · ${esc(P.run || '')}${P.run ? ' · ' : ''}results of ${esc(P.date)}</span>
-    <span class="off" id="offmap">Not on the map, not assigned to anyone yet and in no other total here: ${OFFMAP}</span>`;
+    <span class="off" id="offmap">Off the map, not assigned to anyone yet, in no other total here: ${OFFMAP}</span>`;
 }
 
 // ---- the side: the people of the tab, or the card of the selection
@@ -1065,10 +1069,18 @@ function moversNote() {                         // computed once, after the firs
   $('movers').innerHTML = MOVERS;
 }
 
+// ---- Decisions and open items: written once (the words are the choices'), then the option on screen is marked.  A button is one choice and the view it is seen on: its tab, the plan, its area, nothing filtered or dimmed; the other choices stay
+$('decide-body').innerHTML = `<p class="small">${P.decisions.length} decisions and ${P.openItems.length} open items: scroll for the rest. Click an option to see it on the map.</p><ol>${P.decisions.map((d) => {
+  const g = P.groups.find((g) => g.id === d.group), opts = d.options.map(({id, tab}) => { const o = g.options.find((o) => o.id === id);
+    return `<button type="button" class="opt" data-group="${g.id}" data-opt="${id}" data-go="${esc(new URLSearchParams({tab, mode: 'plan', area: d.area, who: '', chg: '', [g.id]: id}))}"${o.off ? ' disabled' : ''}><b>${esc(fill(o.name))}</b> ${esc(fill(o.desc))}${id === g.default ? ' (suggested)' : ''}${o.off ? ` (${esc(o.off)})` : ''}</button>`; });
+  return `<li><p class="q">${esc(fill(d.q))}</p>${g ? opts.join('') : `<p id="offmap-item">No option assigns them yet. They are not on the map and in no other total here: ${OFFMAP}.</p>`}</li>`; }).join('')}</ol>
+  <h3>Open items: nothing to choose yet</h3><ul>${P.openItems.map(([item, missing, area]) => `<li><b>${esc(item)}.</b> Missing: ${esc(missing)}${/[?.]$/.test(missing) ? '' : '.'}${area ? ` <button type="button" class="link" data-go="area=${area}">Show ${esc(nameOf(area))}</button>` : ''}</li>`).join('')}</ul>`;
+function renderDecide() { for (const b of document.querySelectorAll('#decide .opt')) b.setAttribute('aria-pressed', S.mode !== 'today' && S[b.dataset.group] === b.dataset.opt); }
+
 // ---- drawing it all
 function render() {
   const at = document.activeElement, mark = at && at.dataset && at.dataset.go !== undefined ? `[data-go="${CSS.escape(at.dataset.go)}"]` : null;
-  renderBar(); renderLayout(); renderLegend(); renderFoot(); const tr = tableRows(); renderSide(tr); renderTable(tr); renderFilter(); renderImpact();
+  renderBar(); renderLayout(); renderLegend(); renderFoot(); const tr = tableRows(); renderSide(tr); renderTable(tr); renderFilter(); renderImpact(); renderDecide();
   if (mark && !at.isConnected) document.querySelector(mark)?.focus();
   document.title = `WIFI Scenarios: ${CH_TAB[S.tab]}, ${S.mode}`;
   paintAll(true);
