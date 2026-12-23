@@ -1167,6 +1167,13 @@ function addWho(q) {
 function find(q) {
   q = q.trim();
   if (!q) return;
+  const gone = P.offMap.find((o) => /^\d{5}$/.test(q) ? o.zip3.includes(q.slice(0, 3)) : [o.id, o.name].some((t) => t.toLowerCase() === q.toLowerCase()));
+  if (gone) {                                    // Hawaii or Alaska: said, and their line lit for as long as the words are there
+    const at = document.querySelector(`#offmap [data-off=${gone.id}]`), lit = {backgroundColor: '#FA9454', color: '#20113E'};
+    at.scrollIntoView({block: 'nearest'});
+    at.animate([lit, lit], 5000);
+    return say(`${/^\d/.test(q) ? `ZIP ${q} is in ${gone.name}: ` : ''}${gone.name} is off the map. Its $ are on the “Off the map” line at the bottom of the page.`);
+  }
   const word = q.toLowerCase().split(' ')[0];
   const key = P.keys.find((k) => k.toLowerCase() === word) || P.keys.find((k) => (P.names[k] || '').toLowerCase().includes(q.toLowerCase()) || E.shortKey(k).toLowerCase() === q.toLowerCase());
   const st = ST.find((s) => s.id.toLowerCase() === q.toLowerCase() || s.name.toLowerCase() === q.toLowerCase());

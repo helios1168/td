@@ -1197,6 +1197,21 @@ def test_back_from_a_jump_of_the_decisions_panel_is_the_view_the_reader_left():
     assert moved["n"] == jump["n"] and moved["tab"] == "National" and home == back, (moved, home)             # a tab replaced the jump's entry: Back is still the view before it
 
 
+def test_find_on_a_hawaii_or_alaska_zip_or_name_says_it_is_off_the_map_and_points_to_its_line():
+    """A ZIP of 967, 968 or 995 to 999, the state's name or its two letters: the page says it is off the map and where its $ are, and lights that line; the view stays.  A ZIP nobody has is still "not in this file", Guam's 969 is still found."""
+    if not have_geo() or chromium() is None:
+        return
+    typ = lambda q: "--eval=(() => { const i = document.querySelector('#c-find'); i.value = %s; i.dispatchEvent(new Event('change', {bubbles: true})); })()" % json.dumps(q)
+    d = "--dump=({said: document.querySelector('#found').textContent, lit: [...document.querySelectorAll('#offmap [data-off]')].filter((e) => getComputedStyle(e).backgroundColor === 'rgb(250, 148, 84)').map((e) => e.dataset.off), hash: location.hash})"
+    line = "is off the map. Its $ are on the “Off the map” line at the bottom of the page."
+    with built(NAMES) as (_, path):
+        for q, want, lit in (("96813", "ZIP 96813 is in Hawaii: Hawaii " + line, ["HI"]), ("99501", "ZIP 99501 is in Alaska: Alaska " + line, ["AK"]), ("hawaii", "Hawaii " + line, ["HI"]), ("AK", "Alaska " + line, ["AK"]), ("00000", "ZIP 00000 is not in this file.", [])):
+            got, = in_chromium(path, "--hash=tab=WH", typ(q), d)
+            assert got == {"said": want, "lit": lit, "hash": "#tab=WH"}, (q, got)
+        guam, = in_chromium(path, typ("96910"), d)
+    assert guam["said"] == "" and guam["lit"] == [] and "sel=" in guam["hash"], guam
+
+
 PROJECT_WORDS = [r"\b07\b", "τ", "NEW_DIST", "TERR_CHANNEL", "gap_cell", r"\bledgers?\b", r"\bengine\b", r"#\d", r"\(owner", r"\bCONUS\b", r"\bshortlist", r"this (?:run|build)\b", r"R13 left", r"re-add"]
 
 

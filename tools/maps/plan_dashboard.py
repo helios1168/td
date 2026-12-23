@@ -391,7 +391,7 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
         "sold": "".join(map(str, sold)) if any(k for k, _, _ in sales) else "",
         "salesOff": sum(v for k, _, v in sales if k) - sum(v for _, _, v in on_page),
         "salesNoKey": sum(v for k, _, v in sales if not k),
-        "offMap": [{"id": s, "name": n, "u": [round(off[s][d], 2) for d in DISTS], "sales": round(off_sales[s], 2) if any_sales else None} for s, n in OFF_NAME.items()],
+        "offMap": [{"id": s, "name": n, "zip3": [p for p, t in OFF_MAP.items() if t == s], "u": [round(off[s][d], 2) for d in DISTS], "sales": round(off_sales[s], 2) if any_sales else None} for s, n in OFF_NAME.items()],
         "decisions": [{"q": q, "group": gid, "area": area, "options": [{"id": o["id"], "tab": tab if isinstance(tab, str) else tab[o["id"]]} for g in groups if g["id"] == gid for o in g["options"] if only is None or o["id"] in only]}
                       for q, gid, tab, area, only in DECISIONS], "openItems": [list(i) for i in OPEN_ITEMS],
         "groups": groups, "sets": [list(t) for t in sets], "rule5": RULE}
