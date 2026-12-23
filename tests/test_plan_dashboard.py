@@ -2097,3 +2097,42 @@ def test_floating_labels_keep_clear_of_the_state_names():
     for boxes in got:
         assert boxes and boxes["states"] and boxes["labels"], boxes
         assert not [(a, b) for a in boxes["labels"] for b in boxes["states"] if hit(a, b)], boxes
+
+
+def test_a_persons_label_is_on_their_own_zips_or_beside_them_with_a_line_never_on_anothers():
+    """REVIEW (2026-12-23): on National, Plan, California, R27's label was on the coast, over R114's colour.  For California, New York with New Jersey and Pennsylvania, New Jersey and Texas, on National and Regional, Plan and Compare (Today's
+    holders on the left), and the Northeast on WH: the words of every person's label cover no ZIP of another person (under 1 part in 100 of their box: the map rounds the shapes), and its middle is on a ZIP of theirs, or a short line goes from the label to one.
+    Whose ZIP it is comes from the page's data and the shapes, by shapely, not from the map.  Every owner of the area with a label to place has it in the first three areas on National, Plan."""
+    if not have_geo() or chromium() is None:
+        return
+    import shapely
+    views = [(tab, mode, area) for tab in ("NATIONAL", "REGIONAL") for mode in ("plan", "compare") for area in ("CA", "NY NJ PA", "NJ", "TX")] + [("WH", "plan", "Northeast")]
+    steps = [s for tab, mode, area in views for s in (f"--hash=tab={tab}&mode={mode}&area={area.replace(' ', '%20')}&firm=both", "--sleep=1200", "--dump=window.planTest.labels()")]
+    with built() as (_, path):
+        p, got = page_data(path), in_chromium(path, *steps, size="1440x900")
+    own = node_engine(f"(() => {{ const r = E.run({DEFAULTS}); return r.own.map((a) => [...a]); }})()", page=p)
+    if own is None:
+        return
+    geo = sm.load_geo(None, GEO)
+    shapes = dash.lonlat(geo.zips[z] for z in p["zips"][:p["nShape"]])
+    tree, seen, shown = shapely.STRtree(shapes), 0, {}
+    for (tab, mode, area), maps in zip(views, got):
+        ci = p["channels"].index(tab)
+        assert len(maps) == (2 if mode == "compare" else 1), (tab, mode, area)
+        for i, labels in enumerate(maps):
+            if mode == "compare" and i == 0:
+                whose = lambda z: {p["keys"][k] for f in p["firms"] for h in [p["today"][f][tab][z]] if h >= 0 for k in p["sets"][h]}
+            else:
+                whose = lambda z: {-3: {"shared"}, -2: {"open"} if p["u"][3][z] or p["u"][4][z] else set(), -1: set()}.get(own[ci][z]) if own[ci][z] < 0 else {p["keys"][own[ci][z]]}
+            at = lambda pt: next((whose(z) for z in tree.query(shapely.Point(pt), "intersects")), set())
+            for l in labels:
+                if l["who"] is None:
+                    continue
+                seen += 1
+                box = shapely.box(l["box"][0][0], l["box"][1][1], l["box"][1][0], l["box"][0][1])
+                others = {z: shapes[z].intersection(box).area / box.area for z in tree.query(box, "intersects") if whose(z) - {"open"} and l["who"] not in whose(z)}
+                assert sum(others.values()) < 0.01, (tab, mode, area, l["text"], "on", {p["zips"][z]: (sorted(whose(z)), round(a, 3)) for z, a in others.items() if a > 0.002})
+                assert l["who"] in at(l["lead"][0] if l["lead"] else l["at"]), (tab, mode, area, l["text"], l["at"], l["lead"])
+            if mode == "plan":
+                shown[tab, area] = {l["who"] for l in labels} - {None}
+    assert seen > 30 and shown["NATIONAL", "CA"] == {"R27", "R47", "R50", "R114"} and shown["REGIONAL", "CA"] == {"R38", "R108"} and shown["NATIONAL", "NY NJ PA"] == {"R11", "R95", "R113"} and shown["NATIONAL", "NJ"] == {"R11", "R113"}, (seen, shown)

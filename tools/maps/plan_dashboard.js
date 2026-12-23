@@ -588,7 +588,8 @@ async function startMap(v) {
       {id: 'labels', type: 'symbol', source: 'labels', layout: {'text-field': ['get', 't'], 'text-font': ['Arial'], 'text-size': ['interpolate', ['linear'], ['zoom'], 3, 11, 7, 14], 'text-padding': 3},
         paint: {'text-color': '#20113E', 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.5}},
       // floating labels: the page places them (layoutLabels: biggest first, none over another, hidden below their zoom); the library's own collision does not stop overlaps with this build's text
-      {id: 'plab', type: 'symbol', source: 'plabels', layout: {'text-field': ['get', 'text'], 'text-font': ['Arial'], 'text-size': 12, 'text-line-height': 1.2, 'text-allow-overlap': true, 'text-ignore-placement': true,
+      {id: 'plead', type: 'line', source: 'plabels', filter: ['==', ['geometry-type'], 'LineString'], paint: {'line-color': '#20113E', 'line-width': 1.2}},
+      {id: 'plab', type: 'symbol', source: 'plabels', filter: ['==', ['geometry-type'], 'Point'], layout: {'text-field': ['get', 'text'], 'text-font': ['Arial'], 'text-size': 12, 'text-line-height': 1.2, 'text-allow-overlap': true, 'text-ignore-placement': true,
                  'text-max-width': 40, 'text-justify': 'left'}, paint: {'text-color': '#20113E', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.6}}]}});
   m.touchZoomRotate.disableRotation();
   m.keyboard.disableRotation();
@@ -637,9 +638,12 @@ function pick(z, v) {                           // what a click on a ZIP selects
   return h.length === 1 ? P.keys[h[0]] : st;
 }
 function zipColour(z, kind) {                   // the colour of a ZIP on the tab, or null (white: another channel covers it, or nothing to say)
-  const ci = CI();
   if (S.by) return SOLD[E.soldClass(z)][1];       // Colour by Sales: the same on every tab, today and in the plan
   if (chgOn()) { const t = chgAt(z); return t < 0 ? null : CHG[t][1]; }       // Changes only: its change type's
+  return whoColour(z, kind);
+}
+function whoColour(z, kind) {                   // the same with Colour by People and no Changes only: whose ZIP it is
+  const ci = CI();
   if (S.tab === 'ALL') { const c = (kind === 'today' ? BASE : NOW).allCls[z]; return c < 0 ? null : c === 4 ? DARK : CLASSES[c][1]; }
   if (kind === 'today') { const h = todayHolders(z); return h.length === 0 ? null : h.length > 1 ? DARK : P.colour[S.tab][h[0]]; }
   if (P.zst[z] < 0) return null;
@@ -735,18 +739,24 @@ function paintLabels(v) {                       // the floating labels of a view
   const kind = kindOf(v), ci = CI(), on = ci >= 0 && labelsOn();
   const key = JSON.stringify([kind, S.tab, S.firm, S.mode, S.sel, S.who, S.area, chgOn(), on, choicesOf(), ZBOX.length]);       // everything the dimming reads too: a label is kept only where something is still bright
   if (v.lab && v.lab.key === key) return;
-  const plan = kind === 'plan' && ci >= 0, areas = plan ? E.areas(NOW, BASE, ci, centre) : [], isDim = dimmer(kind), bright = (c) => isDim === null || c.zs.some((z) => !isDim(z));
-  const list = !on ? [] : kind === 'today' ? E.gapLabels(NOW, BASE, ci, S.firm, centre).filter(bright).map((c) => ({at: c.at, text: c.text, tier: 1, sort: -c.need}))
-    : [...E.territories(NOW, ci, centre).filter(bright).map((c) => ({at: c.at, text: c.text, tier: 0, sort: -1e12 - c.usd})), ...areas.filter(bright).map((c) => ({at: c.at, text: E.areaText(c), tier: c.total >= 5e8 ? 0 : c.total >= 1e8 ? 1 : 2, sort: -2e12 - c.total}))]       // contested and shared areas first, then the option territories;
+  const plan = kind === 'plan' && ci >= 0, areas = plan ? E.areas(NOW, BASE, ci, centre) : [], isDim = dimmer(kind), lit = (c) => isDim === null ? c.zs : c.zs.filter((z) => !isDim(z)), bright = (c) => lit(c).length > 0;
+  const list = !on ? [] : kind === 'today' ? E.gapLabels(NOW, BASE, ci, S.firm, centre).filter(bright).map((c) => ({at: c.at, text: c.text, tier: 1, sort: -c.need, k: c.k, zs: lit(c)}))
+    : [...E.territories(NOW, ci, centre).filter(bright).map((c) => ({at: c.at, text: c.text, tier: 0, sort: -2e12 - c.usd, k: c.k, zs: lit(c)})), ...areas.filter(bright).map((c) => ({at: c.at, text: E.areaText(c), tier: c.total >= 5e8 ? 0 : c.total >= 1e8 ? 1 : 2, sort: -1e12 - c.total, zs: c.zs}))];       // the option territories first: a person's label has fewer places to go than an area's
   v.areaAt = new Map(areas.flatMap((c) => c.zs.map((z) => [z, c])));
   v.lab = {key, list: list.sort((a, b) => a.sort - b.sort), shown: null};
   document.body.dataset[v.i ? 'labs2' : 'labs'] = JSON.stringify(v.lab.list.map((l) => l.text));
   layoutLabels(v);
 }
 const LABEL_ZOOM = [3, 4, 6];                // a label's tier (by $) shows from this zoom
-function layoutLabels(v) {                      // greedy: in priority order a label is placed if all of it is in view, past its zoom, and its box (estimated from its text) meets none placed; below it, above it, beside it, two lines off, then it is dropped
+const INK = document.createElement('canvas').getContext('2d');
+INK.font = '12px Arial';                        // the floating labels' own type: how wide a line is
+const DOTS = [-1, 0, 1].flatMap((y) => [-1, -0.5, 0, 0.5, 1].map((x) => [x, y]));       // where a label's box is looked at, in half widths and heights
+const ROUND = [8, 24, 40, 56, 72, 88, 104, 120].flatMap((d) => [...Array(16).keys()].map((i) => [Math.cos(i * Math.PI / 8), Math.sin(i * Math.PI / 8), d]));       // places round a point, nearest first
+// Greedy: in priority order a label is placed if all of it is in view, past its zoom, and its box meets none placed.  A person's label goes on their own ZIPs, as near the $-weighted centre as there is room: all but 2 dots of 15, else its
+// middle; with no such place it goes beside them with a short line to them, else it is dropped; it is never on a ZIP in another's colour.  A contested or shared area's: on the spot, below, above, beside it, two lines off, else beside it the same way.
+function layoutLabels(v) {
   const m = v.map, lab = v.lab;
-  if (!m || !lab) return;
+  if (!m || !lab || !m.areTilesLoaded()) return;       // (whose ZIP is under a label is read off the drawn map: once it is all there, on idle)
   const zoom = m.getZoom(), cv = m.getCanvas(), W = cv.clientWidth, H = cv.clientHeight, out = [];
   const sz = 11 + 3 * Math.min(1, Math.max(0, (zoom - 3) / 4)), sw_ = 2 * 0.62 * sz + 8, sh_ = sz * 1.2 + 6;       // a state name on the map: 2 letters, text-size 11 at zoom 3 to 14 at 7, padding 3
   let shownStates; try { shownStates = new Map(m.queryRenderedFeatures({layers: ['labels']}).map((f) => [f.properties.t, f.geometry.coordinates])); } catch (e) { shownStates = null; }       // the names the library placed (it drops one that meets another)
@@ -755,18 +765,32 @@ function layoutLabels(v) {                      // greedy: in priority order a l
   const at0 = cv.getBoundingClientRect(), over = [...$(v.el).parentElement.querySelectorAll('.cap, .holders, .maplibregl-ctrl')].map((e) => e.getBoundingClientRect()).filter((r) => r.width).map((r) => [r.left - at0.left, r.top - at0.top, r.right - at0.left, r.bottom - at0.top]);       // the switches and buttons over the map: no label under them
   for (const l of lab.list) {
     if (zoom < LABEL_ZOOM[l.tier]) continue;
-    const p = m.project(l.at), lines = l.text.split('\n'), w = 6.6 * Math.max(...lines.map((t) => t.length)) + 10, h = 14.5 * lines.length + 6;
-    for (const [dx, dy] of [[0, 0], [0, h], [0, -h], [w / 2 + 6, 0], [-w / 2 - 6, 0], [0, 2 * h], [0, -2 * h]]) {       // on the spot, below, above, beside it, then two lines off
-      const box = [p.x + dx - w / 2, p.y + dy - h / 2, p.x + dx + w / 2, p.y + dy + h / 2];
-      if (box[0] < 0 || box[2] > W || box[1] < 0 || box[3] > H || [...placed, ...over].some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
-      placed.push(box); out.push({...l, dy: dx + ',' + dy, at: dx || dy ? m.unproject([p.x + dx, p.y + dy]).toArray() : l.at}); break;
-    }
+    const p = m.project(l.at), lines = l.text.split('\n'), w = Math.max(...lines.map((t) => INK.measureText(t).width)) + 10, h = 14.5 * lines.length + 6;
+    const words = (x, y) => [[x - w / 2 + 4, y - h / 2 + 2], [x + w / 2 - 4, y + h / 2 - 2]];       // the box less its margin
+    const put = (x, y, ok = () => true, lead = null) => {
+      const box = [x - w / 2, y - h / 2, x + w / 2, y + h / 2];
+      if (box[0] < 0 || box[2] > W || box[1] < 0 || box[3] > H || [...placed, ...over].some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]) || !ok(x, y)) return false;
+      placed.push(box);
+      out.push({...l, at: m.unproject([x, y]).toArray(), box: words(x, y).map((q) => m.unproject(q).toArray()),
+                lead: lead && [lead, [Math.max(box[0], Math.min(box[2], lead.x)), Math.max(box[1], Math.min(box[3], lead.y))]].map((q) => m.unproject(q).toArray())});
+      return true;
+    };
+    const kind = kindOf(v), area = l.k === undefined && new Set(l.zs), mine = (z) => area ? area.has(z) : kind === 'plan' ? NOW.own[CI()][z] === l.k : todayHolders(z).includes(l.k);
+    const clear = (x, y) => m.queryRenderedFeatures(words(x, y), {layers: ['zips']}).every((f) => mine(f.id) || !whoColour(f.id, kind));       // no part of the words on a ZIP in another's colour
+    const inside = (x, y) => DOTS.filter(([i, j]) => mine(zipAt(v, [x + i * w / 2, y + j * h / 2]))).length > 12 && clear(x, y);
+    const round = (q) => ROUND.some(([cx, cy, d]) => put(q.x + cx * (w / 2 + d), q.y + cy * (h / 2 + d), clear, q));
+    if (area) { [[0, 0], [0, h], [0, -h], [w / 2 + 6, 0], [-w / 2 - 6, 0], [0, 2 * h], [0, -2 * h]].some(([dx, dy]) => put(p.x + dx, p.y + dy)) || round(p); continue; }
+    const far = (q) => Math.hypot(q.x - p.x, q.y - p.y), cells = new Set();
+    const spots = l.zs.map((z) => m.project(centre(z))).filter((q) => q.x > 0 && q.x < W && q.y > 0 && q.y < H).sort((a, b) => far(a) - far(b))
+      .filter((q) => { const c = Math.floor(q.x / 12) + ',' + Math.floor(q.y / 12); return !cells.has(c) && cells.add(c); });       // the middles of their ZIPs in view, one in 12 px
+    if (spots.length && !spots.some((q) => put(q.x, q.y, inside)) && !spots.some((q) => put(q.x, q.y, (x, y) => mine(zipAt(v, [x, y])) && clear(x, y)))) round(spots[0]);
   }
-  const id = out.map((l) => l.text + l.dy).join('|') + zoom.toFixed(1);
+  lab.out = out;
+  const id = out.map((l) => l.text + l.at.map((x) => x.toFixed(3))).join('|') + zoom.toFixed(1);
   document.body.dataset[v.i ? 'boxes2' : 'boxes'] = JSON.stringify({states: placed.slice(0, states).map((b) => b.map(Math.round)), labels: placed.slice(states).map((b) => b.map(Math.round))});       // for the tests: no label's box meets a state name's
   if (lab.shown === id) return;
   lab.shown = id;
-  m.getSource('plabels').setData({type: 'FeatureCollection', features: out.map((l) => ({type: 'Feature', properties: {text: l.text}, geometry: {type: 'Point', coordinates: l.at}}))});
+  m.getSource('plabels').setData({type: 'FeatureCollection', features: out.flatMap((l) => [{type: 'Feature', properties: {text: l.text}, geometry: {type: 'Point', coordinates: l.at}}, ...(l.lead ? [{type: 'Feature', properties: {}, geometry: {type: 'LineString', coordinates: l.lead}}] : [])])});
   document.body.dataset[v.i ? 'shown2' : 'shown'] = out.length;
   v.busy = true; mapState();
 }
@@ -1188,6 +1212,7 @@ $('c-find').placeholder = Object.keys(P.names).length ? 'ZIP, name, key, state' 
 readHash();
 commit();
 render();
-window.planTest = {col: () => VIEWS.filter(active).map((v) => P.zips.slice(0, NSHAPE).map((_, z) => zipColour(z, kindOf(v)))), tip: (z) => zipTip(z, kindOf(VIEWS[0]), VIEWS[0]), areaZips: () => [...(VIEWS[0].areaAt || new Map()).keys()]};       // for the tests: each map's colours, the hover block of a ZIP on the first map, the ZIPs in a labelled area
+window.planTest = {col: () => VIEWS.filter(active).map((v) => P.zips.slice(0, NSHAPE).map((_, z) => zipColour(z, kindOf(v)))), tip: (z) => zipTip(z, kindOf(VIEWS[0]), VIEWS[0]), areaZips: () => [...(VIEWS[0].areaAt || new Map()).keys()],
+  labels: () => VIEWS.filter(active).map((v) => ((v.lab && v.lab.out) || []).map((l) => ({who: l.k === undefined ? null : P.keys[l.k], text: l.text, at: l.at, box: l.box, lead: l.lead})))};       // for the tests: each map's colours, the hover block of a ZIP on the first map, the ZIPs in a labelled area, each map's labels as placed
 setTimeout(moversNote, 0);                      // after the first paint: it runs every option once
 })();
