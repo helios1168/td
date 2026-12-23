@@ -23,6 +23,7 @@ A missing run folder, shapes cache or node/browser is a printed SKIP line, as te
 import collections
 import contextlib
 import csv
+import functools
 import gzip
 import importlib.util
 import json
@@ -77,9 +78,22 @@ _CACHE = {}
 
 
 def core():
-    if "core" not in _CACHE:
-        _CACHE["core"] = pdash.core(RUN, STATES)
-    return _CACHE["core"]
+    key = "core", pdash.WH_LEFT_OUT
+    if key not in _CACHE:
+        _CACHE[key] = pdash.core(RUN, STATES)
+    return _CACHE[key]
+
+
+def with_the_older_wh_plans(test):
+    """The test runs on the page with the four older WH plans in it (WH_LEFT_OUT empty): their ledgers, their ties and what the page does with them are still checked, as an empty tuple puts them back."""
+    @functools.wraps(test)
+    def run():
+        left_out, pdash.WH_LEFT_OUT = pdash.WH_LEFT_OUT, ()
+        try:
+            test()
+        finally:
+            pdash.WH_LEFT_OUT = left_out
+    return run
 
 
 def node_engine(body, names=None, page=None):
@@ -193,6 +207,7 @@ def read_csv(path):
         return list(csv.DictReader(f))
 
 
+@with_the_older_wh_plans
 def test_each_option_ledgers_zips_own_exactly_once_and_are_the_csvs_owners():
     """Every enabled option's ledger: no ZIP twice in a channel (the CSV), every ZIP in the page, and the page's one character per ZIP decodes to the CSV's owner;
     nothing else in the string (a ZIP the ledger does not hold is '-')."""
@@ -224,6 +239,7 @@ def test_each_option_ledgers_zips_own_exactly_once_and_are_the_csvs_owners():
     assert seen >= 14, seen            # B, A, C; N0-N2; G0-G3; b12w b12 a12 b10 c12w; both Texas options
 
 
+@with_the_older_wh_plans
 def test_california_bs_dollars_are_the_ca_summarys_less_hawaii():
     """summary.csv's $ of every person of California B (both channels) = the page's plan $ + the $ of their Hawaii ZIPs in the ledger under the channel rule (R108's $311.2M regional, R50's $12.4M national, no one
     else's): with a WH plan that leaves California out, as the summary's.  Nothing is rebalanced: R108 is at $1.16B and R38 at $1.44B."""
@@ -274,6 +290,7 @@ def test_a_re_added_person_holds_a_book_today_though_the_scenario_does_not_keep_
 
 # ---------------------------------------------------------------- the choices
 
+@with_the_older_wh_plans
 def test_the_choices_default_to_the_suggested_options_and_are_named_area_plus_what_changes():
     """California CA-4N, Texas TX-{R105}-REG, WH (WH12-CA: test_wh_variant_table_names_and_defaults_the_wh_plans_of_later_dates), NJ national NJN-NY and NJ regional NJR-{R161}: the defaults of the data (owner, 2026-12-09, the names of #153/#154), in the owner's order;
     each option has a short name, plain words and its old code, and the old code is still the option's id (the ledger's, the URL hash's)."""
@@ -321,6 +338,7 @@ def test_bprime_is_disabled_while_its_ledger_is_missing_and_on_once_it_is_there(
     assert run is None or run in ("ran", "ca: option Bprime is not there (not built yet)"), run
 
 
+@with_the_older_wh_plans
 def test_the_footer_counts_follow_the_choices():
     """The plan in one line: nationals against the 11 target.  The suggested set has 10 (4 in California, 2 in New York, R95, R166, R153, R86); California A adds NEW-N and
     California C makes R108 national (11); Texas national makes R105 one (11, and no Texas regional) with either California; WH counts the territories (the default WH12-CA: 12; WH11-COMPACT: 11; b10: 10)."""
@@ -450,6 +468,7 @@ def choose(group, value):
     return f"--eval=(() => {{ const s = document.querySelector('[data-choice={group}]'); s.value = '{value}'; s.dispatchEvent(new Event('change', {{bubbles: true}})); }})()"
 
 
+@with_the_older_wh_plans
 def test_a_choice_lets_go_of_a_selection_it_leaves_without_a_place_and_a_hash_with_one_is_read_the_same_way():
     """NEW-5 selected under WH b12w, then WH b10 (no NEW-5): no card, nothing dimmed, no sel in the hash; the same for NEW-N with California A then B; a re-added person (R36, G2)
     has a book on the card; a hash that names a person the plan does not have is let go of on load."""
@@ -466,6 +485,7 @@ def test_a_choice_lets_go_of_a_selection_it_leaves_without_a_place_and_a_hash_wi
     assert not loaded["close"] and loaded["dim"] == 0 and "sel" not in loaded["hash"], loaded
 
 
+@with_the_older_wh_plans
 def test_the_page_opens_in_chromium_shows_the_plan_and_asks_for_nothing_online():
     """Defaults: National, Plan, California CA-4N (B' disabled, a hash that asks for it falls back), the footer's counts; California A in the hash gives 11 nationals; Texas
     national 11; a name is on the people list and the card; Today ignores the choices (dropdowns disabled) and the map draws ZIPs."""
@@ -656,6 +676,7 @@ def test_compares_today_dollars_are_the_today_views_and_add_up_over_the_areas():
     assert not bad, bad[:3]
 
 
+@with_the_older_wh_plans
 def test_all_tab_compare_and_names_in_chromium():
     """In the page: the choices show last names (the key without one) with their plain words; the All tab shows the four classes' words, a $ table per class and channel and a state's card on
     click; Compare shows two maps and the table below with a person's today $ equal to the Today card's; the footnote maps the old codes (scenarios, then every option)."""
@@ -802,6 +823,7 @@ def near(a, b, tol=0.005):
     return abs(a - b) < tol
 
 
+@with_the_older_wh_plans
 def test_the_bottom_tables_area_dollars_sum_to_the_areas_channel_dollars_in_every_view():
     """For the whole country, a state (NJ, FL) and a region (Northeast), for each channel and for All, for CRBG and for both firms, under the base choices and CA-5N-ADD + WH10 + NJN-PA + NJR-{R41},
     in the Today, Plan and Compare views.  PLAN: the rows' plan $ + the area's shared, not yet split $ (each ZIP once) + the open or no-owner $ is the area's channel $; TODAY: the rows' today $ is
@@ -826,6 +848,7 @@ def test_the_bottom_tables_area_dollars_sum_to_the_areas_channel_dollars_in_ever
     assert any(g["ix"]["multi"] > 1e6 and g["ix"]["shared"] > 1e6 and g["ix"]["none"] > 1e6 for g in got), "no area has all of held by two or more, shared and held by no one: the test would not see them"
 
 
+@with_the_older_wh_plans
 def test_a_person_with_no_dollars_in_the_area_is_absent_and_a_sharer_without_zips_shows_with_the_shared_dollars():
     """A row is a person (and channel) with $ in the area in the view's sense: plan owns or shares, today holds, compare either.  The rows are exactly those people (nobody missing, nobody with $ only
     elsewhere), the columns are theirs; the people of the California table are not all in the NJ one; and a person assigned to Florida's regional role under the base choices owns none of its ZIPs
@@ -915,6 +938,7 @@ def test_a_persons_today_dollars_are_their_own_holdings_whatever_the_firm_switch
     assert "Map shows today's holders from:" in crbg["holders"] and "Map shows today's holders from:" in today_["holders"], (crbg["holders"], today_["holders"])
 
 
+@with_the_older_wh_plans
 def test_changes_only_gives_each_cell_one_type_and_its_dollars_tie_exactly():
     """CHANGES ONLY, for the base choices and for CA-5N-ADD + WH10 + NJN-PA + NJR-{R41}, in the country, NJ, FL and the Northeast, for CRBG and both firms, each channel and All, to the cent.
     SPLIT (owner, 2026-12-09): the TYPES (and so the side panel's type rows, the changed $ and the map) are from the holders of the firm switch's setting (CRBG, or both); the PEOPLE's gains and
@@ -1037,6 +1061,7 @@ def test_the_zoom_out_controls_clear_the_area_and_the_selection_and_fit_the_coun
         assert all(abs(float(a) - float(b)) < 0.01 for a, b in zip(got["cam"].split(), want)), (name, got["cam"], want)          # the camera of a fresh page of the same view: the country
 
 
+@with_the_older_wh_plans
 def test_the_wholesaler_filter_works_on_any_tab_and_drops_the_people_a_choice_removes():
     """FILTER in Chromium: pick two WH people, one by last name and one by key; the table lists only them with a total that covers them, the map dims the rest, the hash has them; change the WH choice so that
     one has no place under it (and holds nothing today): only the other remains, with a note; the filter survives a tab change, Clear all empties it, a hash with both people brings both."""
@@ -1457,6 +1482,7 @@ def gap_cell_wh(only_off=False):
     return out
 
 
+@with_the_older_wh_plans
 def test_the_wh_total_includes_california_and_ties_to_gap_cells_wh_plus_wells_wh_where_there_is_no_national():
     """Owner, 2026-12-09: "in all totals we include all wirehouse dollars including california".  The page's WH total = the $ in WH territories + the wirehouse $ outside them (California's, for the plans of
     2026-12-08: it goes to regional) + the WH cells with no state; it equals gap_cell.csv's NEW_DIST WH plus WELLS WH where no national is assigned (a Wells WH $ under a national stays national's), for the
@@ -1491,6 +1517,7 @@ def test_the_wh_total_includes_california_and_ties_to_gap_cells_wh_plus_wells_wh
     assert abs(both["wh"]["total"] - plain["wh"]["total"]) < 1e-3 and abs(both["wh"]["terr"] - (plain["wh"]["terr"] + plain["wh"]["ca"])) < 1e-3, (plain, both)
 
 
+@with_the_older_wh_plans
 def test_under_c12w_california_is_a_wh_territory_and_the_total_is_the_same():
     """WH plan c12w (California one of the 12): the WH $ in California is inside a territory (nothing of California's is outside them), and the total WH $ is what it is under b12w, the gap cells' NEW_DIST WH plus
     WELLS WH where no national is assigned (all WH $ is in the total whatever the plan, owner, 2026-12-09)."""
@@ -1535,6 +1562,7 @@ def test_under_compact_the_wh_dollars_in_territories_and_to_regional_tie_to_the_
         assert next(r["STATES"] for r in csv.DictReader(f) if r["TERRITORY"] == "NEW-CA") == "CA NV"
 
 
+@with_the_older_wh_plans
 def test_the_wh_total_with_california_is_in_the_footer_the_wh_list_and_the_table_in_chromium():
     """The footer, the WH tab's list and its table note all show the total with California and its two parts, and the numbers on the page are the engine's (under WH plan b12w, which has no California territory)."""
     if not have_geo() or chromium() is None:
@@ -1693,6 +1721,7 @@ def test_labels_are_on_in_plan_and_compare_off_in_today_have_a_toggle_and_the_wh
     assert tx["labs"] and any("Shared, not yet split · TX" in t for t in tx["labs"]), tx["labs"][:2]               # under Texas national the three nationals share TX, not yet split: labelled
 
 
+@with_the_older_wh_plans
 def test_the_impact_of_a_choice_ties_to_the_footer_and_the_tables_differences_for_texas_national_and_ca_4n_swap():
     """Owner, 2026-12-09: an "Impact of this choice" panel in every tab: per channel the $ moved, the people, the in-band change and the open change; per person their role before and after and $ in each channel.
     The tie: the panel's $ per channel is the table's (what the people own + what is shared, not yet split) less the default's, its open change is the footer's, and together they add up to 0; for Texas
@@ -1755,6 +1784,7 @@ def test_the_impact_of_a_choice_ties_to_the_footer_and_the_tables_differences_fo
 OLD_WH = ["b12w", "b12", "a12", "b10"]
 
 
+@with_the_older_wh_plans
 def test_the_choices_that_move_a_person_across_channels_are_texas_national_and_the_california_options_and_re_adds_and_wh10():
     """Owner, 2026-12-09: "find out which choices move a person across channels".  Each option against the suggested ones (the others suggested), from the roles: Texas national moves R105 regional ->
     national; CA-4N-SWAP moves R47 national -> regional and R108 regional -> national; CA-5N-CONV moves R108 regional -> national; CA-5N-ADD gives NEW-N a national role; the re-add NJR G2 gives R36 a
@@ -1798,6 +1828,7 @@ def read_wh_ledger(path):
         return [(r["ZIP"], r["STATE"]) for r in csv.DictReader(f)]
 
 
+@with_the_older_wh_plans
 def test_the_existing_wh_plans_cover_every_zip_but_californias_so_the_per_zip_rule_changes_no_number():
     """Owner, 2026-12-09 (#155): a WH $ goes to WH only if its ZIP is inside a territory of the chosen plan, else to the regional person there, open if none.  The plans of 2026-12-08 (b12w, b12, a12, b10)
     hold every ZIP with a WH $ except California's, so the number of the per-state rule and of the per-ZIP rule is the same: for each plan the WH $ in territories (engine) = gap_cell's NEW_DIST WH plus WELLS WH
@@ -1898,6 +1929,7 @@ def wh_group(res):
     return next(g for g in pdash.core(RUN, STATES, results=res)["groups"] if g["id"] == "wh")
 
 
+@with_the_older_wh_plans
 def test_wh_variant_table_names_and_defaults_the_wh_plans_of_later_dates():
     """Owner, 2026-12-09: a known later WH plan (pdash.WH_VARIANTS: c12w WH12-CA, compact WH11-COMPACT) is named and ranked by the table, the lowest rank present is the WH default, an unknown id is WH-<id> and never the
     default, the old plans keep their names with " (an older plan)" and are the default only when no known later plan is there.  Made-up folders (a made-up compact), so no real later folder matters; no code
@@ -1916,6 +1948,35 @@ def test_wh_variant_table_names_and_defaults_the_wh_plans_of_later_dates():
             assert by_id[v]["name"] == name and (desc is None or by_id[v]["desc"] == desc), by_id[v]
         assert [by_id[v]["name"] for v in ("b12w", "b12", "a12", "b10")] == ["WH12", "WH12-PA", "WH12-NYC", "WH10"]
         assert all(by_id[v]["desc"].endswith(" (an older plan)") for v in ("b12w", "b12", "a12", "b10"))
+
+
+def test_the_four_older_wh_plans_are_not_on_the_page_and_an_old_link_to_one_opens_the_default():
+    """WH_LEFT_OUT (b12w, b12, a12, b10: all four have R13, off the shortlist): with a known later plan there, none is a choice, a mover, an old code or a word of the page, and no name is in it only for them; an old hash naming one is the default,
+    its other choices kept.  Every other figure is the page's with them (the engine's takers, people and WH $ under both later plans and the other options).  Their ledgers are still in results/, and with no known later plan they are the choices."""
+    if not have_run():
+        return
+    old = {"b12w", "b12", "a12", "b10"}
+    assert set(pdash.WH_LEFT_OUT) == old and all("R13" in {r["TERRITORY"] for r in read_csv(os.path.join(pdash.WH_DIR, v, "wh_ledger.csv.gz"))} for v in old)
+    p, whole = core(), with_the_older_wh_plans(lambda: _CACHE.__setitem__("whole", core()))() or _CACHE["whole"]
+    ids = lambda q: {g["id"]: [o["id"] for o in g["options"]] for g in q["groups"]}
+    assert ids(p) == {**ids(whole), "wh": ["c12w", "compact"]} and set(ids(whole)["wh"]) == old | {"c12w", "compact"} and next(g for g in p["groups"] if g["id"] == "wh")["default"] == "c12w", ids(p)
+    body = f"""(() => [{{}}, {{wh: 'compact'}}, {{ca: 'A', tx: 'national', n: 'N1', g: 'G3'}}].map((c) => {{ const r = E.run({{...{DEFAULTS}, ...c}}); return [r.tot, r.open, r.shared, r.counts, r.wh, r.per.map((m) => [...m.values()].map((x) => [P.keys[x.k], x.usd]).sort())]; }}))()"""
+    got = node_engine(body)
+    if got is None:
+        return
+    assert got == node_engine(body, page=whole)
+    assert {(o, k) for g, o, k in node_engine("E.movers().map((m) => [m.group, m.option, P.keys[m.k]])") if g == "wh"} == {("compact", "NEW-5")}
+    with results_with_wh_plan("zz") as res:
+        assert [o["id"] for o in wh_group(res)["options"]] == ["b12w", "b12", "a12", "b10", "zz"]
+    if not have_geo() or chromium() is None:
+        return
+    every = {k: f"Zed Q{k.replace('-', '').lower()}z" for k in {*whole["keys"], *(f"R{i}" for i in range(1, 200))}}
+    with built(every) as (_, path):
+        data = page_data(path)
+        text, = in_chromium(path, "--hash=tab=WH&wh=b10&ca=A", "--sleep=1500", "--dump=({hash: location.hash, wh: document.querySelector('[data-choice=wh]').value, opts: [...document.querySelectorAll('[data-choice=wh] option')].map((o) => o.value), all: document.body.textContent.replace(/\\s+/g, ' ')})")
+    assert set(data["names"]) == set(p["keys"]) and text["wh"] == "c12w" and text["opts"] == ["c12w", "compact"] and text["hash"] == "#tab=WH&ca=A", (text["hash"], set(data["names"]) ^ set(p["keys"]))
+    seen = text["all"].split('{"scenario"')[0]
+    assert "WH12-CA" in seen and not [w for w in ("older plan", "WH12-PA", "WH12-NYC", "WH10", "b12w", "a12") if w in seen], [w for w in ("older plan", "WH12-PA", "WH12-NYC", "WH10", "b12w", "a12") if w in seen]
 
 
 def test_the_wh_plans_words_are_their_summaries_numbers():

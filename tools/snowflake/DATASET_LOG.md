@@ -2384,7 +2384,7 @@ Owner, 2026-12-23 (the reader's name masked): "the immediate next step is to get
 Owner, 2026-12-23, to the list of items A to E (Hawaii and Alaska off the state totals; the WH default; the "Decisions and open items" panel; plain language; sales on the map) with WH12-CA proposed as the default: "yes and add the wh12 as well."
 
 Session readings, not the owner's words:
-- **WH12-CA opens first.** WH11-COMPACT stays one click away, the older WH plans stay in the list.
+- **WH12-CA opens first.** WH11-COMPACT stays one click away. The four older WH plans, all with R13 (off the shortlist, 2026-12-09), are left out of the page (`WH_LEFT_OUT`; the owner has not been asked); their ledgers stay.
 - **Hawaii and Alaska are on their own unassigned line until the owner decides** whether they are national or regional. The ZIP prefix decides (967, 968; 995 to 999), not `STATE`: `gap_cell.csv` has Hawaii as CA or blank and Alaska as WA. Nothing is rebalanced.
 - **The Sales colours use the owner's rule of 2026-11-19** (any sale above $0), per seller and ZIP over the year, for every seller with a key, on the page or not.
 - **Sales with no known seller are said, not placed.** The run's `dashboard.html` keeps their total and no ZIP (`salesNoKey`; `page_data` hands them back on the page's first ZIP), so Hawaii's and Alaska's sales are those of known sellers and the page says that some of the rest could be there. No data change.

@@ -88,6 +88,8 @@ WH_VARIANTS = {"c12w": ("WH12-CA", "12 territories, 6 of them seats with no name
 # whose WH column is "the ZIP is inside a WH territory"); the others are the same in the table.
 RULE = [*dash.RULE[:2], ["National and regional wholesalers are assigned states; a WH wholesaler is assigned a territory of ZIPs, which can end inside a state."],
         [dash.RULE[3][0], [dash.RULE[3][1][0], "a wirehouse dollar goes to WH only if its ZIP is inside a WH territory of the chosen plan; if not, it goes to regional, or is open if there is no regional;", dash.RULE[3][1][2]]], dash.RULE[4]]
+# The WH plans of GROUPS that are not on the page while a known later one is: all four have a person who has left the shortlist (owner, 2026-12-09: "its R13").  Their ledgers stay; an empty tuple puts them back.
+WH_LEFT_OUT = ("b12w", "b12", "a12", "b10")
 # The "Decisions and open items" panel (2026-12-23, #153): the reader's questions.  A decision is (question, the choice of GROUPS it is, the tab its options are seen on, one or per option, the area, its options: None is all of
 # the choice's); the options' names and words are GROUPS' and WH_VARIANTS', not written again.  No choice: Hawaii and Alaska, which no option assigns.  An open item is (item, what is missing, the area to show or None).
 DECISIONS = [("California: 4 or 5 nationals, and who are the regionals?", "ca", "NATIONAL", "CA", None),
@@ -279,7 +281,7 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
         name, desc, _ = WH_VARIANTS.get(v) or (f"WH-{v}", f"WH plan {v} of {d}: only its territories' ZIPs are WH", 0)
         return (v, name, desc, v, "wh")
     best = min((v for v, _, _ in extra if v in WH_VARIANTS), key=lambda v: WH_VARIANTS[v][2], default=None)
-    groups_ = [(gid, label, best or default if gid == "wh" else default, opts + [wh_option(v, d) for v, d, _ in extra] if gid == "wh" else opts) for gid, label, default, opts in GROUPS]
+    groups_ = [(gid, label, best or default if gid == "wh" else default, [o for o in opts if not best or o[0] not in WH_LEFT_OUT] + [wh_option(v, d) for v, d, _ in extra] if gid == "wh" else opts) for gid, label, default, opts in GROUPS]
     path_of = lambda oid, kind: {"ca": os.path.join(ca_dir, f"ledger_{oid}.csv"), "ny": os.path.join(ny_dir, f"{oid}_ledger.csv"), "wh": found.get(oid) or os.path.join(wh_dir, oid, "wh_ledger.csv.gz")}[kind]
     rules = rule_table()
     usd, cstate, off = read_cells(folder)
@@ -438,7 +440,7 @@ def payload(geo, folder, names=None, run_label="", results=None, sales=None, pro
     for s, p in zip(states, pts):
         s.update(box=[round(v, 3) for v in ll[s["id"]].bounds], pt=[round(p.x, 3), round(p.y, 3)])
     drawn = data["zips"][:data["nShape"]]
-    named = set(data["keys"]) | set(re.findall(r"\{(R\d+)\}", repr((GROUPS, DECISIONS))))              # the people on the page, and the ones the choices' names point at
+    named = set(data["keys"]) | set(re.findall(r"\{(R\d+)\}", repr(([(o["name"], o["desc"]) for g in data["groups"] for o in g["options"]], DECISIONS))))              # the people on the page, and the ones the choices' names point at
     data.update(run=run_label, products=products, madeUp=list(made_up), names={k: str(names[k]) for k in sorted(named, key=keynum) if names and names.get(k)}, colour=colours(geo, data), q=dash.Q,
                 geom={"zips": [dash.encode(g) for g in dash.lonlat(geo.zips[z] for z in drawn)], "states": [dash.encode(ll[s["id"]]) for s in states]})
     return data
