@@ -14,7 +14,7 @@ and the option ledgers tracked in results/.  The page's engine (plan_dashboard.j
     three channels; the filter, the zoom-out controls and the title are tried in Chromium; "Changes only" gives each (ZIP, channel) one type from today's holders and the plan's owner, and its
     $ (changed, gains, gives up, per person) tie exactly, for the base choices and for one other set.
   - 2026-12-09 (#153, #154): every WH total includes California's wirehouse $ (gap_cell's NEW_DIST WH plus Wells WH where no national is assigned, in territories + California + no state) and the "California WH"
-    seam; sales (made up in the tests, on screen only: row, card, "sales not in this build" and n/a when there are none); floating labels (text = the tooltip block, numbers = the cells, on in Plan and Compare, off in
+    seam; sales (made up in the tests, on screen only: row, card, "no sales in this file" and n/a when there are none); floating labels (text = the tooltip block, numbers = the cells, on in Plan and Compare, off in
     Today, the toggle); to target (target less the whole book today, WH τ = $ in territories / K); the impact of a choice ties to the footer and the tables' differences for Texas national and CA-4N-SWAP, and
     the list of choices that move a person across channels is exact; the key beside the last name on the card and in the table, and the card's every-channel table.
 A missing run folder, shapes cache or node/browser is a printed SKIP line, as tests/test_dashboard.py does."""
@@ -473,11 +473,11 @@ def test_the_page_opens_in_chromium_shows_the_plan_and_asks_for_nothing_online()
         first, compact, old_wh, ca_a, tx_n, bp, wh, card, today = in_chromium(path, LOOK, "--hash=wh=compact", LOOK, "--hash=wh=b12w", LOOK, "--hash=ca=A", LOOK, "--hash=tx=national", LOOK, "--hash=ca=Bprime", LOOK, "--hash=tab=WH&wh=b10", LOOK,
                                                          "--hash=sel=R47", LOOK, "--hash=mode=today&tab=REGIONAL", LOOK)
     assert (first["tab"], first["mode"], first["ca"], first["bprime"], first["map"], first["title"]) == ("National", "Plan", "B", True, True, "WIFI Scenarios: National, plan"), first
-    assert re.search(r"Plan National 10 of 11 not 11 WH 12 \$[\d.]+B = \$[\d.]+B in WH territories \+ \$[\d.]+MM in ZIPs with no state\s*Regional 28 Open \$[\d.]+B\s*Shared, not yet split \$[\d.]+B\s*In band: national \d+ of \d+", first["foot"]) and "outside WH territories" not in first["foot"], first["foot"]       # the default WH plan (WH12-CA): California is a territory, nothing of the WH $ is outside them but the ZIPs with no state
-    assert re.search(r"Plan National 10 of 11 not 11 WH 11 \$[\d.]+B = \$[\d.]+B in WH territories \+ \$[\d.]+B outside WH territories \(goes to regional, open where there is none; California \$[\d.]+MM\) \+ \$[\d.]+MM in ZIPs with no state\s*Regional 28 Open", compact["foot"]), compact["foot"]       # WH11-COMPACT (partial coverage): $1.35B of the WH $ is outside them, a little of it California's (NEW-CA covers CA and NV)
-    assert re.search(r"Plan National 10 of 11 not 11 WH 12 \$[\d.]+B = \$[\d.]+B in WH territories \+ \$[\d.]+B outside WH territories \(goes to regional, open where there is none; California \$[\d.]+B\)[^R]*Regional 28 Open \$[\d.]+B\s*Shared, not yet split \$[\d.]+B\s*In band: national \d+ of \d+", old_wh["foot"]), old_wh["foot"]
+    assert re.search(r"Plan National 10 of 11 1 short WH 12 \$[\d.]+B = \$[\d.]+B in WH territories \+ \$[\d.]+MM in ZIPs with no state\s*Regional 28 Open \$[\d.]+B\s*Shared, not yet split \$[\d.]+B\s*In band \(within 15% of target\): national \d+ of \d+", first["foot"]) and "outside WH territories" not in first["foot"], first["foot"]       # the default WH plan (WH12-CA): California is a territory, nothing of the WH $ is outside them but the ZIPs with no state
+    assert re.search(r"Plan National 10 of 11 1 short WH 11 \$[\d.]+B = \$[\d.]+B in WH territories \+ \$[\d.]+B outside WH territories \(goes to regional, open where there is none; California \$[\d.]+MM\) \+ \$[\d.]+MM in ZIPs with no state\s*Regional 28 Open", compact["foot"]), compact["foot"]       # WH11-COMPACT (partial coverage): $1.35B of the WH $ is outside them, a little of it California's (NEW-CA covers CA and NV)
+    assert re.search(r"Plan National 10 of 11 1 short WH 12 \$[\d.]+B = \$[\d.]+B in WH territories \+ \$[\d.]+B outside WH territories \(goes to regional, open where there is none; California \$[\d.]+B\)[^R]*Regional 28 Open \$[\d.]+B\s*Shared, not yet split \$[\d.]+B\s*In band \(within 15% of target\): national \d+ of \d+", old_wh["foot"]), old_wh["foot"]
     assert "Qalderz" in first["side"] and "Qbirchz" in first["side"] and "Ann" not in first["side"] and "Bo " not in first["side"] and first["zips"] > 1000, first    # last names on screen
-    assert "National 11 of 11" in ca_a["foot"] and "not 11" not in ca_a["foot"] and "NEW-N" in ca_a["side"], ca_a
+    assert "National 11 of 11" in ca_a["foot"] and "short" not in ca_a["foot"] and "NEW-N" in ca_a["side"], ca_a
     assert "National 11 of 11" in tx_n["foot"] and "R105" in tx_n["side"], tx_n
     assert bp["ca"] == "B" and bp["hash"] == "", bp                                       # B' is not built: the hash falls back to the default
     assert "WH 10" in wh["foot"] and wh["tab"] == "WH" and wh["hash"] == "#tab=WH&wh=b10", wh
@@ -599,7 +599,7 @@ ALLOWED = set("""a add adds an and as banks california ca conv de e g keeps left
 with becomes has no only fifth new four five six two three one n r for takes
 seats within miles wirehouse goes older plan with name some are very large runs from michigan washington state territories them about its centre outside person shapes tried like these reached each yet compact
 nationals who regionals ones fills covers it jersey hawaii alaska southern layout proposed on stakeholder call its lists dallas moves splitting decision east bay overlaps advisor level sales data client firm chase wells keeping
-relationships worth extra complexity by coverage is zip
+relationships worth extra complexity by coverage is zip seat
 """.split())      # the last line: the words of the WH plans' descriptions, and the decisions' and open items', plain English
 CODE_TOKENS = {"b", "bprime", "c", "njn", "njr", "w"}                  # the option codes' letters (B, B', C, NJN, NJR, b12w, c12w): named, not a pattern that lets any short word through
 
@@ -672,10 +672,10 @@ def test_all_tab_compare_and_names_in_chromium():
         first, all_plan, state, all_ch, cmp_ca, today = in_chromium(path, pick, "--hash=tab=ALL", pick, "--hash=tab=ALL&sel=st:NJ", pick, "--hash=tab=ALL&ca=A&wh=b10", pick,
                                                                  "--hash=mode=compare&area=CA&firm=both", pick, f"--hash=mode=today&sel={who}&firm=both", pick)
     assert any("Qalderz national" in o for o in first["opts"]) and not any("Ann" in o for o in first["opts"]) and any("(suggested)" in o and o.startswith("CA-4N · ") for o in first["opts"]), first["opts"]
-    assert first["descs"][0] == "the whole country" and "Qalderz national" in first["descs"][1] and first["descs"][2] == "R105 stays a TX regional", first["descs"]       # (the area's words first) R105 has no name: its key
+    assert first["descs"][0] == "every state on the map" and "Qalderz national" in first["descs"][1] and first["descs"][2] == "R105 stays a TX regional", first["descs"]       # (the area's words first) R105 has no name: its key
     assert "CA1_R105R = CA-4N + TX-R105-REG" in first["names"] and "CA2_R105N = CA-4N-SWAP + TX-R105-NAT" in first["names"] and "B = CA-4N" in first["names"] and "b12w = WH12" in first["names"], first["names"]
     assert "N2 = NJN-NY" in first["names"] and "G1 = NJR-R161" in first["names"] and "G0 = NJR-OPEN" in first["names"] and "Bprime = CA-4N-SWAP" in first["names"], first["names"]
-    assert not first["w2"] and first["cmp"].startswith("Wholesalers in All of CONUS"), first["cmp"][:80]      # the bottom table is in every view
+    assert not first["w2"] and first["cmp"].startswith("Wholesalers in All 48 states and DC"), first["cmp"][:80]      # the bottom table is in every view
     assert all_plan["tab"] == "All" and all_plan["zips"] > 1000 and "the assigned person already covers it" in all_plan["side"] and "two or more cover it today" in all_plan["side"], all_plan
     assert "moves to the assigned person" in all_plan["side"] and "no one covers it today, or no one is assigned" in all_plan["side"] and "The country" in all_plan["side"] and "Shared, not yet split" in all_plan["side"], all_plan["side"]
     assert re.search(r"TotalUncontested\$[\d.]+B.*Contested\$.*Transition\$.*Open\$", all_plan["side"]) is not None, all_plan["side"]
@@ -1011,7 +1011,7 @@ def test_the_bottom_table_is_in_every_view_and_a_row_selects_a_person_and_a_head
 
 
 def test_the_zoom_out_controls_clear_the_area_and_the_selection_and_fit_the_country():
-    """ZOOM-OUT in Chromium: with a state selected (and the map zoomed to it) the area picker's cross, its "All of CONUS" option, Esc and the Whole map button each clear the area and the selection and
+    """ZOOM-OUT in Chromium: with a state selected (and the map zoomed to it) the area picker's cross, its "All 48 states and DC" option, Esc and the Whole map button each clear the area and the selection and
     bring the camera back to a fresh page's (the whole country); Esc also clears a picked area; the cross is disabled when there is nothing to clear."""
     if not have_geo() or chromium() is None:
         return
@@ -1025,10 +1025,10 @@ def test_the_zoom_out_controls_clear_the_area_and_the_selection_and_fit_the_coun
             "--hash=mode=today&area=Northeast", to_conus, d, "--hash=mode=plan&tab=WH", d, "--hash=mode=plan&tab=WH&area=NJ", d, "--key=Escape", d)
     base = fresh["cam"].split()
     base_wh = fresh_wh["cam"].split()          # a fresh WH tab: its side panel is a few pixels narrower (a scrollbar), and a camera that fits the country is clamped at the world's edge by the map's width, so the baseline of Esc on an area is the same view fresh
-    assert fresh["x"] and fresh["first"] == "All of CONUS" and fresh["area"] == "" and fresh["dim"] == 0, fresh
+    assert fresh["x"] and fresh["first"] == "All 48 states and DC" and fresh["area"] == "" and fresh["dim"] == 0, fresh
     assert not state["x"] and "sel=st:NJ" in state["hash"] and float(state["cam"].split()[2]) > float(base[2]) + 1 and state["dim"] > 0, state
     assert "area=NJ" in area["hash"] and not area["x"] and area["dim"] > 0
-    for name, got in (("the cross", cross), ("Esc", esc_), ("the Whole map button", button), ("All of CONUS", conus), ("Esc on an area", area_esc)):
+    for name, got in (("the cross", cross), ("Esc", esc_), ("the Whole map button", button), ("All 48 states and DC", conus), ("Esc on an area", area_esc)):
         assert "sel=" not in got["hash"] and "area=" not in got["hash"] and got["area"] == "" and not got["sel"] and got["dim"] == 0 and got["x"], (name, got)
         want = base_wh if got is area_esc else base
         assert all(abs(float(a) - float(b)) < 0.01 for a, b in zip(got["cam"].split(), want)), (name, got["cam"], want)          # the camera of a fresh page of the same view: the country
@@ -1099,7 +1099,7 @@ def test_changes_only_in_chromium_shows_the_types_and_the_page_ties_to_the_engin
     assert all(near(t - gv + g, p, 0.01) for t, p, g, gv in on["rows"]), on["rows"]
     assert all(w in on["legend"] for w in ("Moves to the new owner", "New coverage", "Overlap resolved", "Becomes open", "Shared, not yet split")), on["legend"]
     for page in (on, plan):                                                                      # the side panel's words: the $ is the plan's, and the total says so
-        assert page["head"].startswith("What changes on the map") and page["chgcols"][-1] == "Plan $" and page["chgtotal"] == "Plan $ in changed cells", (page["head"], page["chgcols"], page["chgtotal"])
+        assert page["head"].startswith("What changes on the map") and page["chgcols"][-1] == "Plan $" and page["chgtotal"] == "Plan $ in ZIPs that change", (page["head"], page["chgcols"], page["chgtotal"])
     assert plan["toggle"] == "true" and "chg=1" in plan["hash"] and plan["dim"] > 0 and plan["zips"] > 100, plan                          # usable in Plan too
     assert [t for t, _ in plan["types"]] == [4, 3, 2, 6, 5, 1, 0], plan["types"]
     assert all(near(v, want["plan"]["by"][t], 0.01) for t, v in plan["types"]) and near(plan["changed"], want["plan"]["changed"], 0.01), (plan["types"], want["plan"])
@@ -1149,6 +1149,33 @@ def test_every_button_of_the_decisions_panel_lands_on_its_tab_plan_mode_area_and
         assert after["choice"] == {**before["choice"], k[0]: k[1]} and list(k) in after["on"] and sum(g == k[0] for g, _ in after["on"]) == 1 and after["impact"], (k, before["choice"], after)
     assert today == 0, "Today shows no option"
     assert (item["area"], item["tab"], item["mode"], item["choice"]["ca"]) == ("CA", "Regional", "Compare", "A"), item              # an open item only goes to its area
+
+
+PROJECT_WORDS = [r"\b07\b", "τ", "NEW_DIST", "TERR_CHANNEL", "gap_cell", r"\bledgers?\b", r"\bengine\b", r"#\d", r"\(owner", r"\bCONUS\b", r"\bshortlist", r"this (?:run|build)\b", r"R13 left", r"re-add"]
+
+
+def test_a_first_time_reader_meets_no_word_of_the_project():
+    """PLAIN LANGUAGE (2026-12-23), in Chromium: every text on the page (collapsed panels too) and every title, label and placeholder, for each tab in Today, Plan and Compare, with nothing, one person and one state
+    selected, with and without Changes only, and the hover text of some ZIPs: none of the project's own words (PROJECT_WORDS).  The scan finds one when it is there.  "How to use this page" is collapsed, has six lines
+    at most and ends with who may have the file; the keys, the old codes and the $ rule are still there."""
+    if not have_geo() or chromium() is None:
+        return
+    scan = """--dump=(() => { const bad = %s.map((x) => new RegExp(x, 'i')), hits = new Set(); let n = 0;
+      const see = (text, where) => { n++; for (const b of bad) { const m = b.exec(text); if (m) hits.add(where + ': ' + text.slice(Math.max(0, m.index - 40), m.index + 40)); } };
+      const look = (where) => { const w = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT); while (w.nextNode()) if (!w.currentNode.parentElement.closest('script, style, #licence-text')) see(w.currentNode.data, where);
+        for (const a of ['title', 'aria-label', 'placeholder']) for (const e of document.querySelectorAll(`[${a}]`)) see(e.getAttribute(a), where); };
+      for (const tab of ['NATIONAL', 'WH', 'REGIONAL', 'ALL']) for (const mode of ['today', 'plan', 'compare']) for (const sel of ['', '&sel=R47', '&sel=st:CA']) for (const more of ['&wh=b10', '&chg=1&who=R11,R47']) {
+        location.hash = `tab=${tab}&mode=${mode}${sel}${more}`; window.dispatchEvent(new Event('hashchange')); look(location.hash);
+        for (let z = 0; z < 4000; z += 200) see(window.planTest.tip(z).replace(/<[^>]*>/g, ' '), 'tip ' + location.hash); }
+      const real = [...hits]; see('07 NEW_DIST', 'control');
+      return {hits: real, n, control: hits.size - real.length, how: [...document.querySelectorAll('#howto li')].map((l) => l.textContent.trim()), shut: !document.querySelector('#howto').open,
+        rule: document.querySelector('#rule-body').textContent, names: document.querySelector('#names-body').textContent}; })()""" % json.dumps(PROJECT_WORDS)
+    for sales in (made_up_sales(), None):
+        with built(NAMES, sales) as (_, path):
+            got, = in_chromium(path, scan)
+        assert not got["hits"] and got["n"] > 20000 and got["control"] == 1, (got["n"], got["control"], got["hits"][:12])
+    assert got["shut"] and 5 <= len(got["how"]) <= 6 and got["how"][-1] == "This file shows names and sales: share it inside the company only.", got["how"]
+    assert "Every dollar of opportunity sits at a firm of one of three types" in got["rule"] and "CA1_R105R = CA-4N" in got["names"], (got["rule"][:80], got["names"][:80])
 
 
 # ---------------------------------------------------------------- the reviewer's findings on the dashboard (2026-12-09): one reproduction each
@@ -1366,14 +1393,14 @@ def test_the_wh_total_with_california_is_in_the_footer_the_wh_list_and_the_table
     for got in (nat, wh):
         assert f"WH 12 {money(eng['total'])} = {money(eng['terr'])} in WH territories + {money(eng['outside'])} outside WH territories (goes to regional, open where there is none; California {money(eng['ca'])})" in got["foot"], got["foot"]
     assert nat["list"] is None and all(abs(a - b) < 1 for a, b in zip(wh["list"], [eng["total"], eng["terr"], eng["ca"]])) and all(abs(a - b) < 1 for a, b in zip(wh["table"], [eng["total"], eng["terr"], eng["ca"]])), (wh, eng)
-    assert f"WH total {money(eng['total'])}" in wh["side"] and "τ = WH $ in WH territories / 12" in wh["side"], wh["side"]
+    assert f"WH total {money(eng['total'])}" in wh["side"] and "The target per WH territory is the $ in WH territories / 12" in wh["side"], wh["side"]
     assert abs(ca["table"][2] - eng["ca"]) < 1 and ca["table"][1] < 1 and ca["table"][0] < eng["total"], ca["table"]       # the California area: its wirehouse $ is all outside the WH territories
 
 
 def test_sales_are_on_screen_only_in_the_table_and_the_card_and_say_so_when_there_are_none():
     """Owner, 2026-12-09: sales today in the area and in the plan (on the ZIPs a person owns), credited to the seller, and the share of today's sales a person keeps.  Engine, on the page's data with MADE-UP sales:
     a person's sales today are their sales in the area's ZIPs, their plan sales are the sales on the ZIPs they own in the channel (the sum over everyone is the sales on owned ZIPs); the row and the card show
-    the same figures.  With no sales on the page: "sales not in this build" and an n/a, never a 0 or a number, in the table and on the card."""
+    the same figures.  With no sales on the page: "no sales in this file" and an n/a, never a 0 or a number, in the table and on the card."""
     if not have_geo() or chromium() is None:
         return
     sales = made_up_sales()
@@ -1405,7 +1432,7 @@ def test_sales_are_on_screen_only_in_the_table_and_the_card_and_say_so_when_ther
         none, = in_chromium(path, "--hash=tab=NATIONAL&sel=R47", d)
         none_eng = node_engine(f"(() => {{ const t = E.table(E.run({DEFAULTS}), E.run({DEFAULTS}, true), [0], null, 'plan'); return {{has: E.HAS_SALES, rows: t.rows.map((r) => [r.sales, r.salesPlan]), who: E.salesToday(0, null)}}; }})()")
     assert none_eng and not none_eng["has"] and all(r == [None, None] for r in none_eng["rows"]) and none_eng["who"] is None, none_eng               # null, not 0
-    assert "sales not in this build" in none["note"] and none["cells"] and set(none["cells"]) == {"n/a"} and "sales not in this build" in none["line"][2] and none["line"][0] is None, none
+    assert "no sales in this file" in none["note"] and none["cells"] and set(none["cells"]) == {"n/a"} and "no sales in this file" in none["line"][2] and none["line"][0] is None, none
 
 
 def test_to_target_is_the_target_less_the_whole_book_today_and_the_wh_target_is_the_plans_tau():
@@ -1781,7 +1808,7 @@ def test_a_rebuild_keeps_the_source_pages_made_up_list_and_products():
 
 
 def test_the_sales_note_says_made_up_or_actual_and_names_the_products_it_was_given():
-    """Chromium: made-up sales (madeUp has "2025 sales") are "MADE-UP, not the run's", never "actual"; real ones are "actual"; the products are the source's own words: an all-products build never says
+    """Chromium: made-up sales (madeUp has "2025 sales") are "MADE-UP, not real sales", never "actual"; real ones are "actual"; the products are the source's own words: an all-products build never says
     "FIXED left out", and with no products recorded the note says so."""
     if not have_geo() or chromium() is None:
         return
@@ -1791,9 +1818,9 @@ def test_the_sales_note_says_made_up_or_actual_and_names_the_products_it_was_giv
         with built(NAMES, sales, products, made_up) as (_, path):
             notes.append(in_chromium(path, "--hash=tab=NATIONAL", d)[0])
     allp, made, terr = notes
-    assert "2025 sales: actual, credited to the seller, all products," in allp and "FIXED left out" not in allp and "MADE-UP" not in allp, allp
-    assert "2025 sales: MADE-UP, not the run's, credited to the seller, products not recorded," in made and "actual" not in made, made
-    assert "2025 sales: actual, credited to the seller, excluding FIXED," in terr, terr                  # only the territories were made up: the sales are the run's
+    assert "2025 sales: actual, credited to the seller, all products." in allp and "FIXED left out" not in allp and "MADE-UP" not in allp, allp
+    assert "2025 sales: MADE-UP, not real sales, credited to the seller, products not recorded." in made and "actual" not in made, made
+    assert "2025 sales: actual, credited to the seller, excluding FIXED." in terr, terr                  # only the territories were made up: the sales are the run's
 
 
 def test_a_wh_plan_id_found_under_two_dates_stops_the_build():

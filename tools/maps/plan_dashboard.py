@@ -62,8 +62,8 @@ OPEN_CHAR, NONE_CHAR = "~", "-"                           # a ledger's OPEN, a Z
 CA_DIR, NY_DIR, WH_DIR = (os.path.join(RESULTS, d, DATE) for d in ("ca", "ny", "wh"))
 GROUPS = [
     ("ca", "California", "B", [("B", "CA-4N", "4 national + 2 regional, {R47} national", "B", "ca"),
-                               ("Bprime", "CA-4N-SWAP", "4 + 2, {R108} national, {R47} regional", "Bprime", "ca"),
-                               ("A", "CA-5N-ADD", "add a fifth national (NEW-N)", "A", "ca"),
+                               ("Bprime", "CA-4N-SWAP", "4 national + 2 regional, {R108} national, {R47} regional", "Bprime", "ca"),
+                               ("A", "CA-5N-ADD", "add a fifth national (NEW-N, a seat with no name yet)", "A", "ca"),
                                ("C", "CA-5N-CONV", "{R47} and {R108} national, {R38} the only regional", "C", "ca")]),
     ("tx", "Texas", "regional", [("regional", "TX-{R105}-REG", "{R105} stays a TX regional", "R105R", None),
                                  ("national", "TX-{R105}-NAT", "{R105} becomes a TX national; TX has no regional", "R105N", None)]),
@@ -72,7 +72,7 @@ GROUPS = [
     ("n", "NJ national", "N2", [("N2", "NJN-NY", "{R11} and {R113} add NJ", "N2", "ny"), ("N1", "NJN-PA", "{R95} adds NJ", "N1", "ny"),
                                 ("N0", "NJN-OPEN", "NJ national left open, as today", "N0", "ny")]),
     ("g", "NJ regional", "G1", [("G1", "NJR-{R161}", "{R161} takes NJ banks and part of NY", "G1", "ny"), ("G3", "NJR-{R41}", "{R41} adds NJ", "G3", "ny"),
-                                ("G2", "NJR-{R36}", "re-add {R36} for NJ", "G2", "ny"), ("G0", "NJR-OPEN", "NJ banks left open, as today", "G0", "ny")]),
+                                ("G2", "NJR-{R36}", "{R36} takes NJ banks", "G2", "ny"), ("G0", "NJR-OPEN", "NJ banks left open, as today", "G0", "ny")]),
 ]
 # The WH plans of a later date than DATE (results/wh/<date>/<variant>/): known variant id -> (name, plain words, default rank).  The lowest rank present is the WH default; the old plans of GROUPS are the fallback
 # (owner, 2026-12-09: R13 off the shortlist, one California WH among the 12, then compact WH within ~300 miles with partial coverage; owner, 2026-12-23, on WH12-CA as the default: "yes and add the wh12 as well").
@@ -366,7 +366,7 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
         "offMap": [{"id": s, "name": n, "u": [round(off[s][d], 2) for d in DISTS], "sales": round(off_sales[s], 2) if any_sales else None} for s, n in OFF_NAME.items()],
         "decisions": [{"q": q, "group": gid, "area": area, "options": [{"id": o["id"], "tab": tab if isinstance(tab, str) else tab[o["id"]]} for g in groups if g["id"] == gid for o in g["options"] if only is None or o["id"] in only]}
                       for q, gid, tab, area, only in DECISIONS], "openItems": [list(i) for i in OPEN_ITEMS],
-        "groups": groups, "sets": [list(t) for t in sets], "rulePanel": {"source": dash.RULE_SOURCE, "statements": dash.RULE}}
+        "groups": groups, "sets": [list(t) for t in sets], "rule5": dash.RULE}
 
 
 def colours(geo, data):
@@ -462,7 +462,7 @@ def main(argv=None):
     if not (args.dev and args.out):
         ap.error("name --rebuild, or --dev FOLDER with --out FILE")
     geo = dash.dev_geo(args.public, args.geo or os.path.join(args.dev, "geo"))
-    path = build(geo, args.dev, args.out, None, os.path.basename(os.path.normpath(args.dev)) + " · made-up sales", None, dev_sales(args.dev), "made-up sales, not the run's", ["2025 sales"])
+    path = build(geo, args.dev, args.out, None, os.path.basename(os.path.normpath(args.dev)) + " · made-up sales", None, dev_sales(args.dev), "", ["2025 sales"])
     print(f"{os.path.abspath(path)}: {os.path.getsize(path) / 2 ** 20:.1f} MB, keys only (no names), MADE-UP sales")
     return 0
 

@@ -454,6 +454,7 @@ const CLASSES = [['Uncontested', '#C9C9F5', 'the assigned person already covers 
 const TABS = [...CHS, 'ALL'];
 const TOGETHER = [...new Set(P.decisions.map((d) => d.area).filter((a) => a && a.includes(' ')))];       // the decisions' areas of several states ("NY NJ PA"): an area too, beside the presets
 const statesOf = (v) => (P.areas.find((a) => a.id === v) || {states: v.split(' ')}).states.map((s) => SIX.get(s));
+const EVERY = 'All 48 states and DC';
 const nameOf = (v) => P.areas.some((a) => a.id === v) ? v : statesOf(v).map((s) => ST[s].name).join(', ').replace(/, ([^,]*)$/, ' and $1');
 const ALL_STATES = [...ST.keys()];
 
@@ -509,7 +510,7 @@ const sel = () => S.sel.startsWith('st:') ? {state: SIX.get(S.sel.slice(3))} : S
 const choicesOf = () => Object.fromEntries(P.groups.map((g) => [g.id, S[g.id]]));
 const pickedStates = () => S.area ? statesOf(S.area) : ALL_STATES;      // what the area picker says
 const areaStates = () => { const {state} = sel(); return state !== undefined ? [state] : pickedStates(); };       // the area on screen: a state selected, else the picker's (no area: the country)
-const areaName = () => { const {state} = sel(); return state !== undefined ? ST[state].name : !S.area ? 'All of CONUS' : nameOf(S.area); };
+const areaName = () => { const {state} = sel(); return state !== undefined ? ST[state].name : !S.area ? EVERY : nameOf(S.area); };
 const inArea = () => { const {state} = sel(); if (!S.area && state === undefined) return null; const set = new Set(areaStates()); return (z) => set.has(P.zst[z]); };      // null: the whole country
 const isPlan = () => S.mode === 'plan';
 let NOW = null;                                 // the engine's result for the choices on screen
@@ -643,7 +644,7 @@ function zipTip(z, kind, v) {
       const v = r.usd[i][z], k = r.classAt[i][z], o = r.own[i][z];
       return v ? `<p>${CH_TAB[c]}: <b>${CLASSES[k < 0 ? 3 : k][0]}</b> ${money(v)}${o >= 0 ? ' · ' + esc(label(o)) : o === SHARED ? ' · shared, not yet split' : ''}</p>` : '';
     }).join('');
-    return `<h3>ZIP ${P.zips[z]}${esc(where)}</h3>${lines}${r.usd[3][z] ? `<p>Open seat: <b>Open</b> ${money(r.usd[3][z])}</p>` : ''}${lines || r.usd[3][z] ? '' : '<p class="sub">No opportunity here</p>'}`;
+    return `<h3>ZIP ${P.zips[z]}${esc(where)}</h3>${lines}${r.usd[3][z] ? `<p>Nobody assigned: <b>Open</b> ${money(r.usd[3][z])}</p>` : ''}${lines || r.usd[3][z] ? '' : '<p class="sub">No opportunity here</p>'}`;
   }
   if (kind === 'today') { const h = todayHolders(z); return `<h3>ZIP ${P.zips[z]}${esc(where)}</h3><p>${h.length ? 'Held today by ' + h.map((k) => esc(label(k))).join(' and ') : `No ${CH_WORD[S.tab]} wholesaler holds it today`}</p>${areaBlock(v, z)}`; }
   const o = NOW.own[ci][z], vv = [0, 1, 2].map((c) => NOW.usd[c][z]), shown = o >= 0 ? esc(label(o)) : o === SHARED ? 'Shared, not yet split: ' + NOW.asg[ci][s].map((k) => esc(label(k))).join(', ') : NOW.openNat[ci][z] > 0 ? 'Open: nobody can cover it' : `No ${CH_WORD[S.tab]} owner; another channel covers it`;
@@ -778,11 +779,11 @@ function renderBar() {
   $('chgseg').innerHTML = `<button type="button" data-go="chg=${chgOn() ? '' : '1'}" aria-pressed="${chgOn()}" title="Colour each ZIP by what changes between today and the plan; dim the ones that do not">Changes only</button>`;
   const auto = S.mode !== 'today', next = !labelsOn();
   $('labseg').hidden = S.tab === 'ALL';
-  $('labseg').innerHTML = `<button type="button" data-go="lab=${next === auto ? '' : next ? '1' : '0'}" aria-pressed="${labelsOn()}" title="Floating labels on the map: ${S.mode === 'today' ? 'who is short of target (zoom in)' : 'contested or shared areas, and the option territories'}">Labels</button>`;
+  $('labseg').innerHTML = `<button type="button" data-go="lab=${next === auto ? '' : next ? '1' : '0'}" aria-pressed="${labelsOn()}" title="Floating labels on the map: ${S.mode === 'today' ? 'who is short of target (zoom in)' : 'contested or shared areas, and what each territory adds up to'}">Labels</button>`;
   const n = pickedStates().length, clear = !S.area && !S.sel;
-  const area = `<div class="ctl area"><label class="lab" for="c-area">Area</label><span class="pick"><select id="c-area" data-area><option value=""${S.area ? '' : ' selected'}>All of CONUS</option><optgroup label="Regions">${[...P.areas.map((a) => a.id), ...TOGETHER].map((a) =>
+  const area = `<div class="ctl area"><label class="lab" for="c-area">Area</label><span class="pick"><select id="c-area" data-area><option value=""${S.area ? '' : ' selected'}>${EVERY}</option><optgroup label="Regions">${[...P.areas.map((a) => a.id), ...TOGETHER].map((a) =>
     `<option value="${esc(a)}"${a === S.area ? ' selected' : ''}>${esc(nameOf(a))}</option>`).join('')}</optgroup><optgroup label="States">${ST.map((s) =>
-    `<option value="${s.id}"${s.id === S.area ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</optgroup></select><button type="button" class="x" data-whole aria-label="Whole country: clear the area and the selection" title="Whole country: clear the area and the selection (Esc)"${clear ? ' disabled' : ''}>✕</button></span><span class="desc">${S.area ? `${n} state${n === 1 ? '' : 's'}: ${esc(pickedStates().map((s) => ST[s].id).join(' '))}` : 'the whole country'}</span></div>`;
+    `<option value="${s.id}"${s.id === S.area ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</optgroup></select><button type="button" class="x" data-whole aria-label="Whole country: clear the area and the selection" title="Whole country: clear the area and the selection (Esc)"${clear ? ' disabled' : ''}>✕</button></span><span class="desc">${S.area ? `${n} state${n === 1 ? '' : 's'}: ${esc(pickedStates().map((s) => ST[s].id).join(' '))}` : 'every state on the map'}</span></div>`;
   $('choices').innerHTML = area + P.groups.map((g) => { const cur = g.options.find((o) => o.id === S[g.id]); return `<label class="ctl"><span class="lab">${esc(fill(g.label))}</span><select data-choice="${g.id}"${S.mode === 'today' ? ' disabled' : ''}>${g.options.map((o) =>
     `<option value="${o.id}"${o.id === S[g.id] ? ' selected' : ''}${o.off ? ' disabled' : ''}>${esc(optionText(g, o))}</option>`).join('')}</select><span class="desc" title="${esc(fill(cur.desc))}">${esc(fill(cur.desc))}</span></label>`; }).join('') +
     `<button type="button" class="plain" data-reset${P.groups.every((g) => S[g.id] === g.default) ? ' disabled' : ''}>Reset</button>` +
@@ -805,12 +806,12 @@ const OFFMAP = P.offMap.map((o) => `<span data-off="${o.id}" data-usd="${o.u.red
 function renderFoot() {
   const r = NOW, c = r.counts, b = r.band, f = (ci) => `${b[ci].inBand} of ${b[ci].settled}` + (b[ci].n > b[ci].settled ? ` <span class="sub">(${b[ci].n - b[ci].settled} wait on the split)</span>` : '');
   $('foot').innerHTML = `<span class="lead">Plan</span>
-    <span>National <b>${c[0]}</b> <span class="sub">of ${P.nationalTarget}</span>${c[0] === P.nationalTarget ? '' : ' <span class="flag">not ' + P.nationalTarget + '</span>'}</span>
-    <span>WH <b>${c[1]}</b> <span class="sub" title="All the wirehouse $ (NEW_DIST WH and Wells WH), the $ outside the WH territories included (owner, 2026-12-09)">${money(r.wh.total)} = ${money(r.wh.terr)} in WH territories${whParts(r.wh)}</span></span><span>Regional <b>${c[2]}</b></span>
-    <span class="sep">Open <b>${money(r.open)}</b></span><span>Shared, not yet split <b>${money(r.shared)}</b></span>
-    <span class="sep">In band: national <b>${f(0)}</b> · WH <b>${f(1)}</b> · regional <b>${f(2)}</b></span>
-    <span class="sub" title="Opportunity in ZIPs with no state: on no map">no state ${money(r.noState)}</span>
-    <span class="sub">${esc(P.est)} estimate · ${esc(P.run || '')}${P.run ? ' · ' : ''}results of ${esc(P.date)}</span>
+    <span>National <b>${c[0]}</b> <span class="sub">of ${P.nationalTarget}</span>${c[0] === P.nationalTarget ? '' : ` <span class="flag" title="The target is ${P.nationalTarget} nationals">${Math.abs(c[0] - P.nationalTarget)} ${c[0] < P.nationalTarget ? 'short' : 'over'}</span>`}</span>
+    <span>WH <b>${c[1]}</b> <span class="sub" title="All wirehouse $, inside the WH territories and outside them; Wells wirehouses are in it where no national covers them">${money(r.wh.total)} = ${money(r.wh.terr)} in WH territories${whParts(r.wh)}</span></span><span>Regional <b>${c[2]}</b></span>
+    <span class="sep" title="Nobody assigned there can cover it">Open <b>${money(r.open)}</b></span><span title="Several people are assigned there and nobody has been given it yet">Shared, not yet split <b>${money(r.shared)}</b></span>
+    <span class="sep">In band (within ${Math.round(100 * P.band)}% of target): national <b>${f(0)}</b> · WH <b>${f(1)}</b> · regional <b>${f(2)}</b></span>
+    <span class="sub" title="On no map and in no one's $">in ZIPs with no state ${money(r.noState)}</span>
+    <span class="sub">Opportunity: ${esc(P.est)} estimate · data ${esc(P.run || '')}${P.run ? ' · ' : ''}plans of ${esc(P.date)}</span>
     <span class="off" id="offmap">Off the map, not assigned to anyone yet, in no other total here: ${OFFMAP}</span>`;
 }
 
@@ -818,7 +819,7 @@ function renderFoot() {
 const gauge = (v, of) => { const r = v / of, lo = 1 - P.band, hi = 1 + P.band, ok = r >= lo - 1e-6 && r <= hi + 1e-6; return {r, ok, html: `${Math.round(100 * r)}% <span class="${ok ? 'in' : 'out'}">${ok ? 'in band' : r < lo ? 'under' : 'over'}</span>`}; };
 function targetLine(ci, usd) {
   const t = NOW.target[ci];
-  const g = gauge(usd, t), words = ci === 1 ? `τ ${money(t)} = WH $ in WH territories ${money(NOW.tot[1])} / ${NOW.counts[1]} (the WH $ outside the territories is not in it), for now; the settled $1.0B: ${pct(usd, P.whSettled)}` : `${money(t)} target`;
+  const g = gauge(usd, t), words = ci === 1 ? `the target per WH territory, ${money(t)} for now (${money(NOW.tot[1])} in WH territories / ${NOW.counts[1]}; wirehouse $ outside them is not in it); of the agreed ${money(P.whSettled)}: ${pct(usd, P.whSettled)}` : `${money(t)} target`;
   return {g, words};
 }
 const todayBook = (ci, k) => (E.book(BASE, 'both', ci).get(k) || {held: 0}).held;      // the channel's $ in the ZIPs the person holds today (whichever firm), the scenario's own assignment: ignores the choices
@@ -829,15 +830,15 @@ function renderList() {
     return `<h2>${CH_TAB[c]} today</h2><p class="sub">${rows.length} ${CH_WORD[c]} wholesalers hold ZIPs now; ${P.zips.filter((_, z) => todayHolders(z).length > 1).length} ZIPs are held by two or more.</p>
       <table><thead><tr><th class="l">Person</th><th>ZIPs held</th><th>$ held</th><th>To target</th></tr></thead><tbody>${rows.map(([k, zs]) => { const g = E.gap(NOW, BASE, k, ci);
         return `<tr><td class="l">${person(k, c)}<div class="sub">${esc(P.keys[k])}</div></td><td>${int(zs.length)}</td><td>${money(book.get(k).held)}</td><td data-need="${g.need}">${E.needText(g.need)}${ci === 1 ? `<div class="sub">${E.needText(g.settled)} vs ${money(P.whSettled)}</div>` : ''}</td></tr>`; }).join('')}</tbody></table>
-      <p class="small">$ held is the ${CH_WORD[c]} $ in the ZIPs the person holds today, open seats' $ included (the scenario's own assignment; ZIPs held by two or more count in full for each). To target is the target (${ci === 1 ? `the plan's τ ${money(NOW.target[1])} = WH $ in WH territories / ${NOW.counts[1]}, and the settled ${money(P.whSettled)}` : money(P.target)}) less the person's own book in the whole channel.</p>`;
+      <p class="small">$ held is the ${CH_WORD[c]} $ in the ZIPs the person holds today, the $ nobody is assigned to cover included; a ZIP held by two or more counts in full for each. To target is the target (${ci === 1 ? `the plan's target per WH territory, ${money(NOW.target[1])} = $ in WH territories / ${NOW.counts[1]}; under it, against the agreed ${money(P.whSettled)}` : money(P.target)}) less all the ${CH_WORD[c]} $ they hold today.</p>`;
   }
   const rows = [...NOW.per[ci].values()].sort((a, b) => P.keys[a.k].localeCompare(P.keys[b.k], 'en', {numeric: true}));
-  const whLine = ci === 1 ? `<p class="sub" id="whtot" data-total="${NOW.wh.total}" data-terr="${NOW.wh.terr}" data-ca="${NOW.wh.ca}" data-outside="${NOW.wh.outside}" data-nostate="${NOW.wh.nostate}">WH total <b>${money(NOW.wh.total)}</b> = ${money(NOW.wh.terr)} in WH territories${whParts(NOW.wh)}. Load is against τ = WH $ in WH territories / ${NOW.counts[1]} = ${money(NOW.target[1])}.</p>` : '';
+  const whLine = ci === 1 ? `<p class="sub" id="whtot" data-total="${NOW.wh.total}" data-terr="${NOW.wh.terr}" data-ca="${NOW.wh.ca}" data-outside="${NOW.wh.outside}" data-nostate="${NOW.wh.nostate}">WH total <b>${money(NOW.wh.total)}</b> = ${money(NOW.wh.terr)} in WH territories${whParts(NOW.wh)}. The target per WH territory is the $ in WH territories / ${NOW.counts[1]} = ${money(NOW.target[1])}.</p>` : '';
   return `<h2>${CH_TAB[c]} plan</h2><p class="sub">${rows.length} people share ${money(NOW.tot[ci])} of ${CH_WORD[c]} $${ci === 1 ? ' in WH territories' : ''}. Click a person, a state or a ZIP.</p>${whLine}
     <table><thead><tr><th class="l">Person</th><th>$</th><th>vs target</th></tr></thead><tbody>${rows.map((p) => {
       const g = targetLine(ci, p.usd).g;
       return `<tr><td class="l">${person(p.k, c)}<div class="sub">${esc(P.keys[p.k])} · ${p.states.map((s) => ST[s].id).join(' ')}${p.shared ? ` · shares ${money(p.shared)}` : ''}</div></td><td>${money(p.usd)}</td><td>${g.html}</td></tr>`; }).join('')}</tbody></table>
-    <p class="small">$ is what the ${CH_WORD[c]} wholesaler owns under the choices; ZIPs shared by several in a state, not yet split, are in no one's $.</p>`;
+    <p class="small">$ is what the ${CH_WORD[c]} wholesaler owns under the choices; ZIPs shared by several in a state, not yet split, are in no one's $. In band is within ${Math.round(100 * P.band)}% of the target (${money(NOW.target[ci])}).</p>`;
 }
 const closeBtn = '<button class="close" data-go="sel=">Close</button>';
 const keyTag = (k) => ` <span class="sub keytag">${esc(P.keys[k])}</span>`;      // the person's key beside the name: Find by last name gives the code
@@ -849,7 +850,7 @@ function allChannels(k) {                       // every channel the person has 
     <p class="small">${differs ? 'The choices move this person across channels or change their $; the panel “Impact of this choice” has the whole picture.' : 'The same as under the suggested choices.'}</p>`;
 }
 function salesLine(k) {                         // the person's 2025 sales in the area on screen, and the share of them on ZIPs they own in the plan
-  if (!E.HAS_SALES) return '<p class="small" id="sales-line">2025 sales: sales not in this build.</p>';
+  if (!E.HAS_SALES) return '<p class="small" id="sales-line">2025 sales: no sales in this file.</p>';
   const a = inArea(), t = E.salesToday(k, a), pl = CHS.reduce((x, c, ci) => x + E.salesPlan(NOW, ci, k, a), 0), where = S.area ? ` in ${esc(areaName())}` : '';
   return `<p class="kept" id="sales-line" data-sales="${t}" data-plan="${pl}">2025 sales${where}: <b>${money(t)}</b> today${t > 0 ? `; <b>keeps ${pct(pl, t)} of today's sales</b> in the plan (${money(pl)} on the ZIPs they own)` : ''}.</p>`;
 }
@@ -861,17 +862,17 @@ function personCard(k) {
     for (const z of E.todayBy('both', CI()).get(k) || []) { const s = P.zst[z]; held.set(s, (held.get(s) || 0) + 1); }
     const g = E.gap(NOW, BASE, k, CI());
     return `<header><div><h2>${dot(k)}${esc(label(k))}${keyTag(k)}</h2><p class="sub">${CH_WORD[S.tab]} today${firm ? ' · ' + esc(firm) : ''}</p></div>${closeBtn}</header>
-      <p>Holds ${int([...held.values()].reduce((a, b) => a + b, 0))} ZIPs in ${held.size} states today, a book of <b>${money(todayBook(CI(), k))}</b>.</p>
-      <p class="need" data-need="${g.need}">To target: <b>${E.needText(g.need)}</b> of the ${CH_WORD[S.tab]} target ${money(g.target)}${CI() === 1 ? ` (the plan's τ); against the settled ${money(P.whSettled)}: <b>${E.needText(g.settled)}</b>` : ''}.</p>${salesLine(k)}${allChannels(k)}
+      <p>Holds ${int([...held.values()].reduce((a, b) => a + b, 0))} ZIPs in ${held.size} ${held.size === 1 ? 'state' : 'states'} today, a book of <b>${money(todayBook(CI(), k))}</b>.</p>
+      <p class="need" data-need="${g.need}">To target: <b>${E.needText(g.need)}</b> of the ${CH_WORD[S.tab]} target ${money(g.target)}${CI() === 1 ? ` (the plan's target per WH territory); against the agreed ${money(P.whSettled)}: <b>${E.needText(g.settled)}</b>` : ''}.</p>${salesLine(k)}${allChannels(k)}
       <table class="mini"><thead><tr><th class="l">State</th><th>ZIPs</th></tr></thead><tbody>${[...held].sort((a, b) => b[1] - a[1]).map(([s, n]) => `<tr><td class="l">${s >= 0 ? stateBtn(s) : 'no state'}</td><td>${int(n)}</td></tr>`).join('')}</tbody></table>
       ${mine.length ? `<p class="small">Under the plan: ${mine.map(([c]) => CH_WORD[c]).join(' and ')}. Switch to Plan to see it.</p>` : '<p class="small">No role in the plan under these choices.</p>'}`;
   }
   if (!mine.length) return `<header><div><h2>${esc(label(k))}${keyTag(k)}</h2><p class="sub">${firm ? esc(firm) : ''}</p></div>${closeBtn}</header><p>No role in the plan under these choices.</p>${salesLine(k)}${allChannels(k)}`;
-  return `<header><div><h2>${dot(k, c0[0])}${esc(label(k))}${keyTag(k)}</h2><p class="sub">${mine.map(([c]) => CH_WORD[c]).join(' + ')}${firm ? ' · ' + esc(firm) : ' · no firm yet'}</p></div>${closeBtn}</header>${salesLine(k)}${allChannels(k)}` + mine.map(([c, ci, p]) => {
+  return `<header><div><h2>${dot(k, c0[0])}${esc(label(k))}${keyTag(k)}</h2><p class="sub">${mine.map(([c]) => CH_WORD[c]).join(' + ')}${firm ? ' · ' + esc(firm) : /^NEW/.test(P.keys[k]) ? ' · a seat with no name yet' : ''}</p></div>${closeBtn}</header>${salesLine(k)}${allChannels(k)}` + mine.map(([c, ci, p]) => {
     const t = targetLine(ci, p.usd), kp = E.kept(NOW, k, ci, inArea()), where = S.area ? ` in ${esc(areaName())}` : '';
     return `<section class="role" data-ch="${c}"><h3>${CH_TAB[c]}</h3>
       <div class="big"><span class="capsule">${money(p.usd)}</span><span class="of">${t.g.html} of ${t.words}</span></div>
-      <p class="kept" data-kept="${kp.kept}" data-held="${kp.held}">${kp.held > 0 ? `Keeps <b>${pct(kp.kept, kp.held)}</b> of today's book${where}: ${money(kp.kept)} of ${money(kp.held)} in the ZIPs they hold today${where} (open seats included, as the table's Kept share).` : `Holds nothing today${where}, so there is no book to keep.`}</p>
+      <p class="kept" data-kept="${kp.kept}" data-held="${kp.held}">${kp.held > 0 ? `Keeps <b>${pct(kp.kept, kp.held)}</b> of today's book${where}: ${money(kp.kept)} of ${money(kp.held)} in the ZIPs they hold today${where} (the $ nobody is assigned to cover included, as in the table's Kept share).` : `Holds nothing today${where}, so there is no book to keep.`}</p>
       ${p.shared ? `<p class="warn">Shares ZIPs worth ${money(p.shared)} with others in ${[...p.sharedSt].sort((a, b) => a - b).map((s) => ST[s].id).join(' ')}: not in the $ above until they are split.</p>` : ''}
       <table class="mini"><thead><tr><th class="l">State</th><th>ZIPs</th><th>$</th></tr></thead><tbody>${[...p.st].sort((a, b) => b[1] - a[1]).map(([s, v]) => `<tr><td class="l">${stateBtn(s)}</td><td>${int(E.zipsOf[s].filter((z) => NOW.own[ci][z] === k).length)}</td><td>${money(v)}</td></tr>`).join('')}</tbody></table></section>`;
   }).join('');
@@ -911,7 +912,7 @@ function allCountry() {
   const res = S.mode === 'today' ? BASE : NOW, top = ALL_STATES.map((s) => [s, E.classUsd(res, [s], -1)]).sort((a, b) => b[1][3] + b[1][2] - (a[1][3] + a[1][2])).slice(0, 8);
   return `<h2>All channels, ${allWhich()}</h2><p class="sub">Each ZIP has the colour of its biggest change over national, WH and regional: open if any channel is, else shared, else transition, else contested, else uncontested. Click a state.</p>
     ${defs()}<h3>The country</h3>${classTable(res, ALL_STATES)}
-    ${S.mode === 'today' ? '<p class="small">Today is the shortlist as it stands: the scenario\'s own assignment, no choices.</p>' : `<p class="small">Shared, not yet split <b>${money(res.shared)}</b> is in the classes above (ZIPs where several are assigned and no ledger splits them).</p>`}
+    ${S.mode === 'today' ? '<p class="small">Today is the starting list of people and their states, before any choice.</p>' : `<p class="small">Shared, not yet split <b>${money(res.shared)}</b> is in the classes above (ZIPs where several people are assigned and nobody has been given them yet).</p>`}
     <h3>Most open and transition $</h3><table class="mini"><thead><tr><th class="l">State</th><th>Open</th><th>Transition</th><th>Contested</th></tr></thead><tbody>${top.map(([s, v]) => `<tr><td class="l">${stateBtn(s)}</td><td>${money(v[3])}</td><td>${money(v[2])}</td><td>${money(v[1])}</td></tr>`).join('')}</tbody></table>`;
 }
 function allState(s) {
@@ -943,7 +944,7 @@ function tableRows() {                          // the engine's rows for the vie
   rows.sort((a, b) => { const x = by(a), y = by(b); return (x < y ? -1 : x > y ? 1 : 0) * dir || a.name.localeCompare(b.name) || a.ci - b.ci; });
   return {rows, all, rest: t.rest};
 }
-const NOSALES = '<span class="sub" title="sales not in this build">n/a</span>';
+const NOSALES = '<span class="sub" title="no sales in this file">n/a</span>';
 function renderTable(tr = tableRows()) {
   const box = $('cmp'), {key} = sel(), ci = CI(), {rows, all, rest} = tr, who = whoSet();
   const sum = (f) => rows.reduce((a, r) => a + f(r), 0), seen = new Set(), once = (r) => seen.has(r.k) ? 0 : (seen.add(r.k), 1);       // a person's sales today are theirs once, whatever their channels
@@ -984,18 +985,18 @@ function renderTable(tr = tableRows()) {
   box.innerHTML = `<header><h2>Wholesalers in ${esc(areaName())}</h2><span class="sub">${what}, ${S.mode === 'compare' ? 'today and the plan' : S.mode === 'today' ? 'who holds ZIPs today' : 'who owns or shares $ under the plan'}: ${n} ${n === 1 ? 'row' : 'rows'}${who.size ? ` of ${all} (the filter's people)` : ''}</span></header>
     <div class="tscroll"><table class="ppl"><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td class="l sub" colspan="${tcols().length}">${who.size ? 'None of the filter\'s people has $ here.' : 'No wholesaler has $ here.'}</td></tr>`}
     <tr class="total">${tcols().map(([c]) => (TOT[c] || (() => '<td></td>'))()).join('')}</tr></tbody></table>
-    <p class="small" id="recon" data-chan-plan="${rest.chan.plan}" data-chan-today="${rest.chan.today}">The area's ${what} (everyone in it, whatever the filter): under the plan ${money(rest.chan.plan)} = owned by people ${money(rest.plan.owned)} + shared, not yet split ${money(rest.plan.shared)} + open or no owner ${money(rest.plan.open)}; today ${money(rest.chan.today)} = held by one person ${money(rest.today.one)} + held by two or more ${money(rest.today.multi)} (in each holder's row) + held by no one ${money(rest.today.none)}.</p>
-    ${wh ? `<p class="small" id="whrecon" data-total="${wh.total}" data-terr="${wh.terr}" data-ca="${wh.ca}" data-outside="${wh.outside}" data-nostate="${wh.nostate}">WH total in ${esc(areaName())}: ${money(wh.total)} = ${money(wh.terr)} in WH territories${whParts(wh)}. WH τ for load is the plan's WH $ in territories / ${NOW.counts[1]} = ${money(NOW.target[1])}.</p>` : ''}
-    <p class="small">Today $ is the ${ci < 0 ? 'channel' : CH_WORD[S.tab]} $ in the ZIPs of the area the person holds today (their own holdings, whichever firm the map shows), open seats' $ included; plan $ is what they own there under the choices; shared, not yet split is the $ of ZIPs in the area that several are assigned and none is given; kept share is the part of today's ZIPs still theirs. Load vs target is the person's whole plan book (not the area's) against the target; click a row to select the person. To target is the target less their own book today in the whole channel (${money(P.target)} national and regional; the WH target is the plan's τ, the settled ${money(P.whSettled)} beside it).${chgOn() ? ' Gains $ is the plan $ of ZIPs they get and did not hold, with the $ added to ZIPs they keep; Gives up $ is the today $ of ZIPs they hold and do not own, with the $ taken from ZIPs they keep: today $ − gives up $ + gains $ = plan $.' : ''}</p>
-    <p class="small" id="sales-note">${E.HAS_SALES ? `2025 sales: ${P.madeUp.some((t) => /sales/i.test(t)) ? 'MADE-UP, not the run\'s' : 'actual'}, credited to the seller, ${esc(P.products || 'products not recorded')}, on this page only. “Today” is all of the person's sales in the area's ZIPs (once per person in the total); “in the plan” is their sales on the ZIPs they own in the row's channel, and the share is of today's. ${money(P.salesNoKey + P.salesOff)} of sales belongs to a seller with no key, no place on this page or a ZIP it does not have, and is in no row.` : '2025 sales: sales not in this build (the run\'s dashboard.html has none), so no sales figure is shown; n/a is not 0.'}</p></div>`;
+    <p class="small" id="recon" data-chan-plan="${rest.chan.plan}" data-chan-today="${rest.chan.today}">The area's ${ci < 0 ? '$ in all channels' : what} (everyone in it, whatever the filter): under the plan ${money(rest.chan.plan)} = owned by people ${money(rest.plan.owned)} + shared, not yet split ${money(rest.plan.shared)} + open or no owner ${money(rest.plan.open)}; today ${money(rest.chan.today)} = held by one person ${money(rest.today.one)} + held by two or more ${money(rest.today.multi)} (in each holder's row) + held by no one ${money(rest.today.none)}.</p>
+    ${wh ? `<p class="small" id="whrecon" data-total="${wh.total}" data-terr="${wh.terr}" data-ca="${wh.ca}" data-outside="${wh.outside}" data-nostate="${wh.nostate}">WH total in ${esc(areaName())}: ${money(wh.total)} = ${money(wh.terr)} in WH territories${whParts(wh)}. The target per WH territory is the whole plan's $ in WH territories / ${NOW.counts[1]} = ${money(NOW.target[1])}.</p>` : ''}
+    <p class="small">Today $ is the ${ci < 0 ? "channel's" : CH_WORD[S.tab]} $ in the area's ZIPs the person holds today (whichever firm the map shows), the $ nobody is assigned to cover included; plan $ is what they own there under the choices; shared, not yet split is the $ of ZIPs several people are assigned and nobody has been given yet; kept share is the part of today's $ still theirs. Load vs target is the person's whole plan book, not only this area, against the target; in band is within ${Math.round(100 * P.band)}% of it. To target is the target less all they hold today in the channel. The target is ${money(P.target)} for national and regional; for WH it is the target per WH territory, ${money(NOW.target[1])}, with the agreed ${money(P.whSettled)} beside it. Click a row to select the person.${chgOn() ? ' Gains $ is the plan $ of ZIPs they get and did not hold, with the $ added to ZIPs they keep; Gives up $ is the today $ of ZIPs they hold and do not own, with the $ taken from ZIPs they keep: today $ − gives up $ + gains $ = plan $.' : ''}</p>
+    <p class="small" id="sales-note">${E.HAS_SALES ? `2025 sales: ${P.madeUp.some((t) => /sales/i.test(t)) ? 'MADE-UP, not real sales' : 'actual'}, credited to the seller, ${esc(P.products || 'products not recorded')}. “Today” is all of the person's sales in the area's ZIPs (once per person in the total); “in the plan” is their sales on the ZIPs they own in the row's channel, and the share is of today's. ${money(P.salesNoKey + P.salesOff)} of sales has no known seller, a seller with no territory on this page or a ZIP that is not on it, and is in no row; Hawaii's and Alaska's sales are in the line at the bottom of the page.` : '2025 sales: no sales in this file, so no sales figure is shown; n/a is not 0.'}</p></div>`;
 }
 function changeSide(tr) {                       // Changes only: the $ of each change type in the area (the map's holders), the total changed, and what the gains and give-ups of the table below are made of: its rows as rendered (view, area, filter)
   const ci = CI(), cis = ci < 0 ? [0, 1, 2] : [ci], x = E.changeSums(changed(), tr.rows, cis, inArea()), what = ci < 0 ? 'All channels' : CH_TAB[S.tab], g = x.gain, l = x.give;
   const row = (t) => `<tr data-t="${t}"><td class="l">${sw(CHG[t][1])}${CHG[t][0]}<div class="sub">${CHG[t][2]}</div></td><td>${int(x.by[t].n)}</td><td data-v="${x.by[t].usd}">${money(x.by[t].usd)}</td></tr>`;
   const who = S.firm === 'both' ? 'both firms' : S.firm;
   return `<h3>What changes on the map: today's holders from ${esc(who)}</h3><table id="chg" class="mini"><thead><tr><th class="l">${esc(what)} in ${esc(areaName())}</th><th>${ci < 0 ? 'ZIPs × channels' : 'ZIPs'}</th><th>Plan $</th></tr></thead><tbody>
-    ${[C_MOVE, C_NEW, C_OVLP, C_OPEN, C_SHAR].map(row).join('')}<tr class="total" id="chg-total"><td class="l">Plan $ in changed cells</td><td>${int(x.changedN)}</td><td data-v="${x.changed}">${money(x.changed)}</td></tr>
-    ${[C_UNCH, C_STAY].map(row).join('')}<tr class="total"><td class="l">Plan $ in all of the area's cells</td><td></td><td data-v="${x.total}">${money(x.total)}</td></tr></tbody></table>
+    ${[C_MOVE, C_NEW, C_OVLP, C_OPEN, C_SHAR].map(row).join('')}<tr class="total" id="chg-total"><td class="l">Plan $ in ZIPs that change</td><td>${int(x.changedN)}</td><td data-v="${x.changed}">${money(x.changed)}</td></tr>
+    ${[C_UNCH, C_STAY].map(row).join('')}<tr class="total"><td class="l">Plan $ in all the area's ZIPs</td><td></td><td data-v="${x.total}">${money(x.total)}</td></tr></tbody></table>
     <h3>What the table below adds up to: each person's own holdings</h3>
     <p class="small" id="chg-ties" data-gain="${g.move + g.neu + g.kept}" data-give="${l.move + l.overlap + l.open + l.shared + l.kept}">Over the ${int(tr.rows.length)} ${tr.rows.length === 1 ? 'row' : 'rows'} of the table below (its view, area and filter), today's holders being both firms' wholesalers, whichever firm the map shows${S.firm === 'both' ? '' : ` (so these types are not the ${esc(who)} types above)`}: gains ${money(g.move + g.neu + g.kept)} = moves ${money(g.move)} + new coverage ${money(g.neu)} + $ added to ZIPs people keep ${money(g.kept)}; gives up ${money(l.move + l.overlap + l.open + l.shared + l.kept)}
     = moves ${money(l.move)} + overlap resolved, given up by the others ${money(l.overlap)} + becomes open ${money(l.open)} + shared, not yet split ${money(l.shared)} + $ taken from ZIPs people keep ${money(l.kept)} (a ZIP counts for each holder who lets go).</p>`;
@@ -1003,18 +1004,18 @@ function changeSide(tr) {                       // Changes only: the $ of each c
 function compareSide(extra = '') {
   const st = areaStates(), ci = CI(), a = E.classUsd(BASE, st, ci), b = E.classUsd(NOW, st, ci), what = ci < 0 ? 'all channels' : CH_WORD[S.tab];
   const shared = ci < 0 ? st.reduce((x, s) => x + NOW.sharedS[s], 0) : st.reduce((x, s) => x + NOW.sharedC[ci][s], 0);
-  return `<h2>${esc(areaName())}</h2><p class="sub">${what}: today's shortlist (left) against the plan (right).</p>${extra}
+  return `<h2>${esc(areaName())}</h2><p class="sub">${what}: today (left) against the plan (right).</p>${extra}
     <table><thead><tr><th class="l">$ in the area</th><th>Today</th><th>Plan</th><th>Change</th></tr></thead><tbody>${[3, 2, 1, 0].map((k) => `<tr><td class="l">${sw(CLASSES[k][1])}${CLASSES[k][0]}</td><td>${money(a[k])}</td><td>${money(b[k])}</td><td>${signed(b[k] - a[k])}</td></tr>`).join('')}
       <tr class="total"><td class="l">All</td><td>${money(a.reduce((x, y) => x + y, 0))}</td><td>${money(b.reduce((x, y) => x + y, 0))}</td><td>${signed(b.reduce((x, y) => x + y, 0) - a.reduce((x, y) => x + y, 0))}</td></tr></tbody></table>
     ${shared > 0.5 ? `<p class="warn">Shared, not yet split: ${money(shared)} of the plan's $ (${what}), in the classes above.</p>` : ''}
-    <p class="small">Today is the scenario's own assignment, no choices; the plan follows the choices above. A class is 07's: ${CLASSES.map(([n, , w]) => `${n.toLowerCase()}, ${w}`).join('; ')}.</p>${defs()}`;
+    <p class="small">Today is the starting list of people and their states, before any choice; the plan follows the choices over the map.</p>${defs()}`;
 }
 
 function renderSide(tr) {
   const {key, state} = sel();
   let html;
   if (S.mode === 'compare') html = compareSide(chgOn() ? changeSide(tr) : '');
-  else if (chgOn() && key === undefined && state === undefined) html = `<h2>${esc(areaName())}</h2><p class="sub">${S.tab === 'ALL' ? 'all channels' : CH_WORD[S.tab]}: what the plan changes against today's shortlist. Click a ZIP, a state or a person.</p>${changeSide(tr)}`;
+  else if (chgOn() && key === undefined && state === undefined) html = `<h2>${esc(areaName())}</h2><p class="sub">${S.tab === 'ALL' ? 'all channels' : CH_WORD[S.tab]}: what the plan changes against today. Click a ZIP, a state or a person.</p>${changeSide(tr)}`;
   else if (S.tab === 'ALL') html = state !== undefined ? allState(state) : allCountry();
   else html = key !== undefined ? personCard(key) : state !== undefined ? stateCard(state) : renderList();
   $('side-body').innerHTML = html;
@@ -1113,7 +1114,7 @@ function find(q) {
   const st = ST.find((s) => s.id.toLowerCase() === q.toLowerCase() || s.name.toLowerCase() === q.toLowerCase());
   if (/^\d{5}$/.test(q)) {
     const z = P.zips.indexOf(q);
-    if (z < 0) return say(`ZIP ${q} is not in this run.`);
+    if (z < 0) return say(`ZIP ${q} is not in this file.`);
     const o = S.tab === 'ALL' ? -1 : NOW.own[CI()][z];
     go({sel: isPlan() && o >= 0 ? P.keys[o] : P.zst[z] >= 0 ? 'st:' + ST[P.zst[z]].id : ''});
   } else if (key) go(S.tab === 'ALL' ? {tab: CHS[Math.max(0, CHS.findIndex((_, ci) => NOW.per[ci].has(P.keys.indexOf(key))))], sel: key} : {sel: key});
@@ -1143,13 +1144,13 @@ document.addEventListener('change', (e) => {
 });
 window.addEventListener('hashchange', () => { NOTE = ''; readHash(); commit(); render(); });       // an option that is not there (B' not built) falls back and the hash says so
 const bold = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
-$('rule-body').innerHTML = `<p class="small">The five statements, word for word ${esc(P.rulePanel.source)}:</p><ol>${P.rulePanel.statements.map((st) => `<li>${st.map((b) => Array.isArray(b)
+$('rule-body').innerHTML = `<p class="small">The rule in five statements:</p><ol>${P.rule5.map((st) => `<li>${st.map((b) => Array.isArray(b)
   ? `<ul>${b.map((x) => `<li>${bold(x)}</li>`).join('')}</ul>` : `<p>${bold(b)}</p>`).join('')}</li>`).join('')}</ol>`;
-$('names-body').innerHTML = `<p class="small">The scenarios of the run: ${P.oldCodes.map(([c, n]) => `${esc(c)} = ${esc(fill(n))}`).join('; ')}.</p>
-  <p class="small">The options of the choices, old code = short name: ${P.groups.map((g) => g.options.map((o) => `${esc(o.old)} = ${esc(fill(o.name))}`).join(', ')).join('; ')}.</p>
-  <p class="small">A name is the area and what changes; a person is a last name (first initial when two share one), the key where the run has no name.</p>`;
+$('names-body').innerHTML = `<p class="small">The old names of whole scenarios: ${P.oldCodes.map(([c, n]) => `${esc(c)} = ${esc(fill(n))}`).join('; ')}.</p>
+  <p class="small">The options, old code = short name: ${P.groups.map((g) => g.options.map((o) => `${esc(o.old)} = ${esc(fill(o.name))}`).join(', ')).join('; ')}.</p>
+  <p class="small">A name is the area and what changes; a person is a last name (first initial when two share one), the key (R and a number) where there is no name; NEW- and a number or letters is a seat with no name yet.</p>`;
 $('find-list').innerHTML = P.keys.map((k) => `<option value="${esc(k)}">${esc(E.shortKey(k))}</option>`).join('');
-$('c-find').placeholder = Object.keys(P.names).length ? 'ZIP, key, name, state' : 'ZIP, key or state';
+$('c-find').placeholder = Object.keys(P.names).length ? 'ZIP, name, key, state' : 'ZIP, key or state';
 readHash();
 commit();
 render();
