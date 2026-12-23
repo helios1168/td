@@ -67,18 +67,20 @@ GROUPS = [
                                ("C", "CA-5N-CONV", "{R47} and {R108} national, {R38} the only regional", "C", "ca")]),
     ("tx", "Texas", "regional", [("regional", "TX-{R105}-REG", "{R105} stays a TX regional", "R105R", None),
                                  ("national", "TX-{R105}-NAT", "{R105} becomes a TX national; TX has no regional", "R105N", None)]),
-    ("wh", "WH", "b12w", [("b12w", "WH12", "Manhattan to {R131}, western PA to {R37} (before R13 left)", "b12w", "wh"), ("b12", "WH12-PA", "{R68} keeps western PA (before R13 left)", "b12", "wh"),
-                          ("a12", "WH12-NYC", "{R68} keeps Manhattan (before R13 left)", "a12", "wh"), ("b10", "WH10", "10 WH (before R13 left)", "b10", "wh")]),
+    ("wh", "WH", "b12w", [("b12w", "WH12", "Manhattan to {R131}, western PA to {R37} (an older plan)", "b12w", "wh"), ("b12", "WH12-PA", "{R68} keeps western PA (an older plan)", "b12", "wh"),
+                          ("a12", "WH12-NYC", "{R68} keeps Manhattan (an older plan)", "a12", "wh"), ("b10", "WH10", "10 WH (an older plan)", "b10", "wh")]),
     ("n", "NJ national", "N2", [("N2", "NJN-NY", "{R11} and {R113} add NJ", "N2", "ny"), ("N1", "NJN-PA", "{R95} adds NJ", "N1", "ny"),
                                 ("N0", "NJN-OPEN", "NJ national left open, as today", "N0", "ny")]),
     ("g", "NJ regional", "G1", [("G1", "NJR-{R161}", "{R161} takes NJ banks and part of NY", "G1", "ny"), ("G3", "NJR-{R41}", "{R41} adds NJ", "G3", "ny"),
                                 ("G2", "NJR-{R36}", "re-add {R36} for NJ", "G2", "ny"), ("G0", "NJR-OPEN", "NJ banks left open, as today", "G0", "ny")]),
 ]
 # The WH plans of a later date than DATE (results/wh/<date>/<variant>/): known variant id -> (name, plain words, default rank).  The lowest rank present is the WH default; the old plans of GROUPS are the fallback
-# (owner, 2026-12-09: R13 off the shortlist, one California WH among the 12, then compact WH within ~300 miles with partial coverage).  A variant not here is a choice named WH-<id>, never the default.
+# (owner, 2026-12-09: R13 off the shortlist, one California WH among the 12, then compact WH within ~300 miles with partial coverage; owner, 2026-12-23, on WH12-CA as the default: "yes and add the wh12 as well").
+# A variant not here is a choice named WH-<id>, never the default.  The counts of seats, the reach and the distance are results/wh/2026-12-09/<id>/wh_summary.csv's; "no 12 reached $0.85B" holds for the candidate shapes wh_compact.py generated only.
 # A new known plan is a row here, no other change.
-WH_VARIANTS = {"c12w": ("WH12-CA", "12 WH with California (NEW-CA, new seat); R13 off; western PA to {R37}", 2),
-               "compact": ("WH11-COMPACT", "11 compact WH within ~300 miles, $0.85B-$1.15B each (12 is infeasible at that floor); partial coverage, the rest of the wirehouse $ goes to regional", 1)}
+WH_VARIANTS = {"c12w": ("WH12-CA", "12 territories, 6 of them seats with no name yet; some are very large (one runs from Michigan to Washington state)", 1),
+               "compact": ("WH11-COMPACT", "11 territories, 5 of them seats with no name yet, each within about 300 miles of its centre; wirehouse $ outside them goes to the regional person. "
+                           "Of the shapes tried, no 12 like these reached $0.85B each", 2)}
 assert [g[2] for g in GROUPS] == ["B", "regional", "b12w", "N2", "G1"]
 assert {o[0] for g in GROUPS if g[0] == "wh" for o in g[3]} <= {p for p, _ in dash.WH_PLANS}
 SCENARIO_CODES = [("CA1_R105R", "B", "regional"), ("CA1_R105N", "B", "national"), ("CA2_R105N", "Bprime", "national")]     # the run's scenario codes: the California and Texas options they are
