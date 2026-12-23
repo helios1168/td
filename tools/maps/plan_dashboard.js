@@ -783,7 +783,7 @@ function layoutLabels(v) {
     const far = (q) => Math.hypot(q.x - p.x, q.y - p.y), cells = new Set();
     const spots = l.zs.map((z) => m.project(centre(z))).filter((q) => q.x > 0 && q.x < W && q.y > 0 && q.y < H).sort((a, b) => far(a) - far(b))
       .filter((q) => { const c = Math.floor(q.x / 12) + ',' + Math.floor(q.y / 12); return !cells.has(c) && cells.add(c); });       // the middles of their ZIPs in view, one in 12 px
-    if (spots.length && !spots.some((q) => put(q.x, q.y, inside)) && !spots.some((q) => put(q.x, q.y, (x, y) => mine(zipAt(v, [x, y])) && clear(x, y)))) round(spots[0]);
+    if (spots.length && !spots.some((q) => put(q.x, q.y, inside)) && !spots.some((q) => put(q.x, q.y, (x, y) => mine(zipAt(v, [x, y])) && clear(x, y))) && p.x > 0 && p.x < W && p.y > 0 && p.y < H) round(spots[0]);       // (a line only from the view their centre is in: no label of California's people at the edge of Texas's)
   }
   lab.out = out;
   const id = out.map((l) => l.text + l.at.map((x) => x.toFixed(3))).join('|') + zoom.toFixed(1);
@@ -976,7 +976,7 @@ function allState(s) {
 
 // ---- the bottom table, in every view: the wholesalers who have $ in the area on screen (the country, a region or a state), what they hold today and own under the plan there
 const TCOLS = [['who', 'Wholesaler', 'l'], ['key', 'Key', 'l'], ['ch', 'Channel', 'l'], ['firm', 'Firm', 'l'], ['today', 'Today $'], ['need', 'To target<br><span class="sub">today</span>'], ['plan', 'Plan $'],
-  ['sales', '2025 sales<br><span class="sub">today</span>'], ['splan', '2025 sales<br><span class="sub">in the plan</span>'], ['shared', 'Shared, not yet split'], ['change', 'Change'], ['gain', 'Gains $'], ['give', 'Gives up $'],
+  ['sales', '2025 sales<br><span class="sub">today</span>'], ['splan', '2025 sales<br><span class="sub">in the plan</span>'], ['shared', 'Shared,<br>not yet split'], ['change', 'Change'], ['gain', 'Gains $'], ['give', 'Gives up $'],
   ['kept', 'Kept share'], ['load', 'Load vs target<br><span class="sub">whole book</span>'], ['band', 'In band']];
 const tcols = () => TCOLS.filter(([c]) => (c !== 'gain' && c !== 'give' || chgOn()) && (c !== 'need' || S.mode !== 'plan'));       // Changes only adds what the person gets and gives up; To target is a Today figure
 const SORTBY = {gain: (r) => r.gain, give: (r) => r.give, who: (r) => r.name.toLowerCase(), key: (r) => keynum(P.keys[r.k]), ch: (r) => r.ci, firm: (r) => r.firm, today: (r) => r.today, need: (r) => r.need === null ? -Infinity : r.need,

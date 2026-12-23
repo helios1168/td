@@ -117,7 +117,7 @@ body[data-mode="compare"] .holders { top: 40px; }
 .holders .seg.light button { padding: 1px 10px; font-size: 12px; }
 .tscroll { overflow: auto; min-height: 0; flex: 1 1 auto; padding-bottom: 8px; }
 .cmp table { margin-top: 2px; font-size: 12px; }
-.cmp th, .cmp td { padding-left: 4px; padding-right: 4px; }
+.cmp th, .cmp td { padding-left: 3px; padding-right: 3px; }       /* Compare's 14 columns fit at 1366 px (National, Regional) */
 .cmp thead th { position: sticky; top: 0; background: #fff; z-index: 1; vertical-align: bottom; }
 .cmp tr.on td { background: var(--wash); }
 .cmp tbody tr[data-go] { cursor: pointer; }
