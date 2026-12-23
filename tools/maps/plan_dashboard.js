@@ -796,6 +796,8 @@ function renderLegend() {
   else html = `<span class="key">${people}owned by one ${cw} person (each in their own colour)</span>` + key(DARK, 'shared, not yet split') + key(ORANGE, 'open: nobody can cover it') + key('#fff', 'white: another channel covers it');
   $('legend').innerHTML = html + '<button type="button" class="link" id="licence-open">map library licence</button>';
 }
+// Hawaii and Alaska: on no map and in no other number of the page (plan_dashboard.py, OFF_MAP), so they have a line of their own, always there
+const OFFMAP = P.offMap.map((o) => `<span data-off="${o.id}" data-usd="${o.u.reduce((a, b) => a + b, 0)}"><b>${o.name} ${money(o.u.reduce((a, b) => a + b, 0))}</b> (${o.u.map((v, d) => [v, d]).filter(([v]) => v).sort((a, b) => b[0] - a[0]).map(([v, d]) => `${P.distWords[d]} ${money(v)}`).join(', ')}${o.sales === null ? '' : `; 2025 sales ${money(o.sales)}`})</span>`).join(' · ');
 function renderFoot() {
   const r = NOW, c = r.counts, b = r.band, f = (ci) => `${b[ci].inBand} of ${b[ci].settled}` + (b[ci].n > b[ci].settled ? ` <span class="sub">(${b[ci].n - b[ci].settled} wait on the split)</span>` : '');
   $('foot').innerHTML = `<span class="lead">Plan</span>
@@ -804,7 +806,8 @@ function renderFoot() {
     <span class="sep">Open <b>${money(r.open)}</b></span><span>Shared, not yet split <b>${money(r.shared)}</b></span>
     <span class="sep">In band: national <b>${f(0)}</b> · WH <b>${f(1)}</b> · regional <b>${f(2)}</b></span>
     <span class="sub" title="Opportunity in ZIPs with no state: on no map">no state ${money(r.noState)}</span>
-    <span class="sub">${esc(P.est)} estimate · ${esc(P.run || '')}${P.run ? ' · ' : ''}results of ${esc(P.date)}</span>`;
+    <span class="sub">${esc(P.est)} estimate · ${esc(P.run || '')}${P.run ? ' · ' : ''}results of ${esc(P.date)}</span>
+    <span class="off" id="offmap">Not on the map, not assigned to anyone yet and in no other total here: ${OFFMAP}</span>`;
 }
 
 // ---- the side: the people of the tab, or the card of the selection

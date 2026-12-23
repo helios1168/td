@@ -47,6 +47,7 @@ CHANNELS = ("NATIONAL", "WH", "REGIONAL")                 # the tabs, and the ro
 TAKERS = CHANNELS + ("OPEN",)
 FIRMS = sm.FIRMS                                          # the two sources of today's territories; Today shows one firm's or both
 DISTS = ("NATIONAL (CHASE)", "WELLS FI", "WELLS WH", "WH", "FI")
+DIST_WORD = {"NATIONAL (CHASE)": "Chase", "WELLS FI": "Wells banks", "WELLS WH": "Wells wirehouses", "WH": "wirehouses", "FI": "banks"}       # the firm types in plain words
 NATURAL = {"NATIONAL (CHASE)": "NATIONAL", "WELLS FI": "NATIONAL", "WELLS WH": "NATIONAL", "WH": "WH", "FI": "REGIONAL"}   # whose $ it is in the statements of #155
 ROLE_CH = {"NATIONAL": "NATIONAL", "WH": "WH", "WIFI": "REGIONAL"}
 TARGET, BAND, WH_SETTLED, NATIONAL_TARGET = 1.25e9, 0.15, 1.0e9, 11   # per person (national, regional), ± share, the settled WH $, the number of nationals
@@ -86,6 +87,10 @@ AREAS = [("Northeast", "NY NJ PA CT MA RI VT NH ME"), ("Mid-Atlantic", "MD DC DE
          ("Southeast", "AL AR FL GA KY LA MS NC SC TN"), ("Midwest", "IL IN IA KS MI MN MO NE ND OH OK SD WI"), ("West", "AZ CO ID MT NV NM OR UT WA WY")]
 TX_STATE, TX_PERSON = "TX", "R105"
 WH_HOME = "CA"                                           # the state the WH plans of 2026-12-08 leave without a WH territory (owner, 2026-12-08, #154): its wirehouse $ outside the territories is shown apart; the page reads the territories, not this name
+# Hawaii and Alaska are not on the map (CONUS shapes only) and nobody has decided who covers them.  gap_cell.csv puts them in the state of a CONUS neighbour (Hawaii CA, Alaska WA, some none), so the ZIP prefix decides,
+# whatever STATE says: `rows_of` and `core` (sales) leave these ZIPs out of everything on the page, and `offMap` is their own line.  969 is Guam, not Hawaii: it stays where STATE has it.
+OFF_MAP = {"967": "HI", "968": "HI", **dict.fromkeys(("995", "996", "997", "998", "999"), "AK")}
+OFF_NAME = {"HI": "Hawaii", "AK": "Alaska"}
 LEDGER_STATES = {"ca": ("CA",), "n": ("NY", "NJ", "PA"), "g": ("NY", "NJ", "PA")}   # the states an option ledger splits (a WH plan's: the states of its rows)
 
 
@@ -106,26 +111,43 @@ def keynum(k):
 
 # ---------------------------------------------------------------- the run's CSVs
 
+def off_map(z):
+    """'HI' or 'AK' for a ZIP of Hawaii or Alaska, by its prefix; None for any other."""
+    return OFF_MAP.get(z[:3])
+
+
+def rows_of(path, off=None):
+    """The rows of a CSV (.gz or not) with ZIPs, without Hawaii's and Alaska's: the one way the cells, today's territories, its pieces and the ledgers are read.  The rows left out go to `off` when it is a list."""
+    with (gzip.open if path.endswith(".gz") else open)(path, "rt", encoding="utf-8-sig", newline="") as f:
+        for r in csv.DictReader(f):
+            if not off_map(r["ZIP"] if "ZIP" in r else r["ZIP_CODE"]):
+                yield r
+            elif off is not None:
+                off.append(r)
+
+
 def read_cells(folder):
-    """({ZIP: {NEW_DIST: $}}, {ZIP: state}) of gap_cell.csv for BASE_SCENARIO and EST; a ZIP whose cells name no state has none ('')."""
+    """({ZIP: {NEW_DIST: $}}, {ZIP: state}, {HI | AK: {NEW_DIST: $}}) of gap_cell.csv for BASE_SCENARIO and EST; a ZIP whose cells name no state has none ('').  The third is the off-map ZIPs', in neither of the first two."""
     path = os.path.join(folder, "gap_cell.csv")
     if not os.path.exists(path):
         raise SystemExit(f"{path}: not there; scenario_maps.ps1 -All writes it")
-    usd, state = collections.defaultdict(collections.Counter), {}
-    with open(path, encoding="utf-8-sig", newline="") as f:
-        for r in csv.DictReader(f):
+    usd, state, left_out, cells = collections.defaultdict(collections.Counter), {}, [], collections.defaultdict(collections.Counter)
+    for into, rows in ((usd, rows_of(path, left_out)), (cells, left_out)):          # (left_out is full once the first is read)
+        for r in rows:
             if BASE_SCENARIO not in r["SCENARIO"].split() or r["EST_SOURCE"] != EST:
                 continue
             if r["NEW_DIST"] not in DISTS:
                 raise SystemExit(f"{path}: NEW_DIST {r['NEW_DIST']!r}; the plan page knows {DISTS}")
-            usd[r["ZIP_CODE"]][r["NEW_DIST"]] += float(r["MM_OPP"] or 0)
-            if r["STATE"]:
+            into[r["ZIP_CODE"]][r["NEW_DIST"]] += float(r["MM_OPP"] or 0)
+            if into is usd and (r["STATE"] or r["ZIP_CODE"] not in state):
                 state[r["ZIP_CODE"]] = r["STATE"]
-            else:
-                state.setdefault(r["ZIP_CODE"], "")
     if not usd:
         raise SystemExit(f"{path}: no cell of scenario {BASE_SCENARIO} and estimate {EST}; the plan page is built on that scenario")
-    return usd, state
+    off = {s: collections.Counter() for s in OFF_NAME}
+    for z, ds in cells.items():
+        for d, v in ds.items():
+            off[off_map(z)][d] += dash.num(v) or 0           # to the cent per cell, as the ZIPs on the page
+    return usd, state, off
 
 
 def read_people(folder):
@@ -151,11 +173,8 @@ def read_today(folder):
     path = os.path.join(folder, "territory_today.csv")
     if not os.path.exists(path):
         raise SystemExit(f"{path}: not there; scenario_maps.ps1 -All writes it")
-    out = []
-    with open(path, encoding="utf-8-sig", newline="") as f:
-        for r in csv.DictReader(f):
-            if BASE_SCENARIO in r["SCENARIO"].split() and r["ROLE"] in ROLE_CH:
-                out.append((r["HOLDER"], r["SOURCE"], r["KEPT"] == "Y", ROLE_CH[r["ROLE"]], r["ZIP_CODE"], r["STATE"], r["TERR_CHANNEL"]))
+    out = [(r["HOLDER"], r["SOURCE"], r["KEPT"] == "Y", ROLE_CH[r["ROLE"]], r["ZIP_CODE"], r["STATE"], r["TERR_CHANNEL"])
+           for r in rows_of(path) if BASE_SCENARIO in r["SCENARIO"].split() and r["ROLE"] in ROLE_CH]
     if not out:
         raise SystemExit(f"{path}: no territory of scenario {BASE_SCENARIO}")
     return out
@@ -166,27 +185,20 @@ def read_pieces(folder):
     piece, on the sheet or not), and the pieces of the people whose role is one of the three (a piece is WH or FI, as 07's holders need: a WH person holds by WH pieces only)."""
     path = os.path.join(folder, "territory_today.csv")
     any_, held = {}, []
-    with open(path, encoding="utf-8-sig", newline="") as f:
-        for r in csv.DictReader(f):
-            if BASE_SCENARIO not in r["SCENARIO"].split():
-                continue
-            if r["TERR_CHANNEL"] not in sm.TODAY_CH:
-                raise SystemExit(f"{path}: TERR_CHANNEL {r['TERR_CHANNEL']!r}; the plan page knows {sm.TODAY_CH}")
-            any_[r["ZIP_CODE"]] = any_.get(r["ZIP_CODE"], 0) | 1 | (2 if r["TERR_CHANNEL"] == "WH" else 0)
-            if r["ROLE"] in ROLE_CH:
-                held.append((r["HOLDER"], r["ZIP_CODE"], r["TERR_CHANNEL"] == "FI"))
+    for r in rows_of(path):
+        if BASE_SCENARIO not in r["SCENARIO"].split():
+            continue
+        if r["TERR_CHANNEL"] not in sm.TODAY_CH:
+            raise SystemExit(f"{path}: TERR_CHANNEL {r['TERR_CHANNEL']!r}; the plan page knows {sm.TODAY_CH}")
+        any_[r["ZIP_CODE"]] = any_.get(r["ZIP_CODE"], 0) | 1 | (2 if r["TERR_CHANNEL"] == "WH" else 0)
+        if r["ROLE"] in ROLE_CH:
+            held.append((r["HOLDER"], r["ZIP_CODE"], r["TERR_CHANNEL"] == "FI"))
     return any_, held
 
 
 def read_ledger(path, kind):
     """[(ZIP, channel, person or 'OPEN', state or '')] of an option ledger; a WH plan's TERRITORY is its person."""
-    rows = []
-    if kind == "wh":
-        with gzip.open(path, "rt", encoding="utf-8", newline="") as f:
-            rows = [(r["ZIP"], "WH", r["TERRITORY"], r.get("STATE", "")) for r in csv.DictReader(f)]
-    else:
-        with open(path, encoding="utf-8-sig", newline="") as f:
-            rows = [(r["ZIP"], r["CHANNEL"], r["PERSON"], "") for r in csv.DictReader(f)]
+    rows = [(r["ZIP"], "WH", r["TERRITORY"], r.get("STATE", "")) if kind == "wh" else (r["ZIP"], r["CHANNEL"], r["PERSON"], "") for r in rows_of(path)]
     seen = collections.Counter((z, c) for z, c, *_ in rows)
     if not rows or max(seen.values()) > 1 or any(c not in CHANNELS for _, c, *_ in rows):
         raise SystemExit(f"{path}: empty, a ZIP twice in a channel, or a channel that is not {CHANNELS}")
@@ -239,7 +251,7 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
     groups_ = [(gid, label, best or default if gid == "wh" else default, opts + [wh_option(v, d) for v, d, _ in extra] if gid == "wh" else opts) for gid, label, default, opts in GROUPS]
     path_of = lambda oid, kind: {"ca": os.path.join(ca_dir, f"ledger_{oid}.csv"), "ny": os.path.join(ny_dir, f"{oid}_ledger.csv"), "wh": found.get(oid) or os.path.join(wh_dir, oid, "wh_ledger.csv.gz")}[kind]
     rules = rule_table()
-    usd, cstate = read_cells(folder)
+    usd, cstate, off = read_cells(folder)
     base, firm = read_people(folder)
     today = read_today(folder)
     any_piece, pieces = read_pieces(folder)
@@ -249,7 +261,7 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
         for oid, _, _, _, kind in opts:
             if kind:
                 ledgers[gid, oid] = read_ledger(path_of(oid, kind), kind) if os.path.exists(path_of(oid, kind)) else None
-    shaped = shaped or {}
+    shaped = {z: s for z, s in (shaped or {}).items() if not off_map(z)}
     mapped = set(usd) | {r[4] for r in today} | {z for rows in ledgers.values() for z, *_ in rows or ()} | set(shaped)      # every shape is drawn, with data or not
     drawn = sorted(mapped & set(shaped))
     zips = drawn + sorted(mapped - set(drawn))
@@ -264,6 +276,11 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
         if zst[zix[z]] < 0 and s in six:
             zst[zix[z]] = six[s]
     sales = [(str(k), str(z), dash.num(v)) for k, z, v in sales or () if v]
+    off_sales = collections.Counter()                     # Hawaii's and Alaska's sales, on their own line like their $ (a sale with no seller key has no ZIP: page_data gives them any)
+    for k, z, v in sales:
+        if k and off_map(z):
+            off_sales[off_map(z)] += v
+    any_sales, sales = bool(sales), [(k, z, v) for k, z, v in sales if not (k and off_map(z))]
     keys = sorted({k for k, *_ in base} | {r[0] for r in today} | {p for rows in ledgers.values() for _, _, p, _ in rows or () if p != "OPEN"} | {TX_PERSON}, key=keynum)
     kix = {k: i for i, k in enumerate(keys)}
     on_page = [(k, z, v) for k, z, v in sales if k in kix and z in zix]       # a seller the page has no place for, or a ZIP it does not have: counted in salesOff
@@ -319,7 +336,7 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
             out.append(o)
         groups.append({"id": gid, "label": label, "default": default, "options": out})
     return {
-        "scenario": BASE_SCENARIO, "est": EST, "date": DATE, "channels": list(CHANNELS), "takers": list(TAKERS), "dists": list(DISTS), "natural": [CHANNELS.index(NATURAL[d]) for d in DISTS],
+        "scenario": BASE_SCENARIO, "est": EST, "date": DATE, "channels": list(CHANNELS), "takers": list(TAKERS), "dists": list(DISTS), "distWords": [DIST_WORD[d] for d in DISTS], "natural": [CHANNELS.index(NATURAL[d]) for d in DISTS],
         "rule": [rules[d] for d in DISTS], "target": TARGET, "band": BAND, "whSettled": WH_SETTLED, "nationalTarget": NATIONAL_TARGET,
         "states": [{"id": s, "name": dash.STATE_NAME.get(s, s)} for s in state_ids], "keys": keys, "firm": {k: firm[k] for k in keys if k in firm},
         "zips": zips, "nShape": len(drawn), "zst": zst, "ust": ust, "u": [u[d] for d in DISTS],
@@ -332,6 +349,7 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
         "sales": {"k": [kix[k] for k, _, _ in on_page], "z": [zix[z] for _, z, _ in on_page], "v": [v for _, _, v in on_page]},
         "salesOff": sum(v for k, _, v in sales if k) - sum(v for _, _, v in on_page),
         "salesNoKey": sum(v for k, _, v in sales if not k),
+        "offMap": [{"id": s, "name": n, "u": [round(off[s][d], 2) for d in DISTS], "sales": round(off_sales[s], 2) if any_sales else None} for s, n in OFF_NAME.items()],
         "groups": groups, "sets": [list(t) for t in sets], "rulePanel": {"source": dash.RULE_SOURCE, "statements": dash.RULE}}
 
 
