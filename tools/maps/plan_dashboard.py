@@ -266,7 +266,7 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
     """The page's data without shapes and colours, as one JSON-ready dict (see plan_dashboard.js, makeEngine, for how each part is read): people are
     indices into `keys`, ZIPs into `zips` (the ones with a shape first: `shaped` {ZIP: the state its shape is in}), states into `states` (`state_ids`).  `results` is the folder
     that holds ca/, ny/ and wh/ of DATE (default: the repo's results); a ledger that is not there makes its option `off` (shown, disabled, says why).  `sales` [(seller key, ZIP, $)] is the
-    2025 sales of the owner's run (the page only): `sales` {k, z, v} of the ZIPs the page has, `salesOff` the $ of the rest and `salesNoKey` of a seller with no key (Hawaii's and Alaska's are in `offMap`), `sold` one digit per ZIP: whose sellers sell there; none: `sales` and `sold` are empty and the page says so."""
+    2025 sales of the owner's run (the page only): `sales` {k, z, v} of the ZIPs the page has, `salesOff` the $ of the rest and `salesNoKey` of the rows with no seller key, whose ZIP is unknown always, whatever the row says (`dash.page_data` puts them on the page's first; Hawaii's and Alaska's are in `offMap`), `sold` one digit per ZIP: whose sellers sell there; none: `sales` and `sold` are empty and the page says so."""
     ca_dir, ny_dir, wh_dir = ((os.path.join(results, d, DATE) for d in ("ca", "ny", "wh")) if results else (CA_DIR, NY_DIR, WH_DIR))
     extra = wh_extra(results or RESULTS)                    # WH plans of later dates: more WH choices, read as they are
     found = {v: p for v, _, p in extra}

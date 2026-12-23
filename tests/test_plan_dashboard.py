@@ -1252,6 +1252,28 @@ def test_the_sales_switch_colours_the_same_on_every_tab_has_a_legend_and_is_off_
     assert none["off"] and none["by"] == "People" and "no sales by ZIP in this file" in none["why"] and "by=" not in none["hash"], none
 
 
+def test_sales_with_no_known_seller_are_disclosed_and_no_sales_is_said_only_of_a_file_with_none():
+    """REVIEWER (2026-12-23): the run's dashboard.html keeps no ZIP for a sale with no known seller, so it cannot be on Hawaii's or Alaska's line.  In Chromium, by hand: $777,000 of them are said, as sales with no location that could be in
+    Hawaii or Alaska, on the footer's line, in the decision, the Sales legend and the sales note, whatever ZIP the row was given (here Hawaii's); with none, nothing is said.  A file whose sales are all of a seller with no row (R172, 900) or in
+    Hawaii (60) HAS sales: "no sales in this file" is nowhere on it, the note and the card say none are for the rows shown, the cells are n/a and the $ in no row are still said."""
+    if not have_geo() or chromium() is None:
+        return
+    z, _, sales = hand_made_sales()
+    texts = ("--dump=({foot: document.querySelector('#offmap').textContent, item: document.querySelector('#offmap-item').textContent, legend: document.querySelector('#legend').textContent, note: document.querySelector('#sales-note').textContent,"
+             " line: document.querySelector('#sales-line')?.textContent, off: document.querySelector('#by [data-go^=\"by=sales\"]').disabled, cells: [...new Set([...document.querySelectorAll('#cmp td[data-c=sales], #cmp td[data-c=splan]')].map((c) => c.textContent))],"
+             " all: (() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), out = []; while (w.nextNode()) if (!w.currentNode.parentElement.closest('script')) out.push(w.currentNode.data); return out.concat([...document.querySelectorAll('[title]')].map((e) => e.title)).join(' '); })()})")
+    with built(NAMES, [("", "96813", v) if not k else (k, x, v) for k, x, v in sales]) as (_, path):
+        some, = in_chromium(path, "--hash=by=sales", texts)
+    with built(NAMES, [("R172", z["off_page"], 900), ("R47", "96813", 60)]) as (_, path):
+        elsewhere, = in_chromium(path, "--hash=by=sales&sel=R47", texts)
+    for where in ("foot", "item", "legend", "note"):
+        assert "sales here are those of known sellers. $0.8MM of sales with no known seller has no location in this file, so some of it could be in Hawaii or Alaska." in some[where], (where, some[where])
+    assert "2025 sales $60)" in some["foot"] and "2025 sales $70)" in some["foot"], some["foot"]                                  # Hawaii's and Alaska's own: the row with no seller is in neither
+    assert "no sales in this file" not in elsewhere["all"] and "no known seller has no location" not in elsewhere["all"] and "2025 sales $60)" in elsewhere["foot"], elsewhere
+    assert "this file has sales, but none for the rows shown" in elsewhere["note"] and "$1K of sales has no known seller, a seller with no territory" in elsewhere["note"], elsewhere["note"]
+    assert "this file has sales, but none for the rows shown" in elsewhere["line"] and elsewhere["cells"] == ["n/a"] and not elsewhere["off"], elsewhere
+
+
 # ---------------------------------------------------------------- the reviewer's findings on the dashboard (2026-12-09): one reproduction each
 
 TIES = ("--dump=({ties: document.querySelector('#chg-ties') ? [+document.querySelector('#chg-ties').dataset.gain, +document.querySelector('#chg-ties').dataset.give] : null,"

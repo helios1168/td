@@ -52,7 +52,8 @@ function makeEngine(P) {
   const fill = (text) => String(text).replace(/\{(R\d+)\}/g, (_, key) => shortKey(key));     // a choice's name or words: {R161} becomes the last name, else R161
   const optOf = (g, id) => g.options.find((o) => o.id === id);
   // 2025 sales (the owner's run; this page only): seller -> [ZIP, $], credited to the seller, the products of the source page (P.products), as dashboard.html has them.  Without them every sales figure is null: never 0.
-  const HAS_SALES = P.sales.k.length > 0, SALES = new Map();
+  // HAS_SALES: some for the people and ZIPs of the rows; ANY_SALES: the file has some at all (offMap's sales is null only when it was given none).
+  const HAS_SALES = P.sales.k.length > 0, ANY_SALES = P.offMap.some((o) => o.sales !== null), SALES = new Map();
   for (let i = 0; i < P.sales.k.length; i++) (SALES.get(P.sales.k[i]) || SALES.set(P.sales.k[i], []).get(P.sales.k[i])).push([P.sales.z[i], P.sales.v[i]]);
   const salesToday = (k, inArea) => !HAS_SALES ? null : (SALES.get(k) || []).reduce((a, [z, v]) => P.zst[z] >= 0 && (!inArea || inArea(z)) ? a + v : a, 0);       // all their sales on the page's ZIPs of the area
   const salesPlan = (res, ci, k, inArea) => !HAS_SALES ? null : (SALES.get(k) || []).reduce((a, [z, v]) => P.zst[z] >= 0 && res.own[ci][z] === k && (!inArea || inArea(z)) ? a + v : a, 0);    // their sales on the ZIPs they own in the channel
@@ -450,7 +451,7 @@ function makeEngine(P) {
     }
     return out;
   }
-  return {run, roles, kept, heldZ, zipsOf, short, shortKey, fill, todayBy, book, owned, sharedOf, table, changes, changeSums, holdersOf, classUsd, soldClass, soldSums, HAS_SALES, salesToday, salesPlan, whTotals, gap, needText,
+  return {run, roles, kept, heldZ, zipsOf, short, shortKey, fill, todayBy, book, owned, sharedOf, table, changes, changeSums, holdersOf, classUsd, soldClass, soldSums, HAS_SALES, ANY_SALES, salesToday, salesPlan, whTotals, gap, needText,
           defaults, impact, movers, clusters, areas, areaLines, areaText, areaTip, territories, gapLabels};
 }
 // </engine>
@@ -817,7 +818,7 @@ function renderLegend() {
     const sums = E.soldSums(S.mode === 'today' ? BASE : NOW, S.tab === 'ALL' ? [0, 1, 2] : [CI()], inArea()), when = S.mode === 'today' ? 'today' : 'plan';
     html = `<span id="sold-note" title="Every ZIP of the area is counted, also the ones with no shape on the map"><b>2025 sales in ${esc(areaName())}</b> (one of the company's sellers sold more than $0 there), and the ${S.tab === 'ALL' ? 'opportunity of all channels' : cw + ' opportunity'} (${when}):</span>`
       + SOLD.map(([t, c], k) => k === 3 && !sums[k].n ? '' : `<span class="key" data-sold="${k}" data-n="${sums[k].n}" data-usd="${sums[k].usd}">${sw(c)}${t}: ${int(sums[k].n)} ${sums[k].n === 1 ? 'ZIP' : 'ZIPs'}, ${money(sums[k].usd)}</span>`).join('')
-      + `<span class="sub">Sales have no channel: the colours are the same on every tab.${P.salesNoKey ? ` ${money(P.salesNoKey)} of sales with no known seller has no ZIP and colours nothing.` : ''}</span>`;
+      + `<span class="sub">Sales have no channel: the colours are the same on every tab.${NO_SELLER && ' Sales with no known seller colour nothing.' + NO_SELLER}</span>`;
   } else if (chgOn()) html = [C_MOVE, C_NEW, C_OVLP, C_OPEN, C_SHAR].map((t) => key(CHG[t][1], `${CHG[t][0]}: ${CHG[t][2]}`)).join('') + key(CHG[C_UNCH][1], 'dimmed: unchanged, or open both ways') + key('#fff', 'white: no opportunity');
   else if (S.tab === 'ALL') html = CLASSES.map(([n, c, w]) => key(c, `${n}: ${w}`)).join('') + key(DARK, 'shared, not yet split') + key('#fff', 'white: no opportunity');
   else if (S.mode === 'today') html = `<span class="key">${people}held today by one ${cw} person</span>` + key(DARK, 'held by two or more') + key('#fff', 'white: no one holds it today');
@@ -827,6 +828,8 @@ function renderLegend() {
 }
 // Hawaii and Alaska: on no map and in no other number of the page (plan_dashboard.py, OFF_MAP), so they have a line of their own, always there
 const OFFMAP = P.offMap.map((o) => `<span data-off="${o.id}" data-usd="${o.u.reduce((a, b) => a + b, 0)}"><b>${o.name} ${money(o.u.reduce((a, b) => a + b, 0))}</b> (${o.u.map((v, d) => [v, d]).filter(([v]) => v).sort((a, b) => b[0] - a[0]).map(([v, d]) => `${P.distWords[d]} ${money(v)}`).join(', ')}${o.sales === null ? '' : `; 2025 sales ${money(o.sales)}`})</span>`).join(' · ');
+// The file has no ZIP for a sale with no known seller, so it is on no line: said wherever the off-map sales are, and in the Sales legend and note
+const NO_SELLER = Math.abs(P.salesNoKey) >= 0.5 ? ` Hawaii's and Alaska's sales here are those of known sellers. ${money(P.salesNoKey)} of sales with no known seller has no location in this file, so some of it could be in Hawaii or Alaska.` : '';
 function renderFoot() {
   const r = NOW, c = r.counts, b = r.band, f = (ci) => `${b[ci].inBand} of ${b[ci].settled}` + (b[ci].n > b[ci].settled ? ` <span class="sub">(${b[ci].n - b[ci].settled} wait on the split)</span>` : '');
   $('foot').innerHTML = `<span class="lead">Plan</span>
@@ -836,7 +839,7 @@ function renderFoot() {
     <span class="sep">In band (within ${Math.round(100 * P.band)}% of target): national <b>${f(0)}</b> · WH <b>${f(1)}</b> · regional <b>${f(2)}</b></span>
     <span class="sub" title="On no map and in no one's $">in ZIPs with no state ${money(r.noState)}</span>
     <span class="sub">Opportunity: ${esc(P.est)} estimate · data ${esc(P.run || '')}${P.run ? ' · ' : ''}plans of ${esc(P.date)}</span>
-    <span class="off" id="offmap">Off the map, not assigned yet, in no other total: ${OFFMAP}</span>`;
+    <span class="off" id="offmap">Off the map, not assigned yet, in no other total: ${OFFMAP}.${NO_SELLER}</span>`;
 }
 
 // ---- the side: the people of the tab, or the card of the selection
@@ -874,7 +877,7 @@ function allChannels(k) {                       // every channel the person has 
     <p class="small">${differs ? 'The choices move this person across channels or change their $; the panel “Impact of this choice” has the whole picture.' : 'The same as under the suggested choices.'}</p>`;
 }
 function salesLine(k) {                         // the person's 2025 sales in the area on screen, and the share of them on ZIPs they own in the plan
-  if (!E.HAS_SALES) return '<p class="small" id="sales-line">2025 sales: no sales in this file.</p>';
+  if (!E.HAS_SALES) return `<p class="small" id="sales-line">2025 sales: ${WHY_NA}.</p>`;
   const a = inArea(), t = E.salesToday(k, a), pl = CHS.reduce((x, c, ci) => x + E.salesPlan(NOW, ci, k, a), 0), where = S.area ? ` in ${esc(areaName())}` : '';
   return `<p class="kept" id="sales-line" data-sales="${t}" data-plan="${pl}">2025 sales${where}: <b>${money(t)}</b> today${t > 0 ? `; <b>keeps ${pct(pl, t)} of today's sales</b> in the plan (${money(pl)} on the ZIPs they own)` : ''}.</p>`;
 }
@@ -968,7 +971,7 @@ function tableRows() {                          // the engine's rows for the vie
   rows.sort((a, b) => { const x = by(a), y = by(b); return (x < y ? -1 : x > y ? 1 : 0) * dir || a.name.localeCompare(b.name) || a.ci - b.ci; });
   return {rows, all, rest: t.rest};
 }
-const NOSALES = '<span class="sub" title="no sales in this file">n/a</span>';
+const WHY_NA = E.ANY_SALES ? 'this file has sales, but none for the rows shown' : 'no sales in this file', NOSALES = `<span class="sub" title="${WHY_NA}">n/a</span>`;
 function renderTable(tr = tableRows()) {
   const box = $('cmp'), {key} = sel(), ci = CI(), {rows, all, rest} = tr, who = whoSet();
   const sum = (f) => rows.reduce((a, r) => a + f(r), 0), seen = new Set(), once = (r) => seen.has(r.k) ? 0 : (seen.add(r.k), 1);       // a person's sales today are theirs once, whatever their channels
@@ -1012,7 +1015,7 @@ function renderTable(tr = tableRows()) {
     <p class="small" id="recon" data-chan-plan="${rest.chan.plan}" data-chan-today="${rest.chan.today}">The area's ${ci < 0 ? '$ in all channels' : what} (everyone in it, whatever the filter): under the plan ${money(rest.chan.plan)} = owned by people ${money(rest.plan.owned)} + shared, not yet split ${money(rest.plan.shared)} + open or no owner ${money(rest.plan.open)}; today ${money(rest.chan.today)} = held by one person ${money(rest.today.one)} + held by two or more ${money(rest.today.multi)} (in each holder's row) + held by no one ${money(rest.today.none)}.</p>
     ${wh ? `<p class="small" id="whrecon" data-total="${wh.total}" data-terr="${wh.terr}" data-ca="${wh.ca}" data-outside="${wh.outside}" data-nostate="${wh.nostate}">WH total in ${esc(areaName())}: ${money(wh.total)} = ${money(wh.terr)} in WH territories${whParts(wh)}. The target per WH territory is the whole plan's $ in WH territories / ${NOW.counts[1]} = ${money(NOW.target[1])}.</p>` : ''}
     <p class="small">Today $ is the ${ci < 0 ? "channel's" : CH_WORD[S.tab]} $ in the area's ZIPs the person holds today (whichever firm the map shows), the $ nobody is assigned to cover included; plan $ is what they own there under the choices; shared, not yet split is the $ of ZIPs several people are assigned and nobody has been given yet; kept share is the part of today's $ still theirs. Load vs target is the person's whole plan book, not only this area, against the target; in band is within ${Math.round(100 * P.band)}% of it. To target is the target less all they hold today in the channel. The target is ${money(P.target)} for national and regional; for WH it is the target per WH territory, ${money(NOW.target[1])}, with the agreed ${money(P.whSettled)} beside it. Click a row to select the person.${chgOn() ? ' Gains $ is the plan $ of ZIPs they get and did not hold, with the $ added to ZIPs they keep; Gives up $ is the today $ of ZIPs they hold and do not own, with the $ taken from ZIPs they keep: today $ − gives up $ + gains $ = plan $.' : ''}</p>
-    <p class="small" id="sales-note">${E.HAS_SALES ? `2025 sales: ${P.madeUp.some((t) => /sales/i.test(t)) ? 'MADE-UP, not real sales' : 'actual'}, credited to the seller, ${esc(P.products || 'products not recorded')}. “Today” is all of the person's sales in the area's ZIPs (once per person in the total); “in the plan” is their sales on the ZIPs they own in the row's channel, and the share is of today's. ${money(P.salesNoKey + P.salesOff)} of sales has no known seller, a seller with no territory on this page or a ZIP that is not on it, and is in no row; Hawaii's and Alaska's sales are in the line at the bottom of the page.` : '2025 sales: no sales in this file, so no sales figure is shown; n/a is not 0.'}</p></div>`;
+    <p class="small" id="sales-note">${E.HAS_SALES ? `2025 sales: ${P.madeUp.some((t) => /sales/i.test(t)) ? 'MADE-UP, not real sales' : 'actual'}, credited to the seller, ${esc(P.products || 'products not recorded')}. “Today” is all of the person's sales in the area's ZIPs (once per person in the total); “in the plan” is their sales on the ZIPs they own in the row's channel, and the share is of today's.` : `2025 sales: ${WHY_NA}, so no sales figure is shown; n/a is not 0.`}${E.ANY_SALES ? ` ${money(P.salesNoKey + P.salesOff)} of sales has no known seller, a seller with no territory on this page or a ZIP that is not on it, and is in no row; Hawaii's and Alaska's sales are in the line at the bottom of the page.${NO_SELLER}` : ''}</p></div>`;
 }
 function changeSide(tr) {                       // Changes only: the $ of each change type in the area (the map's holders), the total changed, and what the gains and give-ups of the table below are made of: its rows as rendered (view, area, filter)
   const ci = CI(), cis = ci < 0 ? [0, 1, 2] : [ci], x = E.changeSums(changed(), tr.rows, cis, inArea()), what = ci < 0 ? 'All channels' : CH_TAB[S.tab], g = x.gain, l = x.give;
@@ -1051,7 +1054,7 @@ function renderLayout() {
   $('cap1').textContent = c ? `Today · ${CH_TAB[S.tab]}` : '';
   $('cap2').textContent = c ? `Plan · ${CH_TAB[S.tab]}` : '';
   $('cap1').hidden = $('cap2').hidden = !c;
-  const no = P.sold === '' ? 'no sales by ZIP in this file' : '';
+  const no = P.sold !== '' ? '' : E.ANY_SALES ? 'none of the sales in this file has a place on this map' : 'no sales by ZIP in this file';
   $('by').innerHTML = `<span class="sub">Colour by:</span><span class="seg light" role="group" aria-label="Colour the map by">${[['', 'People'], ['sales', 'Sales']].map(([v, t]) => `<button type="button" data-go="by=${v}${v ? '&chg=' : ''}" aria-pressed="${S.by === v}"${v && no ? ` disabled title="${no}"` : ''}>${t}</button>`).join('')}</span>${no ? `<span class="sub">${no}&nbsp;</span>` : ''}`;
   const h = $('holders');                       // the firm switch, on the map it changes: Today's, Compare's left one, and Changes only (its types)
   h.hidden = !(chgOn() || S.tab !== 'ALL' && S.mode !== 'plan');
@@ -1100,7 +1103,7 @@ function moversNote() {                         // computed once, after the firs
 $('decide-body').innerHTML = `<p class="small">${P.decisions.length} decisions and ${P.openItems.length} open items: scroll for the rest. Click an option to see it on the map.</p><ol>${P.decisions.map((d) => {
   const g = P.groups.find((g) => g.id === d.group), opts = d.options.map(({id, tab}) => { const o = g.options.find((o) => o.id === id);
     return `<button type="button" class="opt" data-group="${g.id}" data-opt="${id}" data-go="${esc(new URLSearchParams({tab, mode: 'plan', area: d.area, who: '', chg: '', by: '', [g.id]: id}))}"${o.off ? ' disabled' : ''}><b>${esc(fill(o.name))}</b> ${esc(fill(o.desc))}${id === g.default ? ' (suggested)' : ''}${o.off ? ` (${esc(o.off)})` : ''}</button>`; });
-  return `<li><p class="q">${esc(fill(d.q))}</p>${g ? opts.join('') : `<p id="offmap-item">No option assigns them yet. They are not on the map and in no other total here: ${OFFMAP}.</p>`}</li>`; }).join('')}</ol>
+  return `<li><p class="q">${esc(fill(d.q))}</p>${g ? opts.join('') : `<p id="offmap-item">No option assigns them yet. They are not on the map and in no other total here: ${OFFMAP}.${NO_SELLER}</p>`}</li>`; }).join('')}</ol>
   <h3>Open items: nothing to choose yet</h3><ul>${P.openItems.map(([item, missing, area]) => `<li><b>${esc(item)}.</b> Missing: ${esc(missing)}${/[?.]$/.test(missing) ? '' : '.'}${area ? ` <button type="button" class="link" data-go="area=${area}">Show ${esc(nameOf(area))}</button>` : ''}</li>`).join('')}</ul>`;
 function renderDecide() { for (const b of document.querySelectorAll('#decide .opt')) b.setAttribute('aria-pressed', S.mode !== 'today' && S[b.dataset.group] === b.dataset.opt); }
 
