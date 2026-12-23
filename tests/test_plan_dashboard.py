@@ -17,6 +17,8 @@ and the option ledgers tracked in results/.  The page's engine (plan_dashboard.j
     seam; sales (made up in the tests, on screen only: row, card, "no sales in this file" and n/a when there are none); floating labels (text = the tooltip block, numbers = the cells, on in Plan and Compare, off in
     Today, the toggle); to target (target less the whole book today, WH τ = $ in territories / K); the impact of a choice ties to the footer and the tables' differences for Texas national and CA-4N-SWAP, and
     the list of choices that move a person across channels is exact; the key beside the last name on the card and in the table, and the card's every-channel table.
+  - 2026-12-23 (#153, a first-time reader): Hawaii and Alaska on their own line and in nothing else (map + no state + them = the run's total in whole cents; every tie to 07 and to the California summary is old number = the page's +
+    their part); the default WH plan WH12-CA; every button of the "Decisions and open items" panel; no word of the project on the page, in any view; Colour by Sales on hand-made sales.
 A missing run folder, shapes cache or node/browser is a printed SKIP line, as tests/test_dashboard.py does."""
 import collections
 import contextlib
@@ -485,9 +487,9 @@ def test_the_page_opens_in_chromium_shows_the_plan_and_asks_for_nothing_online()
     assert today["mode"] == "Today" and today["zips"] > 1000 and today["title"] == "WIFI Scenarios: Regional, today", today
 
 
-def fake_dashboard(path, products="excluding FIXED", made_up=()):
+def fake_dashboard(path, products="excluding FIXED", made_up=(), sales=None):
     """The parts of a finished run's dashboard.html that plan.html's build reads: names, the run label (page_data's other fields are for dashboard.py)."""
-    data = {"keys": ["R47", "R11"], "zips": ["90001"], "sales": {"k": [], "z": [], "v": []}, "salesNoKey": 0, "names": NAMES, "run": "run_2026-12-08", "products": products, "madeUp": list(made_up)}
+    data = {"keys": ["R47", "R11"], "zips": ["90001", "96813"], "sales": sales or {"k": [], "z": [], "v": []}, "salesNoKey": 9 if sales else 0, "names": NAMES, "run": "run_2026-12-08", "products": products, "madeUp": list(made_up)}
     with open(path, "w", encoding="utf-8") as f:
         f.write(f'<html><script type="application/json" id="data">{json.dumps(data)}</script></html>')
 
@@ -675,7 +677,7 @@ def test_all_tab_compare_and_names_in_chromium():
     assert first["descs"][0] == "every state on the map" and "Qalderz national" in first["descs"][1] and first["descs"][2] == "R105 stays a TX regional", first["descs"]       # (the area's words first) R105 has no name: its key
     assert "CA1_R105R = CA-4N + TX-R105-REG" in first["names"] and "CA2_R105N = CA-4N-SWAP + TX-R105-NAT" in first["names"] and "B = CA-4N" in first["names"] and "b12w = WH12" in first["names"], first["names"]
     assert "N2 = NJN-NY" in first["names"] and "G1 = NJR-R161" in first["names"] and "G0 = NJR-OPEN" in first["names"] and "Bprime = CA-4N-SWAP" in first["names"], first["names"]
-    assert not first["w2"] and first["cmp"].startswith("Wholesalers in All 48 states and DC"), first["cmp"][:80]      # the bottom table is in every view
+    assert not first["w2"] and first["cmp"].startswith("Wholesalers in 48 states and DC"), first["cmp"][:80]      # the bottom table is in every view
     assert all_plan["tab"] == "All" and all_plan["zips"] > 1000 and "the assigned person already covers it" in all_plan["side"] and "two or more cover it today" in all_plan["side"], all_plan
     assert "moves to the assigned person" in all_plan["side"] and "no one covers it today, or no one is assigned" in all_plan["side"] and "The country" in all_plan["side"] and "Shared, not yet split" in all_plan["side"], all_plan["side"]
     assert re.search(r"TotalUncontested\$[\d.]+B.*Contested\$.*Transition\$.*Open\$", all_plan["side"]) is not None, all_plan["side"]
@@ -1011,7 +1013,7 @@ def test_the_bottom_table_is_in_every_view_and_a_row_selects_a_person_and_a_head
 
 
 def test_the_zoom_out_controls_clear_the_area_and_the_selection_and_fit_the_country():
-    """ZOOM-OUT in Chromium: with a state selected (and the map zoomed to it) the area picker's cross, its "All 48 states and DC" option, Esc and the Whole map button each clear the area and the selection and
+    """ZOOM-OUT in Chromium: with a state selected (and the map zoomed to it) the area picker's cross, its "48 states and DC" option, Esc and the Whole map button each clear the area and the selection and
     bring the camera back to a fresh page's (the whole country); Esc also clears a picked area; the cross is disabled when there is nothing to clear."""
     if not have_geo() or chromium() is None:
         return
@@ -1025,10 +1027,10 @@ def test_the_zoom_out_controls_clear_the_area_and_the_selection_and_fit_the_coun
             "--hash=mode=today&area=Northeast", to_conus, d, "--hash=mode=plan&tab=WH", d, "--hash=mode=plan&tab=WH&area=NJ", d, "--key=Escape", d)
     base = fresh["cam"].split()
     base_wh = fresh_wh["cam"].split()          # a fresh WH tab: its side panel is a few pixels narrower (a scrollbar), and a camera that fits the country is clamped at the world's edge by the map's width, so the baseline of Esc on an area is the same view fresh
-    assert fresh["x"] and fresh["first"] == "All 48 states and DC" and fresh["area"] == "" and fresh["dim"] == 0, fresh
+    assert fresh["x"] and fresh["first"] == "48 states and DC" and fresh["area"] == "" and fresh["dim"] == 0, fresh
     assert not state["x"] and "sel=st:NJ" in state["hash"] and float(state["cam"].split()[2]) > float(base[2]) + 1 and state["dim"] > 0, state
     assert "area=NJ" in area["hash"] and not area["x"] and area["dim"] > 0
-    for name, got in (("the cross", cross), ("Esc", esc_), ("the Whole map button", button), ("All 48 states and DC", conus), ("Esc on an area", area_esc)):
+    for name, got in (("the cross", cross), ("Esc", esc_), ("the Whole map button", button), ("48 states and DC", conus), ("Esc on an area", area_esc)):
         assert "sel=" not in got["hash"] and "area=" not in got["hash"] and got["area"] == "" and not got["sel"] and got["dim"] == 0 and got["x"], (name, got)
         want = base_wh if got is area_esc else base
         assert all(abs(float(a) - float(b)) < 0.01 for a, b in zip(got["cam"].split(), want)), (name, got["cam"], want)          # the camera of a fresh page of the same view: the country
@@ -1129,8 +1131,8 @@ def test_every_button_of_the_decisions_panel_lands_on_its_tab_plan_mode_area_and
     assert opened["top"] == "decide" and opened["open"] and opened["shut"] and opened["on"] == ["B", "regional", "c12w", "N2", "G1"], opened
     assert opened["qs"] == [q.replace("{R105}", "R105") for q, *_ in pdash.DECISIONS] and len(opened["qs"]) == 6
     for text in (opened["off"], opened["foot"]):
-        assert "Hawaii $369.8MM (banks $319.3MM, wirehouses $38.1MM, Wells banks $12.4MM; 2025 sales $" in text and "Alaska $14.2MM (wirehouses $5.9MM, Wells banks $4.5MM, banks $3.8MM; 2025 sales $" in text and "in no other total here" in text, text
-    assert "No option assigns them yet" in opened["off"] and "not assigned to anyone yet" in opened["foot"], opened
+        assert "Hawaii $369.8MM (banks $319.3MM, wirehouses $38.1MM, Wells banks $12.4MM; 2025 sales $" in text and "Alaska $14.2MM (wirehouses $5.9MM, Wells banks $4.5MM, banks $3.8MM; 2025 sales $" in text and "in no other total" in text, text
+    assert "No option assigns them yet" in opened["off"] and "Off the map, not assigned yet, in no other total:" in opened["foot"], opened
     assert [go_ for _, go_ in opened["items"]] == ["area=CA", "area=TX", "area=CA", ""] and all("Missing: " in t for t, _ in opened["items"]), opened["items"]
     want = {"ca": ("National", "CA"), "n": ("National", "NY NJ PA"), "g": ("Regional", "NY NJ PA"), "wh": ("WH", "")}
     options = {(g["id"], o["id"]): o for g in core()["groups"] for o in g["options"]}
@@ -1164,7 +1166,7 @@ def test_a_first_time_reader_meets_no_word_of_the_project():
       const see = (text, where) => { n++; for (const b of bad) { const m = b.exec(text); if (m) hits.add(where + ': ' + text.slice(Math.max(0, m.index - 40), m.index + 40)); } };
       const look = (where) => { const w = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT); while (w.nextNode()) if (!w.currentNode.parentElement.closest('script, style, #licence-text')) see(w.currentNode.data, where);
         for (const a of ['title', 'aria-label', 'placeholder']) for (const e of document.querySelectorAll(`[${a}]`)) see(e.getAttribute(a), where); };
-      for (const tab of ['NATIONAL', 'WH', 'REGIONAL', 'ALL']) for (const mode of ['today', 'plan', 'compare']) for (const sel of ['', '&sel=R47', '&sel=st:CA']) for (const more of ['&wh=b10', '&chg=1&who=R11,R47']) {
+      for (const tab of ['NATIONAL', 'WH', 'REGIONAL', 'ALL']) for (const mode of ['today', 'plan', 'compare']) for (const sel of ['', '&sel=R47', '&sel=st:CA']) for (const more of ['&wh=b10', '&chg=1&who=R11,R47', '&by=sales']) {
         location.hash = `tab=${tab}&mode=${mode}${sel}${more}`; window.dispatchEvent(new Event('hashchange')); look(location.hash);
         for (let z = 0; z < 4000; z += 200) see(window.planTest.tip(z).replace(/<[^>]*>/g, ' '), 'tip ' + location.hash); }
       const real = [...hits]; see('07 NEW_DIST', 'control');
@@ -1176,6 +1178,78 @@ def test_a_first_time_reader_meets_no_word_of_the_project():
         assert not got["hits"] and got["n"] > 20000 and got["control"] == 1, (got["n"], got["control"], got["hits"][:12])
     assert got["shut"] and 5 <= len(got["how"]) <= 6 and got["how"][-1] == "This file shows names and sales: share it inside the company only.", got["how"]
     assert "Every dollar of opportunity sits at a firm of one of three types" in got["rule"] and "CA1_R105R = CA-4N" in got["names"], (got["rule"][:80], got["names"][:80])
+
+
+def hand_made_sales():
+    """({name: ZIP}, sales [(key, ZIP, $)]) by hand: one ZIP of each kind.  R172 holds only Hawaii (they are not on the page) and is CRBG's or EQH's by territory_today.csv; R999999 is in no file."""
+    with open(os.path.join(RUN, "territory_today.csv"), newline="", encoding="utf-8-sig") as f:
+        company = {r["HOLDER"]: r["SOURCE"] for r in csv.DictReader(f)}
+    assert company["R47"] == "CRBG" and company["R113"] == "EQH" and "R999999" not in company and "R172" not in core()["keys"]
+    p = core()
+    zips = [p["zips"][i] for i in sorted((i for i, s in enumerate(p["zst"]) if s >= 0), key=lambda i: -min(p["u"][3][i], p["u"][4][i]))[:9]]       # nine with much of both wirehouse and bank $, so a class's $ is not 0
+    z = dict(zip(("one", "off_page", "both", "unknown", "net", "no_key", "mixed", "returns", "cents"), zips))
+    return z, company["R172"], [("R47", z["one"], 10), ("R172", z["off_page"], 900), ("R47", z["both"], 1), ("R113", z["both"], 2), ("R999999", z["unknown"], 50), ("R47", z["net"], 50), ("R47", z["net"], -80),
+                                ("", z["no_key"], 777000), ("R47", z["mixed"], 5), ("R999999", z["mixed"], 5), ("R113", z["returns"], -5), ("R113", z["cents"], 0.25), ("R113", "96813", 60), ("R999999", "99501", 70)]
+
+
+def test_the_sales_colours_classes_are_every_keyed_sellers_company_by_zip():
+    """COLOUR BY SALES (owner, 2026-11-19: any sale > $0), on hand-made sales: a ZIP is the first firm's, the second's, both's, sold by a seller of no known company, or none's.  A seller who is not on the page (R172) still counts
+    for their company; one of no known company is its own class, and does not change a ZIP a known company sells in; +$50 and -$80 of one seller is no sale; $0.25 is one; a sale with no key colours nothing; Hawaii's
+    are on no ZIP.  In any area the five classes hold every ZIP once and their $ are the tab's $ there, today and in the plan."""
+    if not have_run():
+        return
+    z, r172, sales = hand_made_sales()
+    p = pdash.core(RUN, STATES, sales=sales)
+    got = {n: p["sold"][p["zips"].index(x)] for n, x in z.items()}
+    assert got == {"one": "1", "off_page": {"CRBG": "1", "EQH": "2"}[r172], "both": "3", "unknown": "4", "net": "0", "no_key": "0", "mixed": "5", "returns": "0", "cents": "2"}, got
+    assert len(p["sold"]) == len(p["zips"]) and sum(c != "0" for c in p["sold"]) == 6 and p["salesNoKey"] == 777000 and [o["sales"] for o in p["offMap"]] == [60, 70], (p["salesNoKey"], p["offMap"])
+    assert abs(sum(p["sales"]["v"]) + p["salesOff"] + 777000 + 60 + 70 - sum(v for _, _, v in sales)) < 0.01
+    assert core()["sold"] == "" and pdash.core(RUN, STATES, sales=[("", z["one"], 5)])["sold"] == "", "no sales, or none with a seller: no colours"
+    got = node_engine(f"""(() => {{ const base = E.run({DEFAULTS}, true), now = E.run({DEFAULTS}), out = [];
+      for (const area of [null, 'CA', 'TX']) for (const cis of [[0], [1], [2], [0, 1, 2]]) {{ const s = P.states.findIndex((x) => x.id === area), inArea = area && ((z) => P.zst[z] === s), t = E.table(now, base, cis, inArea, 'compare').rest.chan;
+        out.push([base, now].map((r, i) => {{ const x = E.soldSums(r, cis, inArea); return [x.map((c) => c.n), x.reduce((a, c) => a + c.usd, 0), i ? t.plan : t.today, P.zst.filter((q) => area ? q === s : q >= 0).length]; }})); }}
+      return {{out, cls: {json.dumps(list(z.values()))}.map((x) => E.soldClass(P.zips.indexOf(x)))}}; }})()""", page=p)
+    if got is None:
+        return
+    assert got["cls"] == [0, {"CRBG": 0, "EQH": 1}[r172], 2, 3, 4, 4, 0, 4, 1], got["cls"]
+    for case in got["out"]:
+        for n, usd, chan, zips in case:
+            assert sum(n) == zips and near(usd, chan, 0.01), (n, zips, usd, chan)
+
+
+def test_the_sales_switch_colours_the_same_on_every_tab_has_a_legend_and_is_off_with_no_sales():
+    """In Chromium: Sales is one switch over the map, in the hash, and every ZIP drawn has its class's colour, the same on every tab and in Today, Plan and both maps of Compare; the legend has the ZIPs and the tab's $
+    of each class in the area (the engine's), says the sales have no channel and the $ with no seller; a class of unknown sellers is there only with one; the hover text says the ZIP's class; a selection dims what it
+    dims with People; it takes Changes only off and Changes only takes it off.  With no sales it is disabled, says why, and a hash that asks for it is People."""
+    if not have_geo() or chromium() is None:
+        return
+    z, _, sales = hand_made_sales()
+    d = ("--dump=({by: document.querySelector('#by [aria-pressed=true]').textContent, off: document.querySelector('#by [data-go^=\"by=sales\"]').disabled, why: document.querySelector('#by').textContent, hash: location.hash, dim: +document.body.dataset.dim,"
+         " legend: document.querySelector('#legend').textContent, sold: [...document.querySelectorAll('#legend [data-sold]')].map((e) => [+e.dataset.sold, +e.dataset.n, +e.dataset.usd]), chg: document.querySelector('#chgseg button').getAttribute('aria-pressed')})")
+    every = """--dump=(() => { const seen = new Set(); let maps = 0, blank = 0; for (const tab of ['NATIONAL', 'WH', 'REGIONAL', 'ALL']) for (const mode of ['today', 'plan', 'compare']) {
+      location.hash = `tab=${tab}&mode=${mode}&by=sales`; window.dispatchEvent(new Event('hashchange')); for (const c of window.planTest.col()) { maps++; seen.add(c.join()); blank += c.filter((x) => !x).length; } }
+      const c = [...seen][0].split(','), n = {}; for (const x of c) n[x] = (n[x] || 0) + 1;
+      return {n, maps, kinds: seen.size, blank}; })()"""
+    tip = f"--dump={json.dumps(list(z.values()))}.map((x) => window.planTest.tip(JSON.parse(document.querySelector('#data').textContent).zips.indexOf(x)).split('</p>')[0].replace(/<[^>]*>/g, ' '))"
+    with built(NAMES, sales) as (_, path):
+        pd_ = page_data(path)
+        people, on, colours, tips, sel_p, sel_s, area, chg, back = in_chromium(path, "--hash=tab=WH", d, CLICK("#by [data-go^='by=sales']"), d, every, "--hash=by=sales", tip, "--hash=sel=R47", d, "--hash=sel=R47&by=sales", d,
+                                                                        "--hash=tab=REGIONAL&mode=today&area=CA&by=sales", d, "--hash=by=sales&chg=1", d, CLICK("#chgseg button"), d)
+    with built(NAMES) as (_, path):
+        none, = in_chromium(path, "--hash=by=sales", d)
+    assert people["by"] == "People" and not people["off"] and on["by"] == "Sales" and "by=sales" in on["hash"] and "tab=WH" in on["hash"], (people, on)
+    n = colours["n"]
+    drawn = [int(c) for c in pd_["sold"][:pd_["nShape"]]]
+    want = {"#4F00CA": sum(c & 3 == 1 for c in drawn), "#42ACF6": sum(c & 3 == 2 for c in drawn), "#008368": sum(c & 3 == 3 for c in drawn), "#FA9454": sum(c == 4 for c in drawn), "#DAD8DF": sum(c == 0 for c in drawn)}
+    assert colours["kinds"] == 1 and colours["maps"] == 16 and colours["blank"] == 0 and n == {k: v for k, v in want.items() if v}, (colours, want)
+    eng = node_engine(f"""(() => {{ const now = E.run({DEFAULTS}), base = E.run({DEFAULTS}, true), s = P.states.findIndex((x) => x.id === 'CA'); return [E.soldSums(now, [1], null), E.soldSums(base, [2], (z) => P.zst[z] === s)].map((x) => x.map((c) => [c.n, c.usd])); }})()""", page=pd_)
+    for got, w in ((on, eng[0]), (area, eng[1])):
+        assert got["sold"] == [[k, *w[k]] for k in range(5) if k != 3 or w[3][0]] and "Sales have no channel" in got["legend"] and "$0.8MM of sales with no known seller" in got["legend"], (got["sold"], w)
+    assert "company not known: 1 ZIP," in on["legend"] and "2025 sales in California" in area["legend"] and "regional opportunity (today)" in area["legend"] and "WH opportunity (plan)" in on["legend"], (on["legend"], area["legend"])
+    assert [t.split("2025 sales:")[1].strip() for t in tips][2:] == ["both companies", "sold, company not known", "none matched", "none matched", "CRBG only , and a seller whose company is not known", "none matched", "EQH only"], tips
+    assert sel_p["dim"] == sel_s["dim"] > 0, (sel_p["dim"], sel_s["dim"])
+    assert chg["by"] == "Sales" and chg["chg"] == "false" and "chg" not in chg["hash"] and back["by"] == "People" and back["chg"] == "true" and "by=" not in back["hash"], (chg, back)
+    assert none["off"] and none["by"] == "People" and "no sales by ZIP in this file" in none["why"] and "by=" not in none["hash"], none
 
 
 # ---------------------------------------------------------------- the reviewer's findings on the dashboard (2026-12-09): one reproduction each
@@ -1802,9 +1876,10 @@ def test_a_rebuild_keeps_the_source_pages_made_up_list_and_products():
         with tempfile.TemporaryDirectory() as tmp:
             for f in ("gap_cell.csv", "gap_person.csv", "territory_today.csv"):
                 os.symlink(os.path.join(RUN, f), os.path.join(tmp, f))
-            fake_dashboard(os.path.join(tmp, "dashboard.html"), products, made_up)
+            fake_dashboard(os.path.join(tmp, "dashboard.html"), products, made_up, {"k": [0, 1], "z": [0, 1], "v": [12, 3]})
             data = page_json(pdash.rebuild(tmp, sm.load_geo(None, GEO)))
         assert data["products"] == products and data["madeUp"] == made_up, (data["products"], data["madeUp"])
+        assert data["sold"][data["zips"].index("90001")] == "1" and data["sold"].count("0") == len(data["zips"]) - 1 and [o["sales"] for o in data["offMap"]] == [3, 0] and data["salesNoKey"] == 9, "the Sales colours from the source page's sales, no Snowflake"
 
 
 def test_the_sales_note_says_made_up_or_actual_and_names_the_products_it_was_given():

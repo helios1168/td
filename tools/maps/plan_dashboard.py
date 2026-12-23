@@ -20,7 +20,9 @@ Sales (#153, #154): none is in a CSV; `madeUp` (dashboard.py's list: "2025 sales
 and without it the page says "sales not in this build" and shows no 0.  Every WH total on the page is the full wirehouse $ (owner, 2026-12-09): the WH $ in WH territories plus the $ of NEW_DIST WH and Wells WH outside them, which goes to the
 regional person there (open if none; Wells WH under a national stays national's).  A ZIP is "in a WH territory" when the chosen WH plan's ledger holds it (per ZIP, owner, 2026-12-09, #155); a ZIP the ledger does not hold is not
 in one, it is no error.  WH plans are read from the ledgers: the four of GROUPS (results/wh/DATE/<id>) and every <variant> folder of a LATER date (results/wh/<date>/<variant>/wh_ledger.csv.gz) is a WH choice with no code change
-(`wh_extra`); WH_VARIANTS names the known ones and ranks the default (the lowest rank present, else b12w), any other is WH-<id>.  `whHome` is California's index (the part of the WH $ outside territories that is California's is shown apart)."""
+(`wh_extra`); WH_VARIANTS names the known ones and ranks the default (the lowest rank present, else b12w), any other is WH-<id>.  `whHome` is California's index (the part of the WH $ outside territories that is California's is shown apart).
+Hawaii and Alaska (2026-12-23) are in none of the above: OFF_MAP says which ZIPs they are, `rows_of` and `core` leave them out of everything, `offMap` is their own line (their $ by firm type, their sales).  The page is
+read by people outside the project: DECISIONS and OPEN_ITEMS are its first panel, and no word on screen may need the project to be read (tests/test_plan_dashboard.py scans it).  `sold` is the map's Sales colours."""
 import argparse
 import collections
 import csv
@@ -194,6 +196,17 @@ def read_today(folder):
     return out
 
 
+def read_company(folder):
+    """{key: SOURCE} of everyone in territory_today.csv and gap_person.csv, in any scenario and role and wherever they hold: a seller's company for the map's Sales colours."""
+    out = {}
+    for name in ("territory_today.csv", "gap_person.csv"):
+        with open(os.path.join(folder, name), encoding="utf-8-sig", newline="") as f:
+            for r in csv.DictReader(f):
+                if out.setdefault(r["HOLDER"], r["SOURCE"]) != r["SOURCE"]:
+                    raise SystemExit(f"{folder}: {r['HOLDER']} is {out[r['HOLDER']]} and {r['SOURCE']}: a key has one company")
+    return out
+
+
 def read_pieces(folder):
     """({ZIP: 1 | 3}, [(key, ZIP, is_FI)]) of territory_today.csv for BASE_SCENARIO: the ZIPs with any territory piece today, 3 when one is a WH piece (07's has_any and has_wh: anyone's
     piece, on the sheet or not), and the pieces of the people whose role is one of the three (a piece is WH or FI, as 07's holders need: a WH person holds by WH pieces only)."""
@@ -254,7 +267,7 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
     """The page's data without shapes and colours, as one JSON-ready dict (see plan_dashboard.js, makeEngine, for how each part is read): people are
     indices into `keys`, ZIPs into `zips` (the ones with a shape first: `shaped` {ZIP: the state its shape is in}), states into `states` (`state_ids`).  `results` is the folder
     that holds ca/, ny/ and wh/ of DATE (default: the repo's results); a ledger that is not there makes its option `off` (shown, disabled, says why).  `sales` [(seller key, ZIP, $)] is the
-    2025 sales of the owner's run (the page only): `sales` {k, z, v} of the ZIPs the page has, `salesOff` the $ of the rest and `salesNoKey` of a seller with no key; none: `sales` is empty and the page says so."""
+    2025 sales of the owner's run (the page only): `sales` {k, z, v} of the ZIPs the page has, `salesOff` the $ of the rest and `salesNoKey` of a seller with no key (Hawaii's and Alaska's are in `offMap`), `sold` one digit per ZIP: whose sellers sell there; none: `sales` and `sold` are empty and the page says so."""
     ca_dir, ny_dir, wh_dir = ((os.path.join(results, d, DATE) for d in ("ca", "ny", "wh")) if results else (CA_DIR, NY_DIR, WH_DIR))
     extra = wh_extra(results or RESULTS)                    # WH plans of later dates: more WH choices, read as they are
     found = {v: p for v, _, p in extra}
@@ -295,6 +308,16 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
         if k and off_map(z):
             off_sales[off_map(z)] += v
     any_sales, sales = bool(sales), [(k, z, v) for k, z, v in sales if not (k and off_map(z))]
+    # The Sales colours, from every keyed seller, on the page or not (`on_page` below is the tables'): a company sells in a ZIP when one of its sellers' 2025 sales there add up to more than $0 (owner, 2026-11-19: any sale
+    # above $0; dashboard.js `sold` is the same).  One digit per ZIP: 1 the first of FIRMS + 2 the second + 4 a seller whose company is not known; "" when no sale has a seller.  A sale with no key has no ZIP: not in it.
+    company, net = read_company(folder), collections.Counter()
+    for k, z, v in sales:
+        if k and z in zix:
+            net[k, z] += v
+    sold = [0] * len(zips)
+    for (k, z), v in net.items():
+        if v > 0:
+            sold[zix[z]] |= 1 << FIRMS.index(company[k]) if company.get(k) in FIRMS else 4
     keys = sorted({k for k, *_ in base} | {r[0] for r in today} | {p for rows in ledgers.values() for _, _, p, _ in rows or () if p != "OPEN"} | {TX_PERSON}, key=keynum)
     kix = {k: i for i, k in enumerate(keys)}
     on_page = [(k, z, v) for k, z, v in sales if k in kix and z in zix]       # a seller the page has no place for, or a ZIP it does not have: counted in salesOff
@@ -361,6 +384,7 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
         "oldCodes": [[c, next(o[1] for g in GROUPS if g[0] == "ca" for o in g[3] if o[0] == ca) + " + " + next(o[1] for g in GROUPS if g[0] == "tx" for o in g[3] if o[0] == tx)] for c, ca, tx in SCENARIO_CODES],
         "whHome": six.get(WH_HOME, -1), "optStates": sorted({six[x] for g in LEDGER_STATES.values() for x in g if x in six}),
         "sales": {"k": [kix[k] for k, _, _ in on_page], "z": [zix[z] for _, z, _ in on_page], "v": [v for _, _, v in on_page]},
+        "sold": "".join(map(str, sold)) if any(k for k, _, _ in sales) else "",
         "salesOff": sum(v for k, _, v in sales if k) - sum(v for _, _, v in on_page),
         "salesNoKey": sum(v for k, _, v in sales if not k),
         "offMap": [{"id": s, "name": n, "u": [round(off[s][d], 2) for d in DISTS], "sales": round(off_sales[s], 2) if any_sales else None} for s, n in OFF_NAME.items()],

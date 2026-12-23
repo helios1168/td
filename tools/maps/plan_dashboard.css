@@ -47,13 +47,14 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(380px, 25vw, 4
 .left { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; min-width: 0; }
 .maps { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-height: 0; background: var(--ink); }
 body[data-mode="compare"] .maps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.choices { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 10px; padding: 7px 14px 8px; background: var(--wash-2); border-bottom: 1px solid var(--ink); }
+.choices { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 10px; padding: 7px 14px 8px; background: var(--wash-2); border-bottom: 1px solid var(--ink); }
 .choices .ctl { flex: 1 1 110px; min-width: 0; }
 .choices select { height: 30px; border: 1px solid var(--ink); border-radius: 999px; background: #fff; padding: 0 10px; width: 100%; text-overflow: ellipsis; }
 .choices select:disabled { opacity: .5; }
 .choices .small { align-self: center; }
+.choices [data-reset] { margin-top: 21px; }
 .choices .ctl.area { flex: 0 0 auto; }
-.choices .ctl.area select { width: 140px; }
+.choices .ctl.area select { width: 158px; }
 .pick { display: flex; gap: 4px; }
 .pick select { flex: 1 1 auto; }
 .choices .x { flex: 0 0 auto; width: 30px; height: 30px; border: 1px solid var(--ink); border-radius: 50%; background: #fff; padding: 0; font-size: 12px; line-height: 1; }
@@ -105,15 +106,18 @@ th:last-child, td:last-child { padding-right: 0; }
 thead th { font-size: 12px; font-weight: 400; color: var(--ink-2); box-shadow: 0 1px 0 var(--ink); }
 tbody tr + tr td { border-top: 1px solid var(--line); }
 tr.shared td { background: var(--wash); }
-.cmp { border-top: 1px solid var(--ink); display: flex; flex-direction: column; height: 31vh; min-height: 130px; padding: 4px 16px 0; }
+.cmp { border-top: 1px solid var(--ink); display: flex; flex-direction: column; height: 27vh; min-height: 130px; padding: 4px 16px 0; }
 .cmp > header { display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; }
 .cmp h2 { font-size: 15px; }
 .holders { position: absolute; z-index: 3; left: 8px; top: 8px; display: inline-flex; align-items: center; gap: 6px; background: #fff; border-radius: 999px; padding: 3px 4px 3px 12px; font-size: 13px; box-shadow: 0 1px 4px rgba(0, 0, 0, .25); }
 body[data-mode="compare"] .holders { top: 40px; }
+.holders.by, body[data-mode="compare"] .holders.by { left: auto; right: 8px; top: 8px; }
+.holders button:disabled { opacity: .45; cursor: default; }
 .holders[hidden] { display: none; }
 .holders .seg.light button { padding: 1px 10px; font-size: 12px; }
 .tscroll { overflow: auto; min-height: 0; flex: 1 1 auto; padding-bottom: 8px; }
-.cmp table { margin-top: 2px; }
+.cmp table { margin-top: 2px; font-size: 12px; }
+.cmp th, .cmp td { padding-left: 4px; padding-right: 4px; }
 .cmp thead th { position: sticky; top: 0; background: #fff; z-index: 1; vertical-align: bottom; }
 .cmp tr.on td { background: var(--wash); }
 .cmp tbody tr[data-go] { cursor: pointer; }
@@ -161,7 +165,7 @@ dialog::backdrop { background: rgba(32, 17, 62, .45); }
 /* ---- the decisions and open items (top of the side) */
 .decide { border: 1px solid var(--ink); border-radius: 8px; padding: 6px 10px 8px; margin-bottom: 12px; }
 .decide > summary { cursor: pointer; font-weight: 700; font-size: 15px; }
-#decide-body { max-height: 50vh; overflow: auto; }
+#decide-body { max-height: 56vh; overflow: auto; }
 .decide ol, .decide ul { margin: 6px 0 0; padding-left: 18px; }
 .decide li + li { margin-top: 8px; }
 .decide .q { font-weight: 700; }

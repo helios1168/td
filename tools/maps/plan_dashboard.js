@@ -2,7 +2,8 @@
 // everything on screen from it in makeEngine: the roles of each state under the choices, the $ each state's roles take under the channel rule
 // (tools/channel_rule.csv, #155; never 07's CHANNEL), the owner of every ZIP in each channel, the people's $ and the footer.  Tabs are the channels
 // (national, WH, regional) and All; Today colours a ZIP by who holds it now, Plan by who owns it under the choices, Compare puts the two side by side for an area; All colours
-// each ZIP by its biggest change over the three channels (07's classes).  A person is an index into P.keys; on screen a person is a last name (fill, short).
+// each ZIP by its biggest change over the three channels (07's classes).  Colour by Sales puts whose sellers sell in each ZIP over any of them.  Decisions and open items (P.decisions, P.openItems) is the side's first panel.
+// A person is an index into P.keys; on screen a person is a last name (fill, short).
 const $ = (id) => document.getElementById(id);
 
 // <engine> pure: no document, no window; tests/test_plan_dashboard.py runs this text under node on the page's data
@@ -298,6 +299,19 @@ function makeEngine(P) {
     const sum = (f) => by.reduce((a, r, t) => a + f(r, t), 0);
     return {by, gain, give, changed: sum((r, t) => t >= C_OVLP ? r.usd : 0), changedN: sum((r, t) => t >= C_OVLP ? r.n : 0), total: sum((r) => r.usd)};
   }
+  // The Sales colours: which company sells in a ZIP (P.sold, plan_dashboard.py): 0 the first firm only, 1 the second only, 2 both, 3 sold by a seller whose company is not known only, 4 none matched.
+  // The sales have no channel, so a ZIP's class is the same on every tab; the $ beside it are the opportunity of the channels `cis` under `res`, open $ included.
+  const soldClass = (z) => { const c = +P.sold[z] || 0; return c & 3 ? (c & 3) - 1 : c ? 3 : 4; };
+  function soldSums(res, cis, inArea) {
+    const out = Array.from({length: 5}, () => ({n: 0, usd: 0}));
+    for (let z = 0; z < NZ; z++) {
+      if (P.zst[z] < 0 || inArea && !inArea(z)) continue;
+      const o = out[soldClass(z)];
+      o.n++;
+      for (const ci of cis) o.usd += res.usd[ci][z] + res.openNat[ci][z];
+    }
+    return out;
+  }
   function classUsd(res, states, ci) {           // the four classes' $ in the states: one channel, or all three (ci -1)
     const out = new Float64Array(4);
     for (const s of states) for (let c = 0; c < CHS.length; c++) if (ci < 0 || ci === c) for (let k = 0; k < 4; k++) out[k] += res.clsS[s][c * 4 + k];
@@ -436,7 +450,7 @@ function makeEngine(P) {
     }
     return out;
   }
-  return {run, roles, kept, heldZ, zipsOf, short, shortKey, fill, todayBy, book, owned, sharedOf, table, changes, changeSums, holdersOf, classUsd, HAS_SALES, salesToday, salesPlan, whTotals, gap, needText,
+  return {run, roles, kept, heldZ, zipsOf, short, shortKey, fill, todayBy, book, owned, sharedOf, table, changes, changeSums, holdersOf, classUsd, soldClass, soldSums, HAS_SALES, salesToday, salesPlan, whTotals, gap, needText,
           defaults, impact, movers, clusters, areas, areaLines, areaText, areaTip, territories, gapLabels};
 }
 // </engine>
@@ -452,17 +466,18 @@ const ORANGE = '#EC602F', DARK = '#20113E';     // open (nobody can cover it); s
 const CLASSES = [['Uncontested', '#C9C9F5', 'the assigned person already covers it'], ['Contested', '#C053EF', 'two or more cover it today'],
   ['Transition', '#4F00CA', 'moves to the assigned person'], ['Open', ORANGE, 'no one covers it today, or no one is assigned']];
 const TABS = [...CHS, 'ALL'];
+const SOLD = [[`${P.firms[0]} only`, '#4F00CA'], [`${P.firms[1]} only`, '#42ACF6'], ['both companies', '#008368'], ['sold, company not known', '#FA9454'], ['none matched', '#DAD8DF']];       // Colour by Sales: the engine's soldClass
 const TOGETHER = [...new Set(P.decisions.map((d) => d.area).filter((a) => a && a.includes(' ')))];       // the decisions' areas of several states ("NY NJ PA"): an area too, beside the presets
 const statesOf = (v) => (P.areas.find((a) => a.id === v) || {states: v.split(' ')}).states.map((s) => SIX.get(s));
-const EVERY = 'All 48 states and DC';
+const EVERY = '48 states and DC';
 const nameOf = (v) => P.areas.some((a) => a.id === v) ? v : statesOf(v).map((s) => ST[s].name).join(', ').replace(/, ([^,]*)$/, ' and $1');
 const ALL_STATES = [...ST.keys()];
 
 // ---- state: the URL hash, only what differs from the default
-const DEF = {tab: 'NATIONAL', mode: 'plan', firm: P.firms[0], sel: '', area: '', who: '', chg: '', lab: '', ...Object.fromEntries(P.groups.map((g) => [g.id, g.default]))};
+const DEF = {tab: 'NATIONAL', mode: 'plan', firm: P.firms[0], sel: '', area: '', who: '', chg: '', by: '', lab: '', ...Object.fromEntries(P.groups.map((g) => [g.id, g.default]))};
 const S = {...DEF};
 const VALID = {tab: (v) => TABS.includes(v), firm: (v) => v === 'both' || P.firms.includes(v), mode: (v) => ['plan', 'today', 'compare'].includes(v),
-  sel: (v) => v === '' || P.keys.includes(v) || /^st:[A-Z]{2}$/.test(v) && SIX.has(v.slice(3)), area: (v) => v === '' || P.areas.some((a) => a.id === v) || TOGETHER.includes(v) || SIX.has(v), who: (v) => typeof v === 'string', chg: (v) => v === '' || v === '1', lab: (v) => v === '' || v === '0' || v === '1',
+  sel: (v) => v === '' || P.keys.includes(v) || /^st:[A-Z]{2}$/.test(v) && SIX.has(v.slice(3)), area: (v) => v === '' || P.areas.some((a) => a.id === v) || TOGETHER.includes(v) || SIX.has(v), who: (v) => typeof v === 'string', chg: (v) => v === '' || v === '1', by: (v) => v === '' || v === 'sales' && P.sold !== '', lab: (v) => v === '' || v === '0' || v === '1',
   ...Object.fromEntries(P.groups.map((g) => [g.id, (v) => g.options.some((o) => o.id === v && !o.off)]))};
 const cleanWho = (v) => [...new Set(String(v).split(',').map((k) => P.keys.indexOf(k)).filter((i) => i >= 0))].sort((a, b) => a - b).map((i) => P.keys[i]).join(',');       // the picked people's keys, in key order, the unknown ones gone
 const whoSet = () => new Set(S.who ? S.who.split(',').map((k) => P.keys.indexOf(k)) : []);
@@ -479,7 +494,8 @@ function present(k, tab = S.tab) {              // does the person have a place 
 }
 const goTo = (k) => { const key = P.keys[k], tab = present(k) ? S.tab : CHS.find((c) => present(k, c)); return tab && tab !== S.tab ? `tab=${tab}&sel=${key}` : `sel=${key}`; };       // select a person from anywhere: on All (or a tab they have no place on) in the first channel where they do, as Find does
 const placed = (k) => CHS.some((_, ci) => NOW.per[ci].has(k)) || E.heldZ.has(k);       // does the person have a place anywhere: a role under the choices, or ZIPs held today?
-function commit() {                             // the engine for the choices, a selection they leave without a place is let go, so is a person of the filter, then the hash says what is left
+function commit() {                             // one colouring at a time (Sales, or Changes only); the engine for the choices, a selection they leave without a place is let go, so is a person of the filter, then the hash says what is left
+  if (S.by) S.chg = '';
   NOW = E.run(choicesOf());
   const {key} = sel();
   if (key !== undefined && !present(key)) S.sel = '';
@@ -621,6 +637,7 @@ function pick(z, v) {                           // what a click on a ZIP selects
 }
 function zipColour(z, kind) {                   // the colour of a ZIP on the tab, or null (white: another channel covers it, or nothing to say)
   const ci = CI();
+  if (S.by) return SOLD[E.soldClass(z)][1];       // Colour by Sales: the same on every tab, today and in the plan
   if (chgOn()) { const t = chgAt(z); return t < 0 ? null : CHG[t][1]; }       // Changes only: its change type's
   if (S.tab === 'ALL') { const c = (kind === 'today' ? BASE : NOW).allCls[z]; return c < 0 ? null : c === 4 ? DARK : CLASSES[c][1]; }
   if (kind === 'today') { const h = todayHolders(z); return h.length === 0 ? null : h.length > 1 ? DARK : P.colour[S.tab][h[0]]; }
@@ -630,7 +647,8 @@ function zipColour(z, kind) {                   // the colour of a ZIP on the ta
   if (o === SHARED) return DARK;
   return NOW.openNat[ci][z] > 0 || o === OPEN && NOW.usd[ci][z] > 0 ? ORANGE : null;       // open $ of this channel, or $ a ledger leaves with no one
 }
-function zipTip(z, kind, v) {
+const zipTip = (z, kind, v) => S.by ? tipOf(z, kind, v).replace('</h3>', `</h3><p>2025 sales: <b>${esc(SOLD[E.soldClass(z)][0])}</b>${E.soldClass(z) < 3 && P.sold[z] & 4 ? ', and a seller whose company is not known' : ''}</p>`) : tipOf(z, kind, v);       // Colour by Sales adds the ZIP's class
+function tipOf(z, kind, v) {
   const ci = CI(), s = P.zst[z], where = s >= 0 ? ', ' + ST[s].name : '';
   const r = kind === 'today' ? BASE : NOW;
   if (chgOn()) {                                 // Changes only: what happens to the ZIP in each channel
@@ -725,7 +743,7 @@ function paintLabels(v) {                       // the floating labels of a view
   layoutLabels(v);
 }
 const LABEL_ZOOM = [3, 4, 6];                // a label's tier (by $) shows from this zoom
-function layoutLabels(v) {                      // greedy: in priority order a label is placed if it is in view, past its zoom, and its box (estimated from its text) meets none placed; below it, above it, beside it, two lines off, then it is dropped
+function layoutLabels(v) {                      // greedy: in priority order a label is placed if all of it is in view, past its zoom, and its box (estimated from its text) meets none placed; below it, above it, beside it, two lines off, then it is dropped
   const m = v.map, lab = v.lab;
   if (!m || !lab) return;
   const zoom = m.getZoom(), cv = m.getCanvas(), W = cv.clientWidth, H = cv.clientHeight, out = [];
@@ -733,12 +751,13 @@ function layoutLabels(v) {                      // greedy: in priority order a l
   let shownStates; try { shownStates = new Map(m.queryRenderedFeatures({layers: ['labels']}).map((f) => [f.properties.t, f.geometry.coordinates])); } catch (e) { shownStates = null; }       // the names the library placed (it drops one that meets another)
   const placed = ST.filter((s) => !shownStates || shownStates.has(s.id)).map((s) => { const p = m.project(s.pt); return [p.x - sw_ / 2, p.y - sh_ / 2, p.x + sw_ / 2, p.y + sh_ / 2]; })
     .filter((b) => b[2] >= 0 && b[0] <= W && b[3] >= 0 && b[1] <= H), states = placed.length;       // their boxes are taken first: a floating label goes below or above a name, or is dropped
+  const at0 = cv.getBoundingClientRect(), over = [...$(v.el).parentElement.querySelectorAll('.cap, .holders, .maplibregl-ctrl')].map((e) => e.getBoundingClientRect()).filter((r) => r.width).map((r) => [r.left - at0.left, r.top - at0.top, r.right - at0.left, r.bottom - at0.top]);       // the switches and buttons over the map: no label under them
   for (const l of lab.list) {
     if (zoom < LABEL_ZOOM[l.tier]) continue;
     const p = m.project(l.at), lines = l.text.split('\n'), w = 6.6 * Math.max(...lines.map((t) => t.length)) + 10, h = 14.5 * lines.length + 6;
     for (const [dx, dy] of [[0, 0], [0, h], [0, -h], [w / 2 + 6, 0], [-w / 2 - 6, 0], [0, 2 * h], [0, -2 * h]]) {       // on the spot, below, above, beside it, then two lines off
       const box = [p.x + dx - w / 2, p.y + dy - h / 2, p.x + dx + w / 2, p.y + dy + h / 2];
-      if (box[2] < 0 || box[0] > W || box[3] < 0 || box[1] > H || placed.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+      if (box[0] < 0 || box[2] > W || box[1] < 0 || box[3] > H || [...placed, ...over].some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
       placed.push(box); out.push({...l, dy: dx + ',' + dy, at: dx || dy ? m.unproject([p.x + dx, p.y + dy]).toArray() : l.at}); break;
     }
   }
@@ -776,7 +795,7 @@ function renderBar() {
   $('tabs').innerHTML = TABS.map((c) => `<button type="button" data-go="tab=${c}" aria-pressed="${c === S.tab}">${CH_TAB[c]}</button>`).join('');
   $('mode').innerHTML = [['today', 'Today'], ['plan', 'Plan'], ['compare', 'Compare']].map(([m, t]) => `<button type="button" data-go="mode=${m}" aria-pressed="${m === S.mode}">${t}</button>`).join('');
   $('chgseg').hidden = S.mode === 'today';
-  $('chgseg').innerHTML = `<button type="button" data-go="chg=${chgOn() ? '' : '1'}" aria-pressed="${chgOn()}" title="Colour each ZIP by what changes between today and the plan; dim the ones that do not">Changes only</button>`;
+  $('chgseg').innerHTML = `<button type="button" data-go="chg=${chgOn() ? '' : '1'}&by=" aria-pressed="${chgOn()}" title="Colour each ZIP by what changes between today and the plan; dim the ones that do not">Changes only</button>`;
   const auto = S.mode !== 'today', next = !labelsOn();
   $('labseg').hidden = S.tab === 'ALL';
   $('labseg').innerHTML = `<button type="button" data-go="lab=${next === auto ? '' : next ? '1' : '0'}" aria-pressed="${labelsOn()}" title="Floating labels on the map: ${S.mode === 'today' ? 'who is short of target (zoom in)' : 'contested or shared areas, and what each territory adds up to'}">Labels</button>`;
@@ -794,7 +813,12 @@ function renderLegend() {
   const people = sw('linear-gradient(90deg,#4F00CA,#42ACF6,#008368)');
   const cw = CH_WORD[S.tab];
   let html;
-  if (chgOn()) html = [C_MOVE, C_NEW, C_OVLP, C_OPEN, C_SHAR].map((t) => key(CHG[t][1], `${CHG[t][0]}: ${CHG[t][2]}`)).join('') + key(CHG[C_UNCH][1], 'dimmed: unchanged, or open both ways') + key('#fff', 'white: no opportunity');
+  if (S.by) {
+    const sums = E.soldSums(S.mode === 'today' ? BASE : NOW, S.tab === 'ALL' ? [0, 1, 2] : [CI()], inArea()), when = S.mode === 'today' ? 'today' : 'plan';
+    html = `<span id="sold-note" title="Every ZIP of the area is counted, also the ones with no shape on the map"><b>2025 sales in ${esc(areaName())}</b> (one of the company's sellers sold more than $0 there), and the ${S.tab === 'ALL' ? 'opportunity of all channels' : cw + ' opportunity'} (${when}):</span>`
+      + SOLD.map(([t, c], k) => k === 3 && !sums[k].n ? '' : `<span class="key" data-sold="${k}" data-n="${sums[k].n}" data-usd="${sums[k].usd}">${sw(c)}${t}: ${int(sums[k].n)} ${sums[k].n === 1 ? 'ZIP' : 'ZIPs'}, ${money(sums[k].usd)}</span>`).join('')
+      + `<span class="sub">Sales have no channel: the colours are the same on every tab.${P.salesNoKey ? ` ${money(P.salesNoKey)} of sales with no known seller has no ZIP and colours nothing.` : ''}</span>`;
+  } else if (chgOn()) html = [C_MOVE, C_NEW, C_OVLP, C_OPEN, C_SHAR].map((t) => key(CHG[t][1], `${CHG[t][0]}: ${CHG[t][2]}`)).join('') + key(CHG[C_UNCH][1], 'dimmed: unchanged, or open both ways') + key('#fff', 'white: no opportunity');
   else if (S.tab === 'ALL') html = CLASSES.map(([n, c, w]) => key(c, `${n}: ${w}`)).join('') + key(DARK, 'shared, not yet split') + key('#fff', 'white: no opportunity');
   else if (S.mode === 'today') html = `<span class="key">${people}held today by one ${cw} person</span>` + key(DARK, 'held by two or more') + key('#fff', 'white: no one holds it today');
   else if (S.mode === 'compare') html = `<span class="key">${people}left: held today by one ${cw} person; right: owned by one</span>` + key(DARK, 'two or more hold it today; shared, not yet split') + key(ORANGE, 'open: nobody can cover it') + key('#fff', 'white: no one, or another channel');
@@ -812,7 +836,7 @@ function renderFoot() {
     <span class="sep">In band (within ${Math.round(100 * P.band)}% of target): national <b>${f(0)}</b> · WH <b>${f(1)}</b> · regional <b>${f(2)}</b></span>
     <span class="sub" title="On no map and in no one's $">in ZIPs with no state ${money(r.noState)}</span>
     <span class="sub">Opportunity: ${esc(P.est)} estimate · data ${esc(P.run || '')}${P.run ? ' · ' : ''}plans of ${esc(P.date)}</span>
-    <span class="off" id="offmap">Off the map, not assigned to anyone yet, in no other total here: ${OFFMAP}</span>`;
+    <span class="off" id="offmap">Off the map, not assigned yet, in no other total: ${OFFMAP}</span>`;
 }
 
 // ---- the side: the people of the tab, or the card of the selection
@@ -1027,6 +1051,8 @@ function renderLayout() {
   $('cap1').textContent = c ? `Today · ${CH_TAB[S.tab]}` : '';
   $('cap2').textContent = c ? `Plan · ${CH_TAB[S.tab]}` : '';
   $('cap1').hidden = $('cap2').hidden = !c;
+  const no = P.sold === '' ? 'no sales by ZIP in this file' : '';
+  $('by').innerHTML = `<span class="sub">Colour by:</span><span class="seg light" role="group" aria-label="Colour the map by">${[['', 'People'], ['sales', 'Sales']].map(([v, t]) => `<button type="button" data-go="by=${v}${v ? '&chg=' : ''}" aria-pressed="${S.by === v}"${v && no ? ` disabled title="${no}"` : ''}>${t}</button>`).join('')}</span>${no ? `<span class="sub">${no}&nbsp;</span>` : ''}`;
   const h = $('holders');                       // the firm switch, on the map it changes: Today's, Compare's left one, and Changes only (its types)
   h.hidden = !(chgOn() || S.tab !== 'ALL' && S.mode !== 'plan');
   h.innerHTML = `<span class="sub">Map shows today's holders from:</span><span class="seg light" role="group" aria-label="Firm whose holders the map shows today">${[...P.firms, 'both'].map((f) => `<button type="button" data-go="firm=${f}" aria-pressed="${f === S.firm}">${f === 'both' ? 'Both' : f}</button>`).join('')}</span>`;
@@ -1073,7 +1099,7 @@ function moversNote() {                         // computed once, after the firs
 // ---- Decisions and open items: written once (the words are the choices'), then the option on screen is marked.  A button is one choice and the view it is seen on: its tab, the plan, its area, nothing filtered or dimmed; the other choices stay
 $('decide-body').innerHTML = `<p class="small">${P.decisions.length} decisions and ${P.openItems.length} open items: scroll for the rest. Click an option to see it on the map.</p><ol>${P.decisions.map((d) => {
   const g = P.groups.find((g) => g.id === d.group), opts = d.options.map(({id, tab}) => { const o = g.options.find((o) => o.id === id);
-    return `<button type="button" class="opt" data-group="${g.id}" data-opt="${id}" data-go="${esc(new URLSearchParams({tab, mode: 'plan', area: d.area, who: '', chg: '', [g.id]: id}))}"${o.off ? ' disabled' : ''}><b>${esc(fill(o.name))}</b> ${esc(fill(o.desc))}${id === g.default ? ' (suggested)' : ''}${o.off ? ` (${esc(o.off)})` : ''}</button>`; });
+    return `<button type="button" class="opt" data-group="${g.id}" data-opt="${id}" data-go="${esc(new URLSearchParams({tab, mode: 'plan', area: d.area, who: '', chg: '', by: '', [g.id]: id}))}"${o.off ? ' disabled' : ''}><b>${esc(fill(o.name))}</b> ${esc(fill(o.desc))}${id === g.default ? ' (suggested)' : ''}${o.off ? ` (${esc(o.off)})` : ''}</button>`; });
   return `<li><p class="q">${esc(fill(d.q))}</p>${g ? opts.join('') : `<p id="offmap-item">No option assigns them yet. They are not on the map and in no other total here: ${OFFMAP}.</p>`}</li>`; }).join('')}</ol>
   <h3>Open items: nothing to choose yet</h3><ul>${P.openItems.map(([item, missing, area]) => `<li><b>${esc(item)}.</b> Missing: ${esc(missing)}${/[?.]$/.test(missing) ? '' : '.'}${area ? ` <button type="button" class="link" data-go="area=${area}">Show ${esc(nameOf(area))}</button>` : ''}</li>`).join('')}</ul>`;
 function renderDecide() { for (const b of document.querySelectorAll('#decide .opt')) b.setAttribute('aria-pressed', S.mode !== 'today' && S[b.dataset.group] === b.dataset.opt); }
@@ -1154,6 +1180,6 @@ $('c-find').placeholder = Object.keys(P.names).length ? 'ZIP, name, key, state' 
 readHash();
 commit();
 render();
-window.planTest = {tip: (z) => zipTip(z, kindOf(VIEWS[0]), VIEWS[0]), areaZips: () => [...(VIEWS[0].areaAt || new Map()).keys()]};       // for the tests: the hover block of a ZIP on the first map, the ZIPs in a labelled area
+window.planTest = {col: () => VIEWS.filter(active).map((v) => P.zips.slice(0, NSHAPE).map((_, z) => zipColour(z, kindOf(v)))), tip: (z) => zipTip(z, kindOf(VIEWS[0]), VIEWS[0]), areaZips: () => [...(VIEWS[0].areaAt || new Map()).keys()]};       // for the tests: each map's colours, the hover block of a ZIP on the first map, the ZIPs in a labelled area
 setTimeout(moversNote, 0);                      // after the first paint: it runs every option once
 })();
