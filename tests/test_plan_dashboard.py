@@ -599,7 +599,7 @@ def test_placeholders_resolve_to_last_names_and_fall_back_to_keys():
 
 ALLOWED = set("""a add adds an and as banks california ca conv de e g keeps left manhattan national nat nj ny nyc of open or part pa reg regional re stays swap texas the to today tx west western wh
 with becomes has no only fifth new four five six two three one n r for takes
-seats within miles wirehouse goes older plan with name some are very large runs from michigan washington state territories them about its centre outside person shapes tried like these reached each yet compact
+seats within miles wirehouse goes older plan with name some are very large runs from michigan washington state territories them about its centre outside person shapes tried set reached each yet compact
 nationals who regionals ones fills covers it jersey hawaii alaska southern layout proposed on stakeholder call its lists dallas moves splitting decision east bay overlaps advisor level sales data client firm chase wells keeping
 relationships worth extra complexity by coverage is zip seat
 """.split())      # the last line: the words of the WH plans' descriptions, and the decisions' and open items', plain English

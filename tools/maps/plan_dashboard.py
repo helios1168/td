@@ -17,7 +17,7 @@ who holds it today when exactly one does, else it is "shared, not yet split" (th
 Nothing here adds a name: `names` {key: name} comes from the caller (the owner's run), and without it people are keys R<n>; the page shows last names (first initial when two share one).  The choices
 are named area + what changes (GROUPS, with {R<n>} key placeholders the page fills).  Tab All colours each ZIP by its biggest change over the three channels (07's classes, the plan's owner in place of the assignee).
 Sales (#153, #154): none is in a CSV; `madeUp` (dashboard.py's list: "2025 sales" is made-up sales) and `products` come from the source page, so the sales note never calls made-up sales actual or says "FIXED left out" of an all-products build.  `sales` [(seller key, ZIP, $)] comes from the run's own dashboard.html (`dash.page_data`, --rebuild) or, in dev, `dev_sales` (made up); it is in the page only, as the names are,
-and without it the page says "sales not in this build" and shows no 0.  Every WH total on the page is the full wirehouse $ (owner, 2026-12-09): the WH $ in WH territories plus the $ of NEW_DIST WH and Wells WH outside them, which goes to the
+and without it the page says "no sales in this file" and shows no 0.  Every WH total on the page is the full wirehouse $ (owner, 2026-12-09): the WH $ in WH territories plus the $ of NEW_DIST WH and Wells WH outside them, which goes to the
 regional person there (open if none; Wells WH under a national stays national's).  A ZIP is "in a WH territory" when the chosen WH plan's ledger holds it (per ZIP, owner, 2026-12-09, #155); a ZIP the ledger does not hold is not
 in one, it is no error.  WH plans are read from the ledgers: the four of GROUPS (results/wh/DATE/<id>) and every <variant> folder of a LATER date (results/wh/<date>/<variant>/wh_ledger.csv.gz) is a WH choice with no code change
 (`wh_extra`); WH_VARIANTS names the known ones and ranks the default (the lowest rank present, else b12w), any other is WH-<id>.  `whHome` is California's index (the part of the WH $ outside territories that is California's is shown apart).
@@ -81,8 +81,8 @@ GROUPS = [
 # A variant not here is a choice named WH-<id>, never the default.  The counts of seats, the reach and the distance are results/wh/2026-12-09/<id>/wh_summary.csv's; "no 12 reached $0.85B" holds for the candidate shapes wh_compact.py generated only.
 # A new known plan is a row here, no other change.
 WH_VARIANTS = {"c12w": ("WH12-CA", "12 territories, 6 of them seats with no name yet; some are very large (one runs from Michigan to Washington state)", 1),
-               "compact": ("WH11-COMPACT", "11 territories, 5 of them seats with no name yet, each within about 300 miles of its centre; wirehouse $ outside them goes to the regional person. "
-                           "Of the shapes tried, no 12 like these reached $0.85B each", 2)}
+               "compact": ("WH11-COMPACT", "11 territories, 5 of them seats with no name yet, each within about 300 miles of its centre; wirehouse $ outside them goes to the regional person, or is open. "
+                           "Of the shapes tried, no set of 12 reached $0.85B each", 2)}
 # The "Decisions and open items" panel (2026-12-23, #153): the reader's questions.  A decision is (question, the choice of GROUPS it is, the tab its options are seen on, one or per option, the area, its options: None is all of
 # the choice's); the options' names and words are GROUPS' and WH_VARIANTS', not written again.  No choice: Hawaii and Alaska, which no option assigns.  An open item is (item, what is missing, the area to show or None).
 DECISIONS = [("California: 4 or 5 nationals, and who are the regionals?", "ca", "NATIONAL", "CA", None),
@@ -197,13 +197,12 @@ def read_today(folder):
 
 
 def read_company(folder):
-    """{key: SOURCE} of everyone in territory_today.csv and gap_person.csv, in any scenario and role and wherever they hold: a seller's company for the map's Sales colours."""
+    """{key: SOURCE} of everyone in territory_today.csv and gap_person.csv, in any scenario and role and wherever they hold: a seller's company for the map's Sales colours ("", not known, for a key both companies have)."""
     out = {}
     for name in ("territory_today.csv", "gap_person.csv"):
         with open(os.path.join(folder, name), encoding="utf-8-sig", newline="") as f:
             for r in csv.DictReader(f):
-                if out.setdefault(r["HOLDER"], r["SOURCE"]) != r["SOURCE"]:
-                    raise SystemExit(f"{folder}: {r['HOLDER']} is {out[r['HOLDER']]} and {r['SOURCE']}: a key has one company")
+                out[r["HOLDER"]] = r["SOURCE"] if out.get(r["HOLDER"], r["SOURCE"]) == r["SOURCE"] else ""
     return out
 
 
