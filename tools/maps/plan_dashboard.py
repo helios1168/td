@@ -21,7 +21,7 @@ and without it the page says "no sales in this file" and shows no 0.  Every WH t
 regional person there (open if none; Wells WH under a national stays national's).  A ZIP is "in a WH territory" when the chosen WH plan's ledger holds it (per ZIP, owner, 2026-12-09, #155); a ZIP the ledger does not hold is not
 in one, it is no error.  WH plans are read from the ledgers: the four of GROUPS (results/wh/DATE/<id>) and every <variant> folder of a LATER date (results/wh/<date>/<variant>/wh_ledger.csv.gz) is a WH choice with no code change
 (`wh_extra`); WH_VARIANTS names the known ones and ranks the default (the lowest rank present, else b12w), any other is WH-<id>.  `whHome` is California's index (the part of the WH $ outside territories that is California's is shown apart).
-Hawaii and Alaska (2026-12-23) are in none of the above: OFF_MAP says which ZIPs they are, `rows_of` and `core` leave them out of everything, `offMap` is their own line (their $ by firm type, their sales).  The page is
+Hawaii, Alaska and Puerto Rico (2026-12-23) are in none of the above: OFF_MAP says which ZIPs they are, `rows_of` and `core` leave them out of everything, `offMap` is their own line (their $ by firm type, their sales).  The page is
 read by people outside the project: DECISIONS and OPEN_ITEMS are its first panel, and no word on screen may need the project to be read (tests/test_plan_dashboard.py scans it).  `sold` is the map's Sales colours."""
 import argparse
 import collections
@@ -82,7 +82,7 @@ GROUPS = [
 # A new known plan is a row here, no other change.
 WH_VARIANTS = {"c12w": ("WH12-CA", "12 territories, 6 of them seats with no name yet, one of those for California; western PA goes to {R37}; some are very large (one runs from Michigan to Washington state)", 1),
                "compact": ("WH11-COMPACT", "11 territories, 5 of them seats with no name yet, each within about 300 miles of its centre and designed on Dec 9 to hold $0.85B to $1.15B "
-                           "(the $ on this page can differ, mostly because Hawaii and ZIPs with no state on record are in no one's $ here); wirehouse $ outside them goes to the regional person, or is open. "
+                           "(the $ on this page can differ, mostly because Hawaii, Puerto Rico and ZIPs with no state on record are in no one's $ here); wirehouse $ outside them goes to the regional person, or is open. "
                            "Of the shapes tried, no set of 12 reached $0.85B each", 2)}
 # "How dollars are assigned" as this page works: dash.RULE (#155, by state, shared with dashboard.html) with the two statements that are not so here.  WH is by ZIP (owner, 2026-12-09, #155: "To regional"; tools/channel_rule.csv,
 # whose WH column is "the ZIP is inside a WH territory"); the others are the same in the table.
@@ -91,13 +91,13 @@ RULE = [*dash.RULE[:2], ["National and regional wholesalers are assigned states;
 # The WH plans of GROUPS that are not on the page while a known later one is: all four have a person who has left the shortlist (owner, 2026-12-09: "its R13").  Their ledgers stay; an empty tuple puts them back.
 WH_LEFT_OUT = ("b12w", "b12", "a12", "b10")
 # The "Decisions and open items" panel (2026-12-23, #153): the reader's questions.  A decision is (question, the choice of GROUPS it is, the tab its options are seen on, one or per option, the area, its options: None is all of
-# the choice's); the options' names and words are GROUPS' and WH_VARIANTS', not written again.  No choice: Hawaii and Alaska, which no option assigns.  An open item is (item, what is missing, the area to show or None).
+# the choice's); the options' names and words are GROUPS' and WH_VARIANTS', not written again.  No choice: Hawaii, Alaska and Puerto Rico, which no option assigns.  An open item is (item, what is missing, the area to show or None).
 DECISIONS = [("California: 4 or 5 nationals, and who are the regionals?", "ca", "NATIONAL", "CA", None),
              ("Texas: is {R105} regional or national?", "tx", {"regional": "REGIONAL", "national": "NATIONAL"}, "TX", None),
              ("Wirehouse: 12 territories or 11 compact ones, and who fills the seats with no name yet?", "wh", "WH", "", ("c12w", "compact")),
              ("New Jersey national: who covers it?", "n", "NATIONAL", "NY NJ PA", None),
              ("New Jersey regional: who covers it?", "g", "REGIONAL", "NY NJ PA", None),
-             ("Hawaii and Alaska: national or regional?", None, None, None, None)]
+             ("Hawaii, Alaska and Puerto Rico: national or regional?", None, None, None, None)]
 OPEN_ITEMS = [("The Southern California layout proposed on the stakeholder call", "its ZIP lists", "CA"),
               ("Texas: the Dallas moves, and splitting national coverage", "a decision on who moves", "TX"),
               ("East Bay overlaps", "advisor-level sales data", "CA"),
@@ -110,10 +110,10 @@ AREAS = [("Northeast", "NY NJ PA CT MA RI VT NH ME"), ("Mid-Atlantic", "MD DC DE
          ("Southeast", "AL AR FL GA KY LA MS NC SC TN"), ("Midwest", "IL IN IA KS MI MN MO NE ND OH OK SD WI"), ("West", "AZ CO ID MT NV NM OR UT WA WY")]
 TX_STATE, TX_PERSON = "TX", "R105"
 WH_HOME = "CA"                                           # the state the WH plans of 2026-12-08 leave without a WH territory (owner, 2026-12-08, #154): its wirehouse $ outside the territories is shown apart; the page reads the territories, not this name
-# Hawaii and Alaska are not on the map (CONUS shapes only) and nobody has decided who covers them.  gap_cell.csv puts them in the state of a CONUS neighbour (Hawaii CA, Alaska WA, some none), so the ZIP prefix decides,
-# whatever STATE says: `rows_of` and `core` (sales) leave these ZIPs out of everything on the page, and `offMap` is their own line.  969 is Guam, not Hawaii: it stays where STATE has it.
-OFF_MAP = {"967": "HI", "968": "HI", **dict.fromkeys(("995", "996", "997", "998", "999"), "AK")}
-OFF_NAME = {"HI": "Hawaii", "AK": "Alaska"}
+# Hawaii, Alaska and Puerto Rico are not on the map (CONUS shapes only) and nobody has decided who covers them (Puerto Rico: owner, 2026-12-23, "own off-map line like hawaii and alaska").  gap_cell.csv puts them in the state of a CONUS neighbour (Hawaii CA, Alaska WA, Puerto Rico FL, some none), so the ZIP prefix decides,
+# whatever STATE says: `rows_of` and `core` (sales) leave these ZIPs out of everything on the page, and `offMap` is their own line.  969 is Guam, not Hawaii, and 008 the US Virgin Islands, not Puerto Rico: they stay where STATE has them.
+OFF_MAP = {"967": "HI", "968": "HI", **dict.fromkeys(("995", "996", "997", "998", "999"), "AK"), **dict.fromkeys(("006", "007", "009"), "PR")}
+OFF_NAME = {"HI": "Hawaii", "AK": "Alaska", "PR": "Puerto Rico"}
 LEDGER_STATES = {"ca": ("CA",), "n": ("NY", "NJ", "PA"), "g": ("NY", "NJ", "PA")}   # the states an option ledger splits (a WH plan's: the states of its rows)
 
 
@@ -135,12 +135,12 @@ def keynum(k):
 # ---------------------------------------------------------------- the run's CSVs
 
 def off_map(z):
-    """'HI' or 'AK' for a ZIP of Hawaii or Alaska, by its prefix; None for any other."""
+    """'HI', 'AK' or 'PR' for a ZIP of Hawaii, Alaska or Puerto Rico, by its prefix; None for any other."""
     return OFF_MAP.get(z[:3])
 
 
 def rows_of(path, off=None):
-    """The rows of a CSV (.gz or not) with ZIPs, without Hawaii's and Alaska's: the one way the cells, today's territories, its pieces and the ledgers are read.  The rows left out go to `off` when it is a list."""
+    """The rows of a CSV (.gz or not) with ZIPs, without the off-map ones (OFF_MAP): the one way the cells, today's territories, its pieces and the ledgers are read.  The rows left out go to `off` when it is a list."""
     with (gzip.open if path.endswith(".gz") else open)(path, "rt", encoding="utf-8-sig", newline="") as f:
         for r in csv.DictReader(f):
             if not off_map(r["ZIP"] if "ZIP" in r else r["ZIP_CODE"]):
@@ -150,7 +150,7 @@ def rows_of(path, off=None):
 
 
 def read_cells(folder):
-    """({ZIP: {NEW_DIST: $}}, {ZIP: state}, {HI | AK: {NEW_DIST: $}}) of gap_cell.csv for BASE_SCENARIO and EST; a ZIP whose cells name no state has none ('').  The third is the off-map ZIPs', in neither of the first two."""
+    """({ZIP: {NEW_DIST: $}}, {ZIP: state}, {HI | AK | PR: {NEW_DIST: $}}) of gap_cell.csv for BASE_SCENARIO and EST; a ZIP whose cells name no state has none ('').  The third is the off-map ZIPs', in neither of the first two."""
     path = os.path.join(folder, "gap_cell.csv")
     if not os.path.exists(path):
         raise SystemExit(f"{path}: not there; scenario_maps.ps1 -All writes it")
@@ -273,7 +273,7 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
     """The page's data without shapes and colours, as one JSON-ready dict (see plan_dashboard.js, makeEngine, for how each part is read): people are
     indices into `keys`, ZIPs into `zips` (the ones with a shape first: `shaped` {ZIP: the state its shape is in}), states into `states` (`state_ids`).  `results` is the folder
     that holds ca/, ny/ and wh/ of DATE (default: the repo's results); a ledger that is not there makes its option `off` (shown, disabled, says why).  `sales` [(seller key, ZIP, $)] is the
-    2025 sales of the owner's run (the page only): `sales` {k, z, v} of the ZIPs the page has, `salesOff` the $ of the rest and `salesNoKey` of the rows with no seller key, whose ZIP is unknown always, whatever the row says (`dash.page_data` puts them on the page's first; Hawaii's and Alaska's are in `offMap`), `sold` one digit per ZIP: whose sellers sell there; none: `sales` and `sold` are empty and the page says so."""
+    2025 sales of the owner's run (the page only): `sales` {k, z, v} of the ZIPs the page has, `salesOff` the $ of the rest and `salesNoKey` of the rows with no seller key, whose ZIP is unknown always, whatever the row says (`dash.page_data` puts them on the page's first; Hawaii's, Alaska's and Puerto Rico's are in `offMap`), `sold` one digit per ZIP: whose sellers sell there; none: `sales` and `sold` are empty and the page says so."""
     ca_dir, ny_dir, wh_dir = ((os.path.join(results, d, DATE) for d in ("ca", "ny", "wh")) if results else (CA_DIR, NY_DIR, WH_DIR))
     extra = wh_extra(results or RESULTS)                    # WH plans of later dates: more WH choices, read as they are
     found = {v: p for v, _, p in extra}
@@ -309,7 +309,7 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
         if zst[zix[z]] < 0 and s in six:
             zst[zix[z]] = six[s]
     sales = [(str(k), str(z), dash.num(v)) for k, z, v in sales or () if v]
-    off_sales = collections.Counter()                     # Hawaii's and Alaska's sales, on their own line like their $ (a sale with no seller key has no ZIP: page_data gives them any)
+    off_sales = collections.Counter()                     # the off-map ZIPs' sales, on their own line like their $ (a sale with no seller key has no ZIP: page_data gives them any)
     for k, z, v in sales:
         if k and off_map(z):
             off_sales[off_map(z)] += v

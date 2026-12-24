@@ -17,7 +17,7 @@ and the option ledgers tracked in results/.  The page's engine (plan_dashboard.j
     seam; sales (made up in the tests, on screen only: row, card, "no sales in this file" and n/a when there are none); floating labels (text = the tooltip block, numbers = the cells, on in Plan and Compare, off in
     Today, the toggle); to target (target less the whole book today, WH τ = $ in territories / K); the impact of a choice ties to the footer and the tables' differences for Texas national and CA-4N-SWAP, and
     the list of choices that move a person across channels is exact; the key beside the last name on the card and in the table, and the card's every-channel table.
-  - 2026-12-23 (#153, a first-time reader): Hawaii and Alaska on their own line and in nothing else (map + no state + them = the run's total in whole cents; every tie to 07 and to the California summary is old number = the page's +
+  - 2026-12-23 (#153, a first-time reader): Hawaii, Alaska and Puerto Rico on their own line and in nothing else (map + no state + them = the run's total in whole cents; every tie to 07 and to the California summary is old number = the page's +
     their part); the default WH plan WH12-CA; every button of the "Decisions and open items" panel; no word of the project on the page, in any view; Colour by Sales on hand-made sales.
 A missing run folder, shapes cache or node/browser is a printed SKIP line, as tests/test_dashboard.py does."""
 import collections
@@ -131,14 +131,14 @@ def footers(*changes):
     return node_engine(body)
 
 
-# ---------------------------------------------------------------- Hawaii and Alaska: on their own line, in nothing else (2026-12-23, #153)
+# ---------------------------------------------------------------- Hawaii, Alaska and Puerto Rico: on their own line, in nothing else (2026-12-23, #153)
 
-OFF = {"967": "HI", "968": "HI", "995": "AK", "996": "AK", "997": "AK", "998": "AK", "999": "AK"}      # the test's own list, by ZIP prefix; 969 is Guam
+OFF = {"967": "HI", "968": "HI", "995": "AK", "996": "AK", "997": "AK", "998": "AK", "999": "AK", "006": "PR", "007": "PR", "009": "PR"}      # the test's own list, by ZIP prefix; 969 is Guam, 008 the US Virgin Islands
 off = lambda z: OFF.get(z[:3])
 
 
 def base_cells():
-    """[gap_cell.csv's rows] of BASE_SCENARIO and CRBG, Hawaii's and Alaska's too (the run's own totals: the numbers of the page before they left it)."""
+    """[gap_cell.csv's rows] of BASE_SCENARIO and CRBG, the off-map ones (Hawaii's, Alaska's, Puerto Rico's) too (the run's own totals: the numbers of the page before they left it)."""
     if "cells" not in _CACHE:
         with open(os.path.join(RUN, "gap_cell.csv"), newline="", encoding="utf-8-sig") as f:
             _CACHE["cells"] = [r for r in csv.DictReader(f) if pdash.BASE_SCENARIO in r["SCENARIO"].split() and r["EST_SOURCE"] == pdash.EST]
@@ -146,9 +146,10 @@ def base_cells():
 
 
 def test_hawaii_and_alaska_are_on_their_own_line_and_the_map_no_state_and_they_are_the_runs_total():
-    """By ZIP prefix (967, 968; 995-999), whatever STATE says (CA, WA or blank), and only they: none of their ZIPs is on the page (ZIPs, ledgers, holders, pieces, sales rows), Guam's 969 stays where STATE has it.
-    CONSERVATION, in whole cents and per firm type: $ on the map + in no state + Hawaii + Alaska = the scenario's gap_cell total; the engine's takers + no state + them is that total too.  Sales the same: on the
-    page's rows + of sellers or ZIPs with no place on it + with no seller key + Hawaii's + Alaska's = all of them, with one made-up sale of each kind; a no-key row is never Hawaii's, whatever ZIP it was given."""
+    """And Puerto Rico (owner, 2026-12-23: "own off-map line like hawaii and alaska").  By ZIP prefix (967, 968; 995-999; 006, 007, 009), whatever STATE says (CA, WA, FL or blank), and only they: none of their ZIPs is on the page (ZIPs, ledgers, holders,
+    pieces, sales rows); Guam's 969 stays where STATE has it, and so would the US Virgin Islands' 008.  Puerto Rico is 6 ZIPs, $15,928,352.48: $15,709,352.48 of it was Florida's, 00936's $219,000 had no state.
+    CONSERVATION, in whole cents and per firm type: $ on the map + in no state + Hawaii + Alaska + Puerto Rico = the scenario's gap_cell total, $48,226,098,170.41; the engine's takers + no state + them is that total too.  Sales the same: on the
+    page's rows + of sellers or ZIPs with no place on it + with no seller key + the off-map places' = all of them, with one made-up sale of each kind; a no-key row is never Hawaii's, whatever ZIP it was given."""
     if not have_run():
         return
     cents, cell = lambda v: round(v * 100), collections.Counter()
@@ -158,9 +159,10 @@ def test_hawaii_and_alaska_are_on_their_own_line_and_the_map_no_state_and_they_a
     for (z, d, st), v in cell.items():
         raw[d, off(z) or ("map" if st in STATES else "none")] += cents(v)
     r108, z0 = "R108", next(z for z, _, _ in cell if not off(z))
-    sales = [(r108, z0, 100.25), (r108, "96813", 10.5), ("R999999", "96701", 2.25), (r108, "99501", 5), ("R999999", z0, 7), ("", "96813", 3), (r108, "96913", 1)]
+    sales = [(r108, z0, 100.25), (r108, "96813", 10.5), ("R999999", "96701", 2.25), (r108, "99501", 5), ("R999999", z0, 7), ("", "96813", 3), (r108, "96913", 1), (r108, "00901", 4), (r108, "00802", 0.5)]
     p = pdash.core(RUN, STATES, sales=sales)
     assert not [z for z in p["zips"] if off(z)] and "96910" in p["zips"] and p["zst"][p["zips"].index("96910")] == STATES.index("WA"), "Guam is Washington's in the run"
+    assert [pdash.off_map(z) for z in ("00601", "00725", "00936", "00802", "96910", "01001")] == ["PR", "PR", "PR", None, None, None], "008 (US Virgin Islands) and 969 (Guam) are not Puerto Rico"
     on_map = [(i, STATES[s] if s >= 0 else None) for i, s in enumerate(p["ust"])]
     for d, u in zip(p["dists"], p["u"]):
         got = collections.Counter()
@@ -168,10 +170,13 @@ def test_hawaii_and_alaska_are_on_their_own_line_and_the_map_no_state_and_they_a
             got["map" if st else "none"] += cents(u[i])
         for o in p["offMap"]:
             got[o["id"]] = cents(o["u"][p["dists"].index(d)])
-        assert all(got[k] == raw[d, k] for k in ("map", "none", "HI", "AK")), (d, got, raw)                 # whole cents, no tolerance
+        assert all(got[k] == raw[d, k] for k in ("map", "none", "HI", "AK", "PR")), (d, got, raw)                 # whole cents, no tolerance
     assert [(o["id"], o["name"], {w: round(v / 1e6, 1) for w, v in zip(p["dists"], o["u"]) if v}) for o in p["offMap"]] == [
-        ("HI", "Hawaii", {"WELLS FI": 12.4, "WH": 38.1, "FI": 319.3}), ("AK", "Alaska", {"WELLS FI": 4.5, "WH": 5.9, "FI": 3.8})], p["offMap"]
-    assert {o["id"]: o["sales"] for o in p["offMap"]} == {"HI": 12.75, "AK": 5} and p["sales"]["v"] == [100.25, 1] and p["salesOff"] == 7 and p["salesNoKey"] == 3, (p["offMap"], p["salesOff"])
+        ("HI", "Hawaii", {"WELLS FI": 12.4, "WH": 38.1, "FI": 319.3}), ("AK", "Alaska", {"WELLS FI": 4.5, "WH": 5.9, "FI": 3.8}), ("PR", "Puerto Rico", {"WH": 1.4, "FI": 14.5})], p["offMap"]
+    pr = {(z, d): cents(v) for (z, d, st), v in cell.items() if off(z) == "PR"}
+    assert {z for z, _ in pr} == {"00680", "00911", "00917", "00918", "00936", "00968"} and p["offMap"][2]["u"] == [0, 0, 0, 1389642.71, 14538709.77] and sum(pr.values()) == 1592835248, (pr, p["offMap"][2])
+    assert sum(cents(v) for (z, _, st), v in cell.items() if off(z) == "PR" and st == "FL") == 1570935248 and sum(raw.values()) == 4822609817041, sum(raw.values())
+    assert {o["id"]: o["sales"] for o in p["offMap"]} == {"HI": 12.75, "AK": 5, "PR": 4} and p["sales"]["v"] == [100.25, 1] and p["salesOff"] == 7.5 and p["salesNoKey"] == 3, (p["offMap"], p["salesOff"])
     assert all(o["sales"] is None for o in core()["offMap"]), "no sales in the build: none, not 0"
     got = node_engine(f"(() => {{ const r = E.run({DEFAULTS}); return {{tot: r.tot.reduce((a, b) => a + b, 0), no: r.noState}}; }})()")
     if got is not None:
@@ -182,7 +187,7 @@ def test_hawaii_and_alaska_are_on_their_own_line_and_the_map_no_state_and_they_a
 
 def test_the_channel_dollars_of_the_scenarios_own_assignment_tie_to_07s_channel_state_by_state():
     """With the choices off (the base state assignment: California B and Texas regional as CA1_R105R has them), the page's $ per state and taker is 07's CHANNEL $ of
-    gap_cell.csv for CA1_R105R, CRBG, to the dollar: every state, NATIONAL, WH, REGIONAL and OPEN; cells with no state are on no map in either.  07 has Hawaii in CA and Alaska in WA: its number is the page's + theirs."""
+    gap_cell.csv for CA1_R105R, CRBG, to the dollar: every state, NATIONAL, WH, REGIONAL and OPEN; cells with no state are on no map in either.  07 has Hawaii in CA, Alaska in WA and Puerto Rico in FL: its number is the page's + theirs."""
     if not have_run():
         return
     want, gone = collections.Counter(), collections.Counter()
@@ -195,7 +200,7 @@ def test_the_channel_dollars_of_the_scenarios_own_assignment_tie_to_07s_channel_
     if got is None:
         return
     assert len(want) > 50 and {k.split("|")[1] for k in want} == {"NATIONAL", "WH", "REGIONAL", "OPEN"}, len(want)
-    assert {k.split("|")[0] for k in gone} == {"CA", "WA"} and gone["CA|REGIONAL"] > 3.1e8 and gone["CA|NATIONAL"] > 1.2e7, gone      # what left the page: California's regional and national, Washington's
+    assert {k.split("|")[0] for k in gone} == {"CA", "WA", "FL"} and gone["CA|REGIONAL"] > 3.1e8 and gone["CA|NATIONAL"] > 1.2e7 and near(gone["FL|REGIONAL"], 15709352.48), gone      # what left the page: California's regional and national, Washington's, Florida's regional
     bad = {k: (got.get(k, 0), gone.get(k, 0), want.get(k, 0)) for k in set(got) | set(want) if abs(got.get(k, 0) + gone.get(k, 0) - want.get(k, 0)) > 1.0}
     assert not bad, bad
     assert abs(sum(got.values()) + sum(gone.values()) - sum(want.values())) < 5.0
@@ -232,7 +237,7 @@ def test_each_option_ledgers_zips_own_exactly_once_and_are_the_csvs_owners():
             once = collections.Counter((r["ZIP"], channel(r)) for r in rows)
             assert max(once.values()) == 1, (path, [k for k, n in once.items() if n > 1][:3])
             for c, string in o["t"].items():
-                mine = {r["ZIP"]: person(r) for r in rows if channel(r) == c and not off(r["ZIP"])}       # (Hawaii's and Alaska's ZIPs of a ledger are not on the page)
+                mine = {r["ZIP"]: person(r) for r in rows if channel(r) == c and not off(r["ZIP"])}       # (the off-map ZIPs of a ledger are not on the page)
                 assert len(string) == len(p["zips"]) and sum(ch != "-" for ch in string) == len(mine), (g["id"], o["id"], c)
                 decode = lambda ch: "OPEN" if ch == "~" else p["keys"][o["people"][int(ch, 36)]]
                 assert all(z in zix and decode(string[zix[z]]) == who for z, who in mine.items()), (g["id"], o["id"], c)
@@ -578,7 +583,7 @@ def test_the_all_tabs_classes_tie_to_07s_class_for_the_base_choices():
             t_, s_ = f"{r['CHANNEL']}|{k}", f"{r['STATE']}|{r['CHANNEL'] if r['CHANNEL'] != 'OPEN' else pdash.NATURAL[r['NEW_DIST']]}|{k}"
             want_t[t_] += v
             want_s[s_] += v
-            if off(r["ZIP_CODE"]):                                                                # 07 has Hawaii in CA and Alaska in WA: its number is the page's + theirs
+            if off(r["ZIP_CODE"]):                                                                # 07 has Hawaii in CA, Alaska in WA and Puerto Rico in FL: its number is the page's + theirs
                 gone_t[t_] += v
                 gone_s[s_] += v
     got = node_engine(f"(() => {{ const r = E.run({DEFAULTS}, true), t = {{}}, s = {{}}; const T = P.takers, C = P.channels; const cls = {json.dumps(names)};"
@@ -621,7 +626,7 @@ ALLOWED = set("""a add adds an and as banks california ca conv de e g keeps left
 with becomes has no only fifth new four five six two three one n r for takes
 seats within miles wirehouse goes older plan with name some are very large runs from michigan washington state territories them about its centre outside person shapes tried set reached each yet compact
 nationals who regionals ones fills covers it jersey hawaii alaska southern layout proposed on stakeholder call its lists dallas moves splitting decision east bay overlaps advisor level sales data client firm chase wells keeping
-relationships worth extra complexity by coverage is zip seat
+relationships worth extra complexity by coverage is zip seat puerto rico
 those designed dec hold this page can differ mostly because in zips s here record
 """.split())      # the last line: the words of the WH plans' descriptions, and the decisions' and open items', plain English
 CODE_TOKENS = {"b", "bprime", "c", "njn", "njr", "w"}                  # the option codes' letters (B, B', C, NJN, NJR, b12w, c12w): named, not a pattern that lets any short word through
@@ -1141,7 +1146,7 @@ def test_changes_only_in_chromium_shows_the_types_and_the_page_ties_to_the_engin
 def test_every_button_of_the_decisions_panel_lands_on_its_tab_plan_mode_area_and_option():
     """DECISIONS AND OPEN ITEMS (2026-12-23), in Chromium: the panel is first in the side, open on load and closes.  From Compare, All, a picked person and every choice away from the suggested one, each option's button
     sets its own choice, its tab, Plan and its area, clears the filter and leaves the other four choices as they were; it is then the one marked in its decision, and "Impact of this choice" is open.  The buttons are the
-    options of the choices (WH: WH12-CA and WH11-COMPACT only) in their words, with names filled in; Hawaii and Alaska have their $ and no button; an open item says what is missing and goes to its area."""
+    options of the choices (WH: WH12-CA and WH11-COMPACT only) in their words, with names filled in; Hawaii, Alaska and Puerto Rico have their $ and no button; an open item says what is missing and goes to its area."""
     if not have_geo() or chromium() is None:
         return
     view = ("({tab: document.querySelector('#tabs [aria-pressed=true]').textContent, mode: document.querySelector('#mode [aria-pressed=true]').textContent, area: document.querySelector('[data-area]').value, chips: document.querySelectorAll('#chips .chip').length,"
@@ -1157,7 +1162,7 @@ def test_every_button_of_the_decisions_panel_lands_on_its_tab_plan_mode_area_and
     assert opened["top"] == "decide" and opened["open"] and opened["shut"] and opened["on"] == ["B", "regional", "c12w", "N2", "G1"], opened
     assert opened["qs"] == [q.replace("{R105}", "R105") for q, *_ in pdash.DECISIONS] and len(opened["qs"]) == 6
     for text in (opened["off"], opened["foot"]):
-        assert "Hawaii $369.8MM (banks $319.3MM, wirehouses $38.1MM, Wells banks $12.4MM; 2025 sales $" in text and "Alaska $14.2MM (wirehouses $5.9MM, Wells banks $4.5MM, banks $3.8MM; 2025 sales $" in text and "in no other total" in text, text
+        assert "Hawaii $369.8MM (banks $319.3MM, wirehouses $38.1MM, Wells banks $12.4MM; 2025 sales $" in text and "Alaska $14.2MM (wirehouses $5.9MM, Wells banks $4.5MM, banks $3.8MM; 2025 sales $" in text and "Puerto Rico $15.9MM (banks $14.5MM, wirehouses $1.4MM; 2025 sales $" in text and "in no other total" in text, text
     assert "No option assigns them yet" in opened["off"] and "Off the map, not assigned yet, in no other total:" in opened["foot"], opened
     assert [go_ for _, go_ in opened["items"]] == ["area=CA", "area=TX", "area=CA", ""] and all("Missing: " in t for t, _ in opened["items"]), opened["items"]
     want = {"ca": ("National", "CA"), "n": ("National", "NY NJ PA"), "g": ("Regional", "NY NJ PA"), "wh": ("WH", "")}
@@ -1180,7 +1185,7 @@ def test_every_button_of_the_decisions_panel_lands_on_its_tab_plan_mode_area_and
 
 
 def test_the_six_questions_are_on_the_first_screen_and_one_decision_is_open_at_a_time():
-    """At 1440x900 and 1366x768 a fresh page shows every question of the panel, and "4 open items", whole and with no scrolling, each closed, with the option now chosen under it; so is the footer, Hawaii's and Alaska's $ in it, under WH12-CA and WH11-COMPACT.  Opening one
+    """At 1440x900 and 1366x768 a fresh page shows every question of the panel, and "4 open items", whole and with no scrolling, each closed, with the option now chosen under it; so is the footer, the off-map $ in it, under WH12-CA and WH11-COMPACT.  Opening one
     closes the others; a click on an option leaves its decision open and changes the words under the question.  The selected option is readable with the mouse on it and with the focus: its text and ground differ by 7 to 1 at least."""
     if not have_geo() or chromium() is None:
         return
@@ -1223,14 +1228,15 @@ def test_back_from_a_jump_of_the_decisions_panel_is_the_view_the_reader_left():
 
 
 def test_find_on_a_hawaii_or_alaska_zip_or_name_says_it_is_off_the_map_and_points_to_its_line():
-    """A ZIP of 967, 968 or 995 to 999, the state's name or its two letters: the page says it is off the map and where its $ are, and lights that line, and only that one; the view stays.  A ZIP nobody has is still "not in this file", Guam's 969 is still found."""
+    """A ZIP of 967, 968, 995 to 999 or 006, 007, 009, the place's name or its two letters: the page says it is off the map and where its $ are, and lights that line, and only that one; the view stays.  A ZIP nobody has is still "not in this file" (the US Virgin Islands' 008 is), Guam's 969 is still found."""
     if not have_geo() or chromium() is None:
         return
     typ = lambda q: "--eval=(() => { const i = document.querySelector('#c-find'); i.value = %s; i.dispatchEvent(new Event('change', {bubbles: true})); })()" % json.dumps(q)
     d = "--dump=({said: document.querySelector('#found').textContent, lit: [...document.querySelectorAll('#offmap [data-off]')].filter((e) => getComputedStyle(e).backgroundColor === 'rgb(250, 148, 84)').map((e) => e.dataset.off), hash: location.hash})"
     line = "is off the map. Its $ are on the “Off the map” line at the bottom of the page."
     with built(NAMES) as (_, path):
-        for q, want, lit in (("96813", "ZIP 96813 is in Hawaii: Hawaii " + line, ["HI"]), ("99501", "ZIP 99501 is in Alaska: Alaska " + line, ["AK"]), ("hawaii", "Hawaii " + line, ["HI"]), ("AK", "Alaska " + line, ["AK"]), ("00000", "ZIP 00000 is not in this file.", [])):
+        for q, want, lit in (("96813", "ZIP 96813 is in Hawaii: Hawaii " + line, ["HI"]), ("99501", "ZIP 99501 is in Alaska: Alaska " + line, ["AK"]), ("hawaii", "Hawaii " + line, ["HI"]), ("AK", "Alaska " + line, ["AK"]), ("00936", "ZIP 00936 is in Puerto Rico: Puerto Rico " + line, ["PR"]), ("puerto rico", "Puerto Rico " + line, ["PR"]),
+                             ("00000", "ZIP 00000 is not in this file.", []), ("00802", "ZIP 00802 is not in this file.", [])):
             got, = in_chromium(path, "--hash=tab=WH", typ(q), d)
             assert got == {"said": want, "lit": lit, "hash": "#tab=WH"}, (q, got)
         guam, = in_chromium(path, typ("96910"), d)
@@ -1288,7 +1294,7 @@ def test_the_sales_colours_classes_are_every_keyed_sellers_company_by_zip():
     p = pdash.core(RUN, STATES, sales=sales)
     got = {n: p["sold"][p["zips"].index(x)] for n, x in z.items()}
     assert got == {"one": "1", "off_page": {"CRBG": "1", "EQH": "2"}[r172], "both": "3", "unknown": "4", "net": "0", "no_key": "0", "mixed": "5", "returns": "0", "cents": "2"}, got
-    assert len(p["sold"]) == len(p["zips"]) and sum(c != "0" for c in p["sold"]) == 6 and p["salesNoKey"] == 777000 and [o["sales"] for o in p["offMap"]] == [60, 70], (p["salesNoKey"], p["offMap"])
+    assert len(p["sold"]) == len(p["zips"]) and sum(c != "0" for c in p["sold"]) == 6 and p["salesNoKey"] == 777000 and [o["sales"] for o in p["offMap"]] == [60, 70, 0], (p["salesNoKey"], p["offMap"])
     assert abs(sum(p["sales"]["v"]) + p["salesOff"] + 777000 + 60 + 70 - sum(v for _, _, v in sales)) < 0.01
     assert core()["sold"] == "" and pdash.core(RUN, STATES, sales=[("", z["one"], 5)])["sold"] == "", "no sales, or none with a seller: no colours"
     got = node_engine(f"""(() => {{ const base = E.run({DEFAULTS}, true), now = E.run({DEFAULTS}), out = [];
@@ -1339,8 +1345,8 @@ def test_the_sales_switch_colours_the_same_on_every_tab_has_a_legend_and_is_off_
 
 
 def test_sales_with_no_known_seller_are_disclosed_and_no_sales_is_said_only_of_a_file_with_none():
-    """REVIEWER (2026-12-23): the run's dashboard.html keeps no ZIP for a sale with no known seller, so it cannot be on Hawaii's or Alaska's line.  In Chromium, by hand: $777,000 of them are said, as sales with no location that could be in
-    Hawaii or Alaska, on the footer's line, in the decision, the Sales legend and the sales note, whatever ZIP the row was given (here Hawaii's); with none, nothing is said.  A file whose sales are all of a seller with no row (R172, 900) or in
+    """REVIEWER (2026-12-23): the run's dashboard.html keeps no ZIP for a sale with no known seller, so it cannot be on an off-map place's line.  In Chromium, by hand: $777,000 of them are said, as sales with no location that could be
+    there, on the footer's line, in the decision, the Sales legend and the sales note, whatever ZIP the row was given (here Hawaii's); with none, nothing is said.  A file whose sales are all of a seller with no row (R172, 900) or in
     Hawaii (60) HAS sales: "no sales in this file" is nowhere on it, the note and the card say none are for the rows shown, the cells are n/a and the $ in no row are still said."""
     if not have_geo() or chromium() is None:
         return
@@ -1353,7 +1359,7 @@ def test_sales_with_no_known_seller_are_disclosed_and_no_sales_is_said_only_of_a
     with built(NAMES, [("R172", z["off_page"], 900), ("R47", "96813", 60)]) as (_, path):
         elsewhere, = in_chromium(path, "--hash=by=sales&sel=R47", texts)
     for where in ("foot", "item", "legend", "note"):
-        assert "Hawaii's and Alaska's sales are those of known sellers; $0.8MM of sales with no known seller has no location in this file, so some of it could be there." in some[where], (where, some[where])
+        assert "Hawaii's, Alaska's and Puerto Rico's sales are those of known sellers; $0.8MM of sales with no known seller has no location in this file, so some of it could be there." in some[where], (where, some[where])
     assert "2025 sales $60)" in some["foot"] and "2025 sales $70)" in some["foot"], some["foot"]                                  # Hawaii's and Alaska's own: the row with no seller is in neither
     assert "no sales in this file" not in elsewhere["all"] and "no known seller has no location" not in elsewhere["all"] and "2025 sales $60)" in elsewhere["foot"], elsewhere
     assert "this file has sales, but none for the rows shown" in elsewhere["note"] and "$1K of sales has no known seller, a seller with no territory" in elsewhere["note"], elsewhere["note"]
@@ -1476,7 +1482,7 @@ def test_escape_in_a_text_box_or_a_list_does_not_clear_the_area_and_the_selectio
 # ---------------------------------------------------------------- 2026-12-09 (#153, #154): WH totals with California, sales, labels, to target, the impact of a choice, keys
 
 def gap_cell_wh(only_off=False):
-    """{(state, NEW_DIST): $} of gap_cell.csv for BASE_SCENARIO and CRBG, the NEW_DIST WH and WELLS WH rows only (state '' = a cell with no state); `only_off`: Hawaii's and Alaska's part of it, which is not on the page."""
+    """{(state, NEW_DIST): $} of gap_cell.csv for BASE_SCENARIO and CRBG, the NEW_DIST WH and WELLS WH rows only (state '' = a cell with no state); `only_off`: the off-map places' part of it, which is not on the page."""
     out = collections.Counter()
     for r in base_cells():
         if r["NEW_DIST"] in ("WH", "WELLS WH") and (off(r["ZIP_CODE"]) or not only_off):
@@ -1492,8 +1498,8 @@ def test_the_wh_total_includes_california_and_ties_to_gap_cells_wh_plus_wells_wh
     and leaves the total as it was.  Run under the WH plans of 2026-12-08 (b12w), which have no California territory; the c12w default, where California is a territory, is in the test after it."""
     if not have_run():
         return
-    cells, gone = gap_cell_wh(), gap_cell_wh(only_off=True)                                       # every number of the run = the page's + Hawaii's and Alaska's part (all of it NEW_DIST WH)
-    assert set(d for _, d in gone) == {"WH"} and abs(sum(gone.values()) - 44042297.46) < 1.0, gone
+    cells, gone = gap_cell_wh(), gap_cell_wh(only_off=True)                                       # every number of the run = the page's + the off-map part (all of it NEW_DIST WH): Hawaii's and Alaska's $44,042,297.46 and Puerto Rico's $1,389,642.71
+    assert set(d for _, d in gone) == {"WH"} and abs(sum(gone.values()) - 45431940.17) < 1.0, gone
     body = f"""(() => {{ return [{OLD_WH_DEFAULTS}, {{...{OLD_WH_DEFAULTS}, tx: 'national'}}].map((c) => {{ const r = E.run(c);
       return {{wh: r.wh, tot1: r.tot[1], tau: r.target[1], k: r.counts[1], nat: P.states.map((s, i) => [s.id, (r.code[i] & 4) > 0])}}; }}); }})()"""
     got = node_engine(body)
@@ -1551,11 +1557,11 @@ def test_under_compact_the_wh_dollars_in_territories_and_to_regional_tie_to_the_
     new, old = got
     assert abs(new["total"] - old["total"]) < 1.0 and abs(new["terr"] + new["outside"] + new["nostate"] - new["total"]) < 1e-3, (new, old)
     ledger = {z for z, _ in read_wh_ledger(os.path.join(os.path.dirname(run), "wh_ledger.csv.gz"))}
-    gone = {True: 0.0, False: 0.0}                                                                 # Hawaii's and Alaska's WH $ in the run, in its territories (NEW-CA has 5 Hawaii ZIPs) and outside: not on the page
+    gone = {True: 0.0, False: 0.0}                                                                 # the off-map WH $ in the run, in its territories (NEW-CA has 5 Hawaii ZIPs, NEW-4 3 of Puerto Rico's, $1,389,642.71) and outside: not on the page
     for r in base_cells():
         if off(r["ZIP_CODE"]) and r["NEW_DIST"] == "WH":
             gone[r["ZIP_CODE"] in ledger] += float(r["MM_OPP"])
-    assert abs(gone[True] - 38126008.35) < 1 and abs(gone[False] - 5916289.10) < 1, gone
+    assert abs(gone[True] - 39515651.06) < 1 and abs(gone[False] - 5916289.10) < 1, gone
     covered, outside = new["terr"] + new["nostate"] + gone[True], new["outside"] + gone[False]
     assert abs(covered / want["covered_usd_eqh"] - 1) < 0.005 and abs(outside / want["to_regional_usd_eqh"] - 1) < 0.005, (new, want["covered_usd_eqh"], want["to_regional_usd_eqh"])
     assert 10.1e9 < covered < 10.2e9 and 1.35e9 < outside < 1.37e9, new           # $10.14B in territories, $1.36B to regional, as the run has them
@@ -1849,7 +1855,7 @@ def test_the_existing_wh_plans_cover_every_zip_but_californias_so_the_per_zip_ru
         ledger = read_wh_ledger(os.path.join(pdash.WH_DIR, plan, "wh_ledger.csv.gz"))
         zips, states = {z for z, _ in ledger}, {st for _, st in ledger}
         counts = lambda d, st: d == "WH" or not nat[st]                                              # Wells WH under a national is national's
-        gone = sum(v for z, st, d, v in rows if z in zips and off(z))                                # Alaska's $ in the ledger's one Alaska ZIP: not on the page
+        gone = sum(v for z, st, d, v in rows if z in zips and off(z))                                # the ledger's one Alaska ZIP ($5,916,289.10) and three of Puerto Rico's ($1,389,642.71): not on the page
         per_zip = sum(v for z, st, d, v in rows if z in zips and counts(d, st))
         per_state = sum(v for z, st, d, v in rows if st in states and counts(d, st))                  # the old rule
         outside = collections.Counter()
@@ -1857,7 +1863,7 @@ def test_the_existing_wh_plans_cover_every_zip_but_californias_so_the_per_zip_ru
             if z not in zips and counts(d, st):
                 outside[st, bool(off(z))] += v
         wh = got[plan]["wh"]
-        assert abs(gone - 5916289.10) < 1.0 and abs(wh["terr"] + gone - per_zip) < 1.0 and abs(per_zip - per_state) < 1.0, (plan, wh["terr"], per_zip, per_state)          # no number changes
+        assert abs(gone - 7305931.81) < 1.0 and abs(wh["terr"] + gone - per_zip) < 1.0 and abs(per_zip - per_state) < 1.0, (plan, wh["terr"], per_zip, per_state)          # no number changes
         assert {k for k, v in outside.items() if v > 1.0} == {("CA", False), ("CA", True)} and abs(wh["outside"] - outside["CA", False]) < 1.0 and abs(wh["ca"] - wh["outside"]) < 1.0, (plan, dict(outside), wh)      # (CA, True): Hawaii's $38.1M
         totals.add(round(wh["total"]))
     assert len(totals) == 1, totals                                                                  # (all WH $ is in the total whatever the plan)
@@ -1894,7 +1900,7 @@ def test_a_wh_plan_folder_of_a_later_date_is_a_choice_and_zips_outside_its_terri
         return
     cells = collections.defaultdict(float)
     for r in base_cells():
-        if r["NEW_DIST"] in ("WH", "WELLS WH") and r["STATE"] and not off(r["ZIP_CODE"]):          # (a move between two plans of the page: Hawaii and Alaska are in neither)
+        if r["NEW_DIST"] in ("WH", "WELLS WH") and r["STATE"] and not off(r["ZIP_CODE"]):          # (a move between two plans of the page: the off-map ZIPs are in neither)
             cells[r["ZIP_CODE"], r["STATE"], r["NEW_DIST"]] += float(r["MM_OPP"] or 0)
     even = lambda z, st: int(z) % 2 == 0
     with results_with_wh_plan("zz", keep=even) as res:
@@ -2000,7 +2006,7 @@ def test_the_wh_plans_words_are_their_summaries_numbers():
 def test_the_wh_plans_trade_offs_are_said_and_are_the_summaries_facts():
     """REVIEWER (2026-12-23): the facts read here from the two wh_summary.csv, the words written out here (not the production text against itself).  WH12-CA: a California seat (NEW-CA holds CA alone), western PA with R37 (who holds a part of PA,
     beside R68), 12 and 6, Michigan to Washington state.  WH11-COMPACT: 11 and 5, each $0.85B to $1.15B by design and under 300 miles.  And why this page's $ differ from the design: for each of the 11, to the $, design - page = its
-    ZIPs with no state on record + its Hawaii ZIPs + the Wells wirehouse $ of New Jersey, which has a national in this plan; the first two are more than 9 parts in 10 (R131: $851.0MM by design, $710.0MM here, $138.5MM of it no state)."""
+    ZIPs with no state on record + its Hawaii and Puerto Rico ZIPs + the Wells wirehouse $ of New Jersey, which has a national in this plan; all but the last are more than 9 parts in 10 (R131: $851.0MM by design, $710.0MM here, $138.5MM of it no state)."""
     if not have_run():
         return
     rows = {v: {r["TERRITORY"]: r for r in read_csv(os.path.join(pdash.RESULTS, "wh", "2026-12-09", v, "wh_summary.csv"))} for v in ("c12w", "compact")}
@@ -2010,23 +2016,23 @@ def test_the_wh_plans_trade_offs_are_said_and_are_the_summaries_facts():
     assert c12w == ("12 territories, 6 of them seats with no name yet, one of those for California; western PA goes to {R37}; some are very large (one runs from Michigan to Washington state)"), c12w
     usd = {k: float(r["CRBG_USD"]) for k, r in rows["compact"].items()}
     assert len(usd) == 11 and 0.85e9 < min(usd.values()) < 0.86e9 and 1.14e9 < max(usd.values()) < 1.15e9 and round(usd["R131"] / 1e6, 1) == 851.0, usd
-    assert "11 territories, 5 of them seats with no name yet, each within about 300 miles of its centre and designed on Dec 9 to hold $0.85B to $1.15B (the $ on this page can differ, mostly because Hawaii and ZIPs with no state on record are in no one's $ here)" in compact, compact
+    assert "11 territories, 5 of them seats with no name yet, each within about 300 miles of its centre and designed on Dec 9 to hold $0.85B to $1.15B (the $ on this page can differ, mostly because Hawaii, Puerto Rico and ZIPs with no state on record are in no one's $ here)" in compact, compact
     assert "wirehouse $ outside them goes to the regional person, or is open" in compact and "no set of 12 reached $0.85B each" in compact, compact
     got = node_engine(f"(() => {{ const r = E.run({{...{DEFAULTS}, wh: 'compact'}}); return Object.fromEntries([...r.per[1].values()].map((p) => [P.keys[p.k], p.usd])); }})()")
     if got is None:
         return
     with gzip.open(os.path.join(pdash.RESULTS, "wh", "2026-12-09", "compact", "wh_ledger.csv.gz"), "rt", encoding="utf-8", newline="") as f:
         who = {r["ZIP"]: r["TERRITORY"] for r in csv.DictReader(f)}
-    gone = {w: collections.Counter() for w in ("no state", "Hawaii", "Wells NJ")}
+    gone = {w: collections.Counter() for w in ("no state", "HI", "PR", "Wells NJ")}
     for r in base_cells():
         k, d = who.get(r["ZIP_CODE"]), r["NEW_DIST"]
-        w = None if k is None or d not in ("WH", "WELLS WH") else "Hawaii" if off(r["ZIP_CODE"]) == "HI" else "no state" if not r["STATE"] else "Wells NJ" if d == "WELLS WH" and r["STATE"] == "NJ" else None
+        w = None if k is None or d not in ("WH", "WELLS WH") else off(r["ZIP_CODE"]) if off(r["ZIP_CODE"]) else "no state" if not r["STATE"] else "Wells NJ" if d == "WELLS WH" and r["STATE"] == "NJ" else None
         if w:
             gone[w][k] += float(r["MM_OPP"] or 0)
     assert set(got) == set(usd) and all(abs(usd[k] - got[k] - sum(g[k] for g in gone.values())) < 1.0 for k in usd), {k: (usd[k], got[k], [g[k] for g in gone.values()]) for k in usd}
     assert round(got["R131"] / 1e6, 1) == 710.0 and round(gone["no state"]["R131"] / 1e6, 1) == 138.5, (got["R131"], gone)
     parts = {w: sum(g.values()) for w, g in gone.items()}
-    assert parts["no state"] + parts["Hawaii"] > 0.9 * sum(parts.values()) > 1e8, parts
+    assert parts["no state"] + parts["HI"] + parts["PR"] > 0.9 * sum(parts.values()) > 1e8, parts
 
 
 def test_how_dollars_are_assigned_is_this_pages_rule_and_the_channel_rule_tables():
@@ -2090,7 +2096,7 @@ def test_a_rebuild_keeps_the_source_pages_made_up_list_and_products():
             fake_dashboard(os.path.join(tmp, "dashboard.html"), products, made_up, {"k": [0, 1], "z": [0, 1], "v": [12, 3]})
             data = page_json(pdash.rebuild(tmp, sm.load_geo(None, GEO)))
         assert data["products"] == products and data["madeUp"] == made_up, (data["products"], data["madeUp"])
-        assert data["sold"][data["zips"].index("90001")] == "1" and data["sold"].count("0") == len(data["zips"]) - 1 and [o["sales"] for o in data["offMap"]] == [3, 0] and data["salesNoKey"] == 9, "the Sales colours from the source page's sales, no Snowflake"
+        assert data["sold"][data["zips"].index("90001")] == "1" and data["sold"].count("0") == len(data["zips"]) - 1 and [o["sales"] for o in data["offMap"]] == [3, 0, 0] and data["salesNoKey"] == 9, "the Sales colours from the source page's sales, no Snowflake"
 
 
 def test_the_sales_note_says_made_up_or_actual_and_names_the_products_it_was_given():
