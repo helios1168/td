@@ -633,9 +633,9 @@ def test_the_filter_row_and_the_decisions_panel_are_the_same_choices():
 
 
 def held_by(P, names, z, ch):
-    """Who holds the page's ZIP in the channel today, as the hover text names them, from the page's data."""
+    """Who holds the page's ZIP in the channel today, with their company, as the hover text names them, from the page's data."""
     k = sorted({k for f in P["firms"] for h in [P["today"][f][ch][z]] if h >= 0 for k in P["sets"][h]})
-    return " and ".join(names.get(P["keys"][i], P["keys"][i]).replace("Ann ", "") for i in k)
+    return ", ".join(f'{names.get(P["keys"][i], P["keys"][i]).replace("Ann ", "")} ({P["firm"][P["keys"][i]]})' for i in k)
 
 
 def test_the_hover_text_on_all_is_a_line_a_channel_and_the_dollars_of_all_channels():
@@ -677,6 +677,28 @@ def test_a_click_on_all_goes_to_the_person_on_their_tab_or_to_the_state():
     (x, y), = page_.in_chromium(got[1], "--hash=tab=ALL", f"--dump=window.planTest.at({next(s['pt'] for s in P['states'] if s['id'] == 'PA')})")
     there, = page_.in_chromium(got[1], "--hash=tab=ALL", f"--mouse={round(x)},{round(y)},click", d)
     assert there["hash"] == "#tab=ALL&area=PA" and there["head"] == "Pennsylvania: All wholesalers", there
+
+
+def test_current_shows_both_companies_on_one_map_or_one_of_them():
+    """Current opens on Both: a ZIP one person holds today has their colour, one held by two or more is dark, white no one, worked out here from the page's data on each tab; CRBG and EQH show that company's people.  The hover text names the
+    holders of both, with their company, whichever is on the map; so does the table: it is the same under the three buttons."""
+    got = pages()
+    if got is None:
+        return
+    _, path, names, _ = got
+    P = page_.page_data(path)
+    d = "--dump=({col: window.planTest.col()[0], cmp: document.querySelector('#cmp').innerHTML, on: document.querySelector('#holders [aria-pressed=true]').textContent, legend: [...document.querySelectorAll('#legend .key')].map((e) => e.textContent)})"
+    views = [(t, f) for t in P["channels"] for f in ("both", "CRBG", "EQH")]
+    seen = page_.in_chromium(path, *[s for t, f in views for s in (f"--hash=mode=today&tab={t}" + (f"&firm={f}" if f != "both" else ""), d)])
+    at = lambda t, f, z: sorted({k for x in P["firms"] if f in ("both", x) for h in [P["today"][x][t][z]] if h >= 0 for k in P["sets"][h]})
+    for (t, f), v in zip(views, seen):
+        held = [at(t, f, z) for z in range(P["nShape"])]
+        assert v["col"] == [None if not h else P["colour"][t][h[0]] if len(h) == 1 else "#20113E" for h in held] and v["on"] == {"both": "Both"}.get(f, f), (t, f, collections.Counter(map(len, held)))
+        assert v["legend"] == ["One colour per person", "Held by two or more", "No one holds it, or no ZIP"], v["legend"]
+    assert all(v["cmp"] == seen[3 * (i // 3)]["cmp"] for i, v in enumerate(seen)) and len({v["cmp"] for v in seen}) == 3
+    zs = [next(z for z in range(P["nShape"]) if len(at("REGIONAL", "both", z)) == n) for n in (1, 2, 3)]
+    for tips in page_.in_chromium(path, *[s for h in ("mode=today", "mode=today&firm=EQH", "") for s in (f"--hash=tab=REGIONAL&{h}", "--dump=%s.map((z) => window.planTest.tip(z))" % json.dumps(zs))]):
+        assert [re.search("<p>Current: (.*?)</p>", t).group(1) for t in tips] == [held_by(P, names, z, "REGIONAL") for z in zs] and "(CRBG)" in tips[2] and "(EQH)" in tips[2], tips
 
 
 def hand_pages(d, run, res, sales):
@@ -745,23 +767,23 @@ def test_a_person_whose_channel_changes_has_a_line_to_what_they_hold_today():
 
 
 def test_what_the_page_does_not_have_and_a_hash_that_asks_for_it_falls_back():
-    """No Compare, Changes only, Labels, Colour by, filter, impact, side list, footer or old codes on screen; a hash for one is the default, a WH plan that is not there is said, a state is an area.  CRBG | EQH is on the
-    Current map only and opens on CRBG; there is no Both.  Current shows people of the plan only: whoever else holds ZIPs is a count, never a name."""
+    """No Compare, Changes only, Labels, Colour by, filter, impact, side list, footer or old codes on screen; a hash for one is the default, a WH plan that is not there is said, a state is an area.  Both | CRBG | EQH is on the
+    Current map only and opens on Both (owner, 2026-12-24: "the combined crbg and eqh view on one map"); an old link to one company still opens it.  Current shows people of the plan only: whoever else holds ZIPs is a count, never a name."""
     got = pages()
     if got is None:
         return
     P = page_.page_data(got[1])
     shown = ("--dump=({view: %s, ids: ['chgseg', 'labseg', 'by', 'c-filter', 'chips', 'impact', 'howto', 'side-body', 'names-note', 'rule', 'foot', 'w2'].filter((i) => { const e = document.getElementById(i); return e && e.getClientRects().length > 0; }),"
              " text: document.body.innerText, tabs: [...document.querySelectorAll('#tabs button')].map((b) => b.textContent), modes: [...document.querySelectorAll('#mode button')].map((b) => b.textContent)})" % VIEW)
-    fresh, asked, state, today, eqh, both = page_.in_chromium(got[1], shown, "--hash=mode=compare&chg=1&by=sales&who=R47&lab=0&wh=b12w", shown, "--hash=sel=st:TX", shown, "--hash=mode=today&tab=REGIONAL", shown, "--hash=mode=today&tab=REGIONAL&firm=EQH", shown, "--hash=mode=today&firm=both", shown)
-    for v in (fresh, asked, state, today, eqh, both):
+    fresh, asked, state, today, eqh, both, neither, crbg = page_.in_chromium(got[1], shown, "--hash=mode=compare&chg=1&by=sales&who=R47&lab=0&wh=b12w", shown, "--hash=sel=st:TX", shown, "--hash=mode=today&tab=REGIONAL", shown, "--hash=mode=today&tab=REGIONAL&firm=EQH", shown, "--hash=mode=today&firm=both", shown, "--hash=mode=today&firm=neither", shown, "--hash=mode=today&firm=CRBG", shown)
+    for v in (fresh, asked, state, today, eqh, both, neither, crbg):
         assert v["ids"] == [] and v["tabs"] == ["National", "WH", "Regional", "All"] and v["modes"] == ["Current", "New"], v["ids"]
         assert not [w for w in ("Compare", "Changes only", "Labels", "Colour by", "Impact", "CA1_R105R", "b12w", "In band") if w in v["text"]]
     assert (fresh["view"]["tab"], fresh["view"]["mode"], fresh["view"]["hash"], fresh["view"]["title"]) == ("National", "New", "", "WIFI Scenarios: National, new") and fresh["view"]["firm"] is None, fresh["view"]
     assert asked["view"] == {**fresh["view"], "said": "The linked WH plan is no longer on this page; showing WH12-CA"}, asked["view"]
     assert state["view"]["hash"] == "#area=TX" and state["view"]["head"] == "Texas: National wholesalers", state["view"]
-    assert today["view"]["firm"] == "Wholesalers of:CRBGEQH" and "Held by two or more" in today["view"]["legend"] and eqh["view"]["hash"].endswith("firm=EQH") and eqh["view"]["zips"] != today["view"]["zips"], (today["view"], eqh["view"])
-    assert both["view"]["hash"] == "#mode=today", both["view"]["hash"]
+    assert today["view"]["firm"] == "Wholesalers of:BothCRBGEQH" and "Held by two or more" in today["view"]["legend"] and eqh["view"]["hash"].endswith("firm=EQH") and eqh["view"]["zips"] != today["view"]["zips"], (today["view"], eqh["view"])
+    assert both["view"] == neither["view"] and both["view"]["hash"] == "#mode=today" and crbg["view"]["hash"] == "#mode=today&firm=CRBG" and crbg["view"]["zips"] < both["view"]["zips"], (both["view"], neither["view"], crbg["view"])
     roles = node_simple("(() => { const E = makeEngine(P); return [...E.run(E.defaults()).per[2].keys()].map((k) => P.keys[k]); })()", P)
     held = {P["keys"][k] for f in P["firms"] for h in P["today"][f]["REGIONAL"] if h >= 0 for k in P["sets"][h]}
     off = held - set(roles)

@@ -482,12 +482,12 @@ const nameOf = (v) => P.areas.some((a) => a.id === v) ? v : statesOf(v).map((s) 
 const ALL_STATES = [...ST.keys()];
 
 // ---- state: the URL hash, only what differs from the default
-const DEF = {tab: 'NATIONAL', mode: 'plan', firm: P.firms[0], sel: '', area: '', who: '', chg: '', by: '', lab: '', ...Object.fromEntries(P.groups.map((g) => [g.id, g.default]))};
+const DEF = {tab: 'NATIONAL', mode: 'plan', firm: SIMPLE ? 'both' : P.firms[0], sel: '', area: '', who: '', chg: '', by: '', lab: '', ...Object.fromEntries(P.groups.map((g) => [g.id, g.default]))};
 const S = {...DEF};
 const VALID = {tab: (v) => TABS.includes(v), firm: (v) => v === 'both' || P.firms.includes(v), mode: (v) => ['plan', 'today', 'compare'].includes(v),
   sel: (v) => v === '' || P.keys.includes(v) || /^st:[A-Z]{2}$/.test(v) && SIX.has(v.slice(3)), area: (v) => v === '' || P.areas.some((a) => a.id === v) || TOGETHER.includes(v) || SIX.has(v), who: (v) => typeof v === 'string', chg: (v) => v === '' || v === '1', by: (v) => v === '' || v === 'sales' && P.sold !== '', lab: (v) => v === '' || v === '0' || v === '1',
   ...Object.fromEntries(P.groups.map((g) => [g.id, (v) => g.options.some((o) => o.id === v && !o.off)]))};
-if (SIMPLE) Object.assign(VALID, {firm: (v) => P.firms.includes(v), mode: (v) => MODES.some(([m]) => m === v), sel: (v) => v === '' || P.keys.includes(v), who: () => false, chg: () => false, by: () => false, lab: () => false});       // what the simple page does not have falls back
+if (SIMPLE) Object.assign(VALID, {mode: (v) => MODES.some(([m]) => m === v), sel: (v) => v === '' || P.keys.includes(v), who: () => false, chg: () => false, by: () => false, lab: () => false});       // what the simple page does not have falls back
 const cleanWho = (v) => [...new Set(String(v).split(',').map((k) => P.keys.indexOf(k)).filter((i) => i >= 0))].sort((a, b) => a - b).map((i) => P.keys[i]).join(',');       // the picked people's keys, in key order, the unknown ones gone
 const whoSet = () => new Set(S.who ? S.who.split(',').map((k) => P.keys.indexOf(k)) : []);
 let NOTE = '';                                  // what the last choice took out of the wholesaler filter, or a link's WH plan that is not here
@@ -696,7 +696,7 @@ function tipOf(z, kind, v) {
   const ci = CI(), s = P.zst[z], where = s >= 0 ? ', ' + ST[s].name : '';
   if (SIMPLE) {
     const [word, r] = kind === 'today' ? ['Current', BASE] : ['New', NOW], usd = (a, b) => money((ci < 0 ? [0, 1, 2] : [ci]).reduce((x, i) => x + a[i][z] + b[i][z], 0));       // the figures of the view on screen
-    const held = (i) => (E.holdersOf('both', i)[z] || []).map((k) => esc(label(k))).join(' and '), has = (i) => { const o = NOW.own[i][z]; return o >= 0 ? esc(label(o)) : o === SHARED ? 'shared, not yet split' : E.isOpen(NOW, i, z) ? 'open' : ''; };
+    const held = (i) => [...E.holdersOf('both', i)[z] || []].sort((a, b) => a - b).map((k) => `${esc(label(k))} (${P.firm[P.keys[k]]})`).join(', '), has = (i) => { const o = NOW.own[i][z]; return o >= 0 ? esc(label(o)) : o === SHARED ? 'shared, not yet split' : E.isOpen(NOW, i, z) ? 'open' : ''; };
     const lines = ci >= 0 ? `<p>Current: ${held(ci) || 'no one'}</p><p>New: ${has(ci) || 'no one'}</p>` : CHS.map((c, i) => [c, kind === 'today' ? held(i) : has(i)]).filter(([, t]) => t).map(([c, t]) => `<p>${CH_TAB[c]}: ${t}</p>`).join('') || `<p>${kind === 'today' ? 'No one holds it' : 'No one has it'}</p>`;
     return `<h3>ZIP ${P.zips[z]}${esc(where)}</h3>${lines}<p class="sub">In ${word}${ci < 0 ? ', all channels: ' : `: ${CH_TAB[S.tab]} `}opportunity ${usd(r.usd, r.openNat)}${r.sal ? `, sales ${usd(r.sal, r.salOpen)}` : ''}</p>`;
   }
@@ -1142,7 +1142,7 @@ function renderLayout() {
   $('by').innerHTML = `<span class="sub">Colour by:</span><span class="seg light" role="group" aria-label="Colour the map by">${[['', 'People'], ['sales', 'Sales']].map(([v, t]) => `<button type="button" data-go="by=${v}${v ? '&chg=' : ''}" aria-pressed="${S.by === v}"${v && no ? ` disabled title="${no}"` : ''}>${t}</button>`).join('')}</span>${no ? `<span class="sub">${no}&nbsp;</span>` : ''}`;
   const h = $('holders');                       // the firm switch, on the map it changes: Today's, Compare's left one, and Changes only (its types)
   h.hidden = ONE || !(chgOn() || S.tab !== 'ALL' && S.mode !== 'plan');
-  h.innerHTML = `<span class="sub">${SIMPLE ? 'Wholesalers of:' : "Map shows today's holders from:"}</span><span class="seg light" role="group" aria-label="Firm whose holders the map shows today">${(SIMPLE ? P.firms : [...P.firms, 'both']).map((f) => `<button type="button" data-go="firm=${f}" aria-pressed="${f === S.firm}">${f === 'both' ? 'Both' : f}</button>`).join('')}</span>`;
+  h.innerHTML = `<span class="sub">${SIMPLE ? 'Wholesalers of:' : "Map shows today's holders from:"}</span><span class="seg light" role="group" aria-label="Firm whose holders the map shows today">${(SIMPLE ? ['both', ...P.firms] : [...P.firms, 'both']).map((f) => `<button type="button" data-go="firm=${f}" aria-pressed="${f === S.firm}">${f === 'both' ? 'Both' : f}</button>`).join('')}</span>`;
 }
 
 // ---- Impact of this choice: every tab shows what the choices away from the suggested ones change in all channels, so nobody has to click across tabs to see the whole picture
@@ -1246,7 +1246,7 @@ function renderNotes() {
       <dt>Gained, Lost</dt><dd>New less Kept; Current less Kept.</dd><dt>Net</dt><dd>New less Current.</dd>
       <dt>Another channel</dt><dd>Under “Gained from” and “Lost to”: $ that change channel under the choices, not hands: mostly wirehouse $, which a WH territory takes from regional and a ZIP outside every WH territory leaves to regional. With 0 ZIPs, the person keeps the ZIPs and only those $ move.</dd>
       <dt>ZIPs</dt><dd>Every ZIP held or given, with $ or not, also the buildings and PO boxes that have no area of their own on the map.</dd></dl>
-    <h3>The map</h3><p>Current shows the wholesalers of one company at a time; the table and a person's numbers have both. A ZIP is white in New when it has no opportunity in this channel and no one there has it (another channel can cover it, or only sales are there), and in Current when no one of the company holds it. Land with no ZIP takes the colour of the ZIP beside it, to look at only: it is in no number. Lakes and the largest empty areas stay white, and so does a ZIP with open sales and no open opportunity.</p>
+    <h3>The map</h3><p>Current shows the people of both companies on one map, or of one; the table and a person's numbers always have both. A ZIP that two or more of them hold is dark. A ZIP is white in New when it has no opportunity in this channel and no one there has it (another channel can cover it, or only sales are there), and in Current when no one holds it. Land with no ZIP takes the colour of the ZIP beside it, to look at only: it is in no number. Lakes and the largest empty areas stay white, and so does a ZIP with open sales and no open opportunity.</p>
     <p><b>All</b> puts the three channels together. A ZIP has the colour of its biggest change: open in any channel, else shared, else transition, else contested, else uncontested; New is under the choices on this page, Current is the starting list of people and their states, before any choice. A ZIP can be in several channels, so the Total has no ZIP count; a $ is in one channel only, so the $ add up.</p>
     <h3>Which channel a $ is in</h3>${RULE_HTML}${NOW.wh.outside > 0.5 ? `<p>Under these choices ${money(NOW.wh.outside)} of wirehouse $ is outside the WH territories: it is with regional, or open.</p>` : ''}
     <h3>Opportunity and sales</h3><p>Opportunity is the ${esc(P.est)} estimate. Sales are all 2025 sales in the ZIPs, whoever sold them, put in a channel by the same rule: they are not the person's own sales. ${sal ? `They are ${MADE_UP ? '<b>MADE UP, not real sales</b>' : 'actual sales'}, ${esc(P.products || 'products not recorded')}.` : 'This file has no sales by channel: n/a is not 0.'}</p>
