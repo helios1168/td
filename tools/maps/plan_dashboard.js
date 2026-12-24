@@ -4,7 +4,7 @@
 // (national, WH, regional) and All; Today colours a ZIP by who holds it now, Plan by who owns it under the choices, Compare puts the two side by side for an area; All colours
 // each ZIP by its biggest change over the three channels (07's classes).  Colour by Sales puts whose sellers sell in each ZIP over any of them.  Decisions and open items (P.decisions, P.openItems) is the side's first panel.
 // A person is an index into P.keys; on screen a person is a last name (fill, short).
-// Two pages are made of this file: plan.html, the owner's, and wifi_scenarios.html, the simple one for a reader (P.simple: SIMPLE below), with plan_simple.js's tables, this file's engine and map, and nothing else.
+// Two pages are made of this file: plan.html, the owner's, and wifi_scenarios.html, the simple one for a reader (P.simple: SIMPLE below), with plan_simple.js's tables, this file's engine and map, and nothing else.  That one shows the people of P.inPlan only, and no map of it is coloured by company: by Sales a ZIP is the person's who sold the most there.
 const $ = (id) => document.getElementById(id);
 
 // <engine> pure: no document, no window; tests/test_plan_dashboard.py runs this text under node on the page's data

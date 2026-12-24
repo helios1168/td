@@ -2422,3 +2422,20 @@ Session readings, not the owner's words:
 - **Current** is what a person holds today at either company, under the scenario's own assignment; the map of Current shows one company at a time, CRBG first.
 - **White land on the simple page's map.** `solid.solid` leaves a connected piece of land with no ZIP of 10,000 km2 or more white, to keep the lakes out. In the West such pieces are land: 47% of Nevada, 44% of Utah, 18% of California, 16% of Oregon and 15% of Wyoming stay white, against 4% of Texas. Not changed; the owner has not been asked.
 - Nothing here was run on the owner's sales: the figures were checked on made-up ones.
+
+### 2026-12-24: the simple page gets All, the filter row, both companies on one map, the people of the plan only, and own sales (tools/maps/plan_dashboard.*, plan_simple.*, #153)
+
+Owner, 2026-12-24: "for the simple view we still want to be able to see the all channel view (with legends denoting colors). we want the same dropdown filter for regions or states with open questions. we want the combined crbg and eqh view on one map as that is primarily how we'll make decisions. And we also want the sales piece as that is of the up most inportance"
+
+Owner, 2026-12-24: "we only want to see the shortlisted people and that's it"
+
+Owner, 2026-12-24: "the maps should always be colored by person - not company"
+
+Owner, 2026-12-24, asked whether the file to share can show each shortlisted person's own sales: "yes it should show each person's own sales"
+
+Session readings, not the owner's words (they replace the 2026-12-23 readings on the same points):
+- **The people** are one fixed set, whatever the choices: everyone with a role in any channel under at least one option on the page (`for_sharing`, `inPlan`). On the 2026-12-08 run 52, seats with no name yet included. ZIPs held today by one of them and by two or more: regional 29 people, 26,820 and 4,823; national 10, 8,593 and 398; WH 6, 11,995 and 0. `territory_today.csv`'s KEPT, less R13, has 28 regionals (27,424 and 4,217): the one more is R36, who has a role only under NJR-{R36}.
+- **`wifi_scenarios.html` has no one else's name and no one else's sales by seller.** Other people's ZIPs are white in Current, and "People not in the plan" under "Gained from". `plan.html` keeps everybody.
+- **All** is by class (07's, `allCls`), in New and in Current: the one view not by person.
+- **Two sales numbers on the simple page.** "Sales in their ZIPs" are all 2025 sales in the ZIPs, whoever sold them, in the tab's channel. "Own sales" are the person's own, of every firm type: they have no channel, so the Sales map is the same in Current and in New.
+- Nothing here was run on the owner's sales: the figures were checked on made-up ones.
