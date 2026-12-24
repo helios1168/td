@@ -8,7 +8,7 @@ and the option ledgers tracked in results/.  The page's engine (plan_dashboard.j
   - the All tab's classes (07's, the plan's owner for the assignee) tie to gap_cell.csv's CLASS for CA1_R105R with the choices off, per channel and state by state;
     a choice's name is area + what changes with {R<n>} key placeholders that the page fills with last names (the key where there is no name, the first initial where two share one);
     no name is in a committed file; Compare's today $ is the Today view's $; the footnote maps the old codes;
-  - nothing but plan.html is written, names are in it only when given and no sales anywhere; the page opens in headless Chromium, asks for nothing online,
+  - nothing but plan.html and the simple page beside it (wifi_scenarios.html: tests/test_plan_simple.py) is written, names are in it only when given and no sales anywhere; the page opens in headless Chromium, asks for nothing online,
     shows names, and plan.html of a finished run's folder is built from the names of its dashboard.html (and `--rebuild` on the CLI writes it).
   - the bottom table of every view (#153, owner 2026-12-09): the wholesalers with $ in the area, today and under the plan, tie to the area's channel $; a person with no $ there is absent; All lists the
     three channels; the filter, the zoom-out controls and the title are tried in Chromium; "Changes only" gives each (ZIP, channel) one type from today's holders and the plan's owner, and its
@@ -34,6 +34,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import types
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -75,6 +76,16 @@ def have_geo():
 
 
 _CACHE = {}
+
+
+@functools.lru_cache(maxsize=None)
+def geo_():
+    return sm.load_geo(None, GEO)
+
+
+# The simple page's filled shapes take 17 s for the country: worked out once, for the one set of shapes (GEO) every build here is on (tests/test_solid.py tests them)
+_filled = functools.lru_cache(maxsize=None)(lambda real=pdash.solid.solid: real(geo_()))
+pdash.solid = types.SimpleNamespace(solid=lambda geo: _filled())
 
 
 def core():
@@ -634,7 +645,7 @@ def tmp_results():
 
 
 def build_plan(d, names=None, results=None, sales=None, products="", made_up=()):
-    geo = sm.load_geo(None, GEO)
+    geo = geo_()
     return pdash.build(geo, RUN, os.path.join(d, "plan.html"), names, "run_2026-12-08", results, sales, products, made_up)
 
 
@@ -651,20 +662,20 @@ def made_up_sales():
     return _CACHE["sales"]
 
 
-def test_only_plan_html_is_written_names_and_sales_only_when_given():
-    """No names or sales in any file but plan.html: a build writes that one file (no side file left), without names the page has none and the made-up names are in it
+def test_only_the_two_pages_are_written_names_and_sales_only_when_given():
+    """No names or sales in any file but plan.html and wifi_scenarios.html: a build writes those two (no side file left), without names the page has none and the made-up names are in it
     only when given; sales likewise (the page has none of them without; with made-up ones it has them in its data only); it is under 15 MB and holds no http(s) URL outside the vendored library and its licence."""
     if not have_geo():
         return
     with built() as (d, path):
-        assert os.listdir(d) == ["plan.html"], os.listdir(d)
+        assert sorted(os.listdir(d)) == ["plan.html", "wifi_scenarios.html"], os.listdir(d)
         bare = open(path, encoding="utf-8").read()
         assert not any(n in bare for n in NAMES.values()) and '"names":{}' in bare
         bare_data = json.loads(re.search(r'<script type="application/json" id="data">(.*?)</script>', bare, re.S).group(1))
         assert bare_data["sales"] == {"k": [], "z": [], "v": []} and bare_data["salesOff"] == 0 and bare_data["salesNoKey"] == 0, "no sales given, none on the page"
     sales = made_up_sales()
     with built(NAMES, sales) as (d, path):
-        assert os.listdir(d) == ["plan.html"], os.listdir(d)
+        assert sorted(os.listdir(d)) == ["plan.html", "wifi_scenarios.html"], os.listdir(d)
         page = open(path, encoding="utf-8").read()
         size = os.path.getsize(path)
     assert all(n in page for n in NAMES.values()) and '"names":{"R11":"Bo Qbirchz","R47":"Ann Qalderz"}' in page
@@ -784,9 +795,11 @@ def test_plan_html_is_built_from_a_finished_runs_folder_with_the_names_of_its_da
         finally:
             sm.MAPS_DIR, sm.GEO_DIR = saved
         assert sorted(os.listdir(old)) == ["gap_cell.csv", "gap_person.csv", "territory_today.csv"], os.listdir(old)
-        assert sorted(os.listdir(new)) == ["dashboard.html", "gap_cell.csv", "gap_person.csv", "plan.html", "territory_today.csv"], os.listdir(new)
+        assert sorted(os.listdir(new)) == ["dashboard.html", "gap_cell.csv", "gap_person.csv", "plan.html", "territory_today.csv", "wifi_scenarios.html"], os.listdir(new)
         assert open(os.path.join(new, "dashboard.html"), "rb").read() == before
-        assert os.path.abspath(os.path.join(new, "plan.html")) in out.getvalue() and "no Snowflake" in out.getvalue(), out.getvalue()
+        lines = out.getvalue().splitlines()                                                       # both full paths, and whose each is
+        assert len(lines) == 2 and lines[0].startswith(os.path.abspath(os.path.join(new, "plan.html")) + ": ") and "for you, the detailed page" in lines[0] and "no Snowflake" in lines[0], lines
+        assert lines[1].startswith(os.path.abspath(os.path.join(new, "wifi_scenarios.html")) + ": ") and "to share inside the company, the simple page" in lines[1], lines
         page = open(os.path.join(new, "plan.html"), encoding="utf-8").read()
         assert '"names":{"R11":"Bo Qbirchz","R47":"Ann Qalderz"}' in page and "run_2026-12-08" in page
         assert os.path.getsize(os.path.join(new, "plan.html")) < dash.MAX_BYTES
@@ -872,7 +885,8 @@ seats within miles wirehouse goes older plan with name some are very large runs 
 nationals who regionals ones fills covers it jersey hawaii alaska southern layout proposed on stakeholder call its lists dallas moves splitting decision east bay overlaps advisor level sales data client firm chase wells keeping
 relationships worth extra complexity by coverage is zip seat puerto rico
 those designed dec hold this page can differ mostly because in zips s here record
-""".split())      # the last line: the words of the WH plans' descriptions, and the decisions' and open items', plain English
+smaller cover many states have
+""".split())      # the last lines: the words of the WH plans' descriptions, and the decisions' and open items', plain English
 CODE_TOKENS = {"b", "bprime", "c", "njn", "njr", "w"}                  # the option codes' letters (B, B', C, NJN, NJR, b12w, c12w): named, not a pattern that lets any short word through
 
 
@@ -881,7 +895,7 @@ def test_no_name_is_in_a_committed_file_only_key_placeholders():
     list on purpose).  The page's last names come from the owner's run at build time, never from the repo."""
     p = core()
     texts = [g["label"] for g in p["groups"]] + [t for g in p["groups"] for o in g["options"] for t in (o["name"], o["desc"], o["old"])] + [c for c, n in p["oldCodes"]] + [n for c, n in p["oldCodes"]] \
-        + [a["id"] for a in p["areas"]] + [t for n, d, _ in pdash.WH_VARIANTS.values() for t in (n, d)] \
+        + [a["id"] for a in p["areas"]] + [t for n, d, _ in pdash.WH_VARIANTS.values() for t in (n, d)] + list(pdash.SHORT.values()) \
         + [q for q, *_ in pdash.DECISIONS] + [t for i in pdash.OPEN_ITEMS for t in i[:2]]         # the table's plans too, before their folders exist (compact)
     def unknown_words(ts):
         words = {w.lower() for t in ts for w in re.findall(r"[A-Za-z]+", re.sub(r"\{R\d+\}", " ", t))}
@@ -891,7 +905,7 @@ def test_no_name_is_in_a_committed_file_only_key_placeholders():
     assert all(re.fullmatch(r"R\d+", k) for k in re.findall(r"\{(\w+)\}", " ".join(texts))), "a placeholder is a key"
     leaks = lambda text: [w for n in NAME_CASES.values() for w in re.findall(r"Q\w*z", n, re.I) if w in text]
     assert leaks("x Qalderz y") == ["Qalderz"]                                                                    # negative case: a name in a file is caught
-    for f in ("plan_dashboard.py", "plan_dashboard.js", "plan_dashboard.css", "plan_dashboard.html"):
+    for f in ("plan_dashboard.py", "plan_dashboard.js", "plan_dashboard.css", "plan_dashboard.html", "plan_simple.js", "plan_simple.css"):
         text = (ROOT / "tools" / "maps" / f).read_text(encoding="utf-8")
         assert not leaks(text), f                                                                                 # the made-up names of the tests are not in the page's source either
 
@@ -1516,7 +1530,7 @@ def test_find_on_a_zip_with_no_area_on_the_map_says_its_state_and_who_has_it_and
             os.symlink(os.path.join(RUN, f), os.path.join(tmp, f))
         with open(os.path.join(RUN, "territory_today.csv"), encoding="utf-8-sig") as f, open(os.path.join(tmp, "territory_today.csv"), "w", encoding="utf-8") as out:
             out.writelines(line for line in f if ",10055," not in line)
-        page = pdash.build(sm.load_geo(None, GEO), tmp, os.path.join(tmp, "plan.html"), NAMES, "run", res)
+        page = pdash.build(geo_(), tmp, os.path.join(tmp, "plan.html"), NAMES, "run", res)
         gone, = in_chromium(page, "--hash=tab=WH", FIND("10055"), "--hash=tab=WH", d)
         said, = in_chromium(page, FIND("10055"), d)
     assert "in ZIPs with no state $101.4MM" in gone["foot"] and "in WH territories + $88.3MM in ZIPs with no state" in gone["foot"] and "+ $88.3MM in ZIPs with no state" in gone["whtot"], gone
@@ -2368,7 +2382,7 @@ def test_a_rebuild_keeps_the_source_pages_made_up_list_and_products():
             for f in ("gap_cell.csv", "gap_person.csv", "territory_today.csv"):
                 os.symlink(os.path.join(RUN, f), os.path.join(tmp, f))
             fake_dashboard(os.path.join(tmp, "dashboard.html"), products, made_up, {"k": [0, 1], "z": [0, 1], "v": [12, 3]})
-            data = page_json(pdash.rebuild(tmp, sm.load_geo(None, GEO)))
+            data = page_json(pdash.rebuild(tmp, geo_()))
         assert data["products"] == products and data["madeUp"] == made_up, (data["products"], data["madeUp"])
         assert data["sold"][data["zips"].index("90001")] == "1" and data["sold"].count("0") == len(data["zips"]) - 1 and [o["sales"] for o in data["offMap"]] == [3, 0, 0] and data["salesNoKey"] == 9, "the Sales colours from the source page's sales, no Snowflake"
 
@@ -2476,7 +2490,7 @@ def test_a_persons_label_is_on_their_own_zips_or_beside_them_with_a_line_never_o
     owns = node_engine(f"['c12w', 'compact'].map((wh) => E.run({{...{DEFAULTS}, wh}}).own.map((a) => [...a]))", page=p)
     if owns is None:
         return
-    geo = sm.load_geo(None, GEO)
+    geo = geo_()
     shapes = dash.lonlat(geo.zips[z] for z in p["zips"][:p["nShape"]])
     tree, seen, shown = shapely.STRtree(shapes), 0, {}
     assert len(got) == len(views)
