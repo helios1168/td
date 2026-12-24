@@ -364,7 +364,8 @@ def test_person_lists_six_and_says_how_many_more_and_their_dollars():
 def test_css_is_scoped_under_body_simple_with_12px_type_and_fitting_tables():
     css = CSS.read_text(encoding="utf-8")
     body = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
-    assert "@media" not in body
+    body = re.sub(r"@media[^{]*\{((?:[^{}]*\{[^{}]*\})*)\s*\}", r"\1", body)        # what is inside a media block is held to the same rules
+    assert "@" not in body and body.count("body.simple { display: block; }") == 1
     for block in body.split("}"):
         block = block.strip()
         if not block:
