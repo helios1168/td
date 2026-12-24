@@ -347,7 +347,7 @@ def test_sales_by_channel_by_hand():
 def test_a_sales_zips_state_is_its_cells_else_the_one_recorded_anywhere_else_its_shapes_and_no_opportunity_moves():
     """BY HAND, on hand_made_run with more rows in territory_today.csv, a different power of 2 for each sale.  A ZIP on no other list is on the page, in the one state recorded for it in another scenario (10057) or with no role (10058),
     with its prefix's owner; one state recorded comes before the shape's (10003: Connecticut's two regionals share it); two are none, so the shape's (90002, 10998), else no state (10059); nothing recorded is no state (00802).  10998's
-    opportunity stays in no state.  10056 is Pennsylvania's, where nobody is assigned: its prefix's owners get the ZIP and no role in the state, so Pennsylvania's Chase $ stays open.  The sales by seller in a ZIP of no state are in no row and are said."""
+    opportunity stays in no state.  10056 is Pennsylvania's, where nobody is assigned: it is open, and Pennsylvania's Chase $ stays open.  The sales by seller in a ZIP of no state are in no row and are said."""
     rows = [("10057", "FI", 1), ("10058", "NATIONAL (CHASE)", 2), ("10056", "FI", 4), ("10059", "FI", 8), ("10003", "FI", 16), ("90002", "FI", 32), ("10998", "FI", 64), ("00802", "FI", 128)]
     with tempfile.TemporaryDirectory() as d:
         run, res, shapes = hand_made_run(d)
@@ -367,8 +367,47 @@ def test_a_sales_zips_state_is_its_cells_else_the_one_recorded_anywhere_else_its
     assert got["opp"] == before["opp"] and got["opp"][1] == 8 + 16 + 32 and got["opp"][2] >= 2 ** 20, (got["opp"], before["opp"])
     s, own = got["sales"], got["sales"]["own"]
     assert s["sal"] == [{"10058": 2}, {}, {"10057": 1, "10003": 16, "90002": 32, "10998": 64}, {"10056": 4}] and s["open"] == [{}, {}, {"10056": 4}], (s["sal"], s["open"])
-    assert {z: (own[0][z], own[2][z]) for z in ("10057", "10058", "10056", "10059", "10003", "90002", "10998", "00802")} == {"10057": ("R11", "R161"), "10058": ("R11", "R161"), "10056": ("R11", "R161"), "10059": (-1, -1),
+    assert {z: (own[0][z], own[2][z]) for z in ("10057", "10058", "10056", "10059", "10003", "90002", "10998", "00802")} == {"10057": ("R11", "R161"), "10058": ("R11", "R161"), "10056": (-2, -2), "10059": (-1, -1),
         "10003": ("R113", -3), "90002": (-2, "R38"), "10998": (-2, -2), "00802": (-1, -1)}, own
+
+
+def with_no_opportunity(d):
+    """hand_made_run with ZIPs of prefix 100 (R11's nationally, R161's regionally) that have no opportunity: 10056 (another scenario) and 10061 (R161's own territory today) in Pennsylvania, where neither has a role; 10057 in New York and 10063 in New Jersey,
+    where both have one, New Jersey's by 10997's opportunity alone.  Under N1 New York is R113's and nobody has New Jersey.  With a Chase $ and a bank $ in Pennsylvania, in nobody's ledger.  (run, results, shapes, the sales by ZIP and firm type)"""
+    run, res, shapes = hand_made_run(d)
+    with open(os.path.join(run, "gap_cell.csv"), "a", newline="") as f:
+        csv.writer(f).writerows([[pdash.BASE_SCENARIO, pdash.EST, "15001", "PA", dist, usd] for dist, usd in (("NATIONAL (CHASE)", 2 ** 20), ("FI", 2 ** 21))])
+    with open(os.path.join(run, "territory_today.csv"), "a", newline="") as f:
+        csv.writer(f).writerows([["OTHER", "CRBG", "R1", "Y", "WIFI", z, st, "FI"] for z, st in (("10056", "PA"), ("10057", "NY"), ("10063", "NJ"))] + [[pdash.BASE_SCENARIO, "CRBG", "R161", "Y", "WIFI", "10061", "PA", "FI"]])
+    with open(os.path.join(res, "ny", pdash.DATE, "N1_ledger.csv"), "w", newline="") as f:
+        csv.writer(f).writerows([["ZIP", "CHANNEL", "PERSON"], *([z, "NATIONAL", "R113"] for z in ("10001", "10002", "10003"))])
+    return run, res, shapes, [("10056", "FI", 4e6), ("10061", "FI", 1e6), ("10057", "FI", 2e6), ("10063", "NATIONAL (CHASE)", 8e6)]
+
+
+def test_a_zip_with_no_opportunity_is_its_prefixs_owners_only_where_they_have_a_role_and_gives_no_one_a_state():
+    """BY HAND (with_no_opportunity), under N2 and N1: who owns the four ZIPs, the states on the cards of their prefix's owners, whose the sales are; and the opportunity is, to the bit, that of the run without the four ZIPs."""
+    with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as d0:
+        run, res, shapes, sales = with_no_opportunity(d)
+        p, (run0, res0, *_) = pdash.core(run, STATES, shapes, res, zip_sales=sales), with_no_opportunity(d0)
+        path = os.path.join(run0, "territory_today.csv")
+        with open(path) as f:
+            lines = [t for t in f if not re.search("100(56|57|61|63)", t)]
+        with open(path, "w") as f:
+            f.writelines(lines)
+        without = pdash.core(run0, STATES, shapes, res0)
+    look = f"""['N2', 'N1'].map((n) => {{ const r = E.run({{...{DEFAULTS}, n}}), who = (o) => o >= 0 ? P.keys[o] : o, st = (ss) => ss.map((s) => P.states[s].id).join(' ');
+      return {{opp: [r.tot, r.noState, r.open, r.shared, r.unowned, r.wh, r.asg.map((a) => a.map((ks) => ks.map(who))), r.byState, r.per.map((m) => [...m.values()].map((x) => [who(x.k), x.usd, x.shared]))],
+        own: Object.fromEntries({json.dumps([z for z, *_ in sales])}.map((z) => [z, [0, 2].map((c) => who(r.own[c][P.zips.indexOf(z)]))])), cards: [[0, 'R11'], [0, 'R113'], [2, 'R161']].map(([c, k]) => {{ const x = r.per[c].get(P.keys.indexOf(k)); return x ? [st(x.states), st([...x.st.keys()].sort((a, b) => a - b))] : null; }}),
+        sold: r.sal && [0, 2].map((c) => {{ const m = {{}}; r.own[c].forEach((o, z) => {{ for (const v of [r.sal[c][z], r.salOpen[c][z]]) if (v) m[who(o)] = (m[who(o)] || 0) + v; }}); return m; }})}}; }})"""
+    got, before = node_engine(look, page=p), node_engine(look, page=without)
+    if got is None:
+        return
+    n2, n1 = got
+    assert n2["own"] == {"10056": [-2, -2], "10061": [-2, -2], "10057": ["R11", "R161"], "10063": ["R11", "R161"]}, n2["own"]
+    assert n1["own"] == {"10056": [-2, -2], "10061": [-2, -2], "10057": ["R113", "R161"], "10063": [-2, "R161"]}, n1["own"]
+    assert n2["cards"] == [["NJ NY"] * 2, ["NY"] * 2, ["NJ NY"] * 2] and n1["cards"] == [None, ["NY"] * 2, ["NJ NY"] * 2], (n2["cards"], n1["cards"])
+    assert n2["sold"] == [{"R11": 8e6}, {"R161": 2e6, "-2": 5e6}] and n1["sold"][1] == {"R161": 2e6 + 8e6, "-2": 5e6}, (n2["sold"], n1["sold"])      # (N1: New Jersey has no national, so its Chase sale is regional's)
+    assert [r["opp"] for r in got] == [r["opp"] for r in before] and n2["opp"][2] > 2 ** 20 + 2 ** 21, (n2["opp"], before[0]["opp"])
 
 
 def with_no_role(d):

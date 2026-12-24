@@ -539,6 +539,26 @@ def test_a_ledgers_zip_whose_owner_has_no_role_is_open_everywhere_on_both_pages(
     assert open_ == {"National": ["$4.20", "$12.00"], "Regional": ["$0.02", "$0.00"]}, open_
 
 
+def test_who_has_a_zip_with_sales_only_is_the_same_in_its_text_in_find_in_the_tables_and_in_about_the_numbers():
+    """BY HAND (page_.with_no_opportunity), Regional: Pennsylvania's 10056 and 10061, of R161's prefix, are open: in the text and Find of both pages, in R161's card (10061, theirs today, is lost to Open; New's sales are New York's $2MM), and with
+    their $5MM in "About the numbers".  10057, New York, is R161's in all of them.  R161's card on the detailed page has no Pennsylvania."""
+    if not page_.have_geo() or page_.chromium() is None:
+        return
+    with tempfile.TemporaryDirectory() as d:
+        run, res, _, sales = page_.with_no_opportunity(d)
+        (simple, P), (plan, Q) = hand_pages(d, run, res, sales)
+        at = lambda p: [TIPS(p, "10056", "10061", "10057"), *(s for z in ("10056", "10061", "10057") for s in ("--hash=tab=REGIONAL", page_.FIND(z), SAID))]
+        texts, *found, about = page_.in_chromium(simple, "--hash=tab=REGIONAL", *at(P), page_.CLICK("[data-notes]"), OPEN_ROWS)
+        detail, *there, card = page_.in_chromium(plan, "--hash=tab=REGIONAL", *at(Q), "--dump=document.querySelector('#side-body').innerText")
+    assert [re.search(r"\|New: ([^|]*)\|.*sales ([^|]*)", t).groups() for t, _ in texts] == [("open", "$4.0MM"), ("open", "$1.0MM"), ("R161", "$2.0MM")], texts
+    assert ["Open: nobody can cover it" in t for t, _ in detail] == [True, True, False] and "|R161|" in detail[2][0], detail
+    assert [f["hash"] for f in found] == ["#tab=REGIONAL&area=PA"] * 2 + ["#tab=REGIONAL&sel=R161"] and [" · New: open · " in f["said"] for f in found] == [True, True, False], found
+    assert [f["hash"] for f in there] == ["#tab=REGIONAL&sel=st:PA"] * 2 + ["#tab=REGIONAL&sel=R161"] and ["Open: nobody can cover it" in f["said"] for f in there] == [True, True, False], there
+    mine = re.sub(r"\s+", " ", found[2]["card"])
+    assert re.search(r"Sales \$1\.00 \$0\.00 \$2\.00 \$1\.00 \$2\.00 \$1\.00 ZIPs 1 0 (\d+) 1 \1 ", mine) and re.search(r"Lost to Person ZIPs Opp \$MM Open 1 \$0\.00$", mine.strip()), mine
+    assert about["Regional"][1] == "$5.00" and "New York" in card and "Pennsylvania" not in card, (about, card)
+
+
 def test_what_the_page_does_not_have_and_a_hash_that_asks_for_it_falls_back():
     """No menus over the map, Compare, All, Changes only, Labels, Colour by, filter, impact, side list, footer or old codes on screen; a hash for one is the default, a WH plan that is not there is said, a state is an area.  CRBG | EQH is on the
     Current map only and opens on CRBG; there is no Both.  Current shows people of the plan only: whoever else holds ZIPs is a count, never a name."""

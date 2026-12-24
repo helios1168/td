@@ -352,12 +352,14 @@ def core(folder, state_ids, shaped=None, results=None, sales=None, zip_sales=Non
     sst = [six.get(cstate.get(z) or (min(recorded[z]) if len(recorded[z]) == 1 else "") or shaped.get(z), -1) for z in zips]
     state = [s if s >= 0 else t for s, t in zip(sst, zst)]
     # A ZIP with no shape (a building, a PO box) that a California or NY/NJ/PA ledger does not hold goes to the owner (a person or OPEN) of the most ZIPs of its 3-digit prefix in that ledger and channel; a tie, or a
-    # prefix that is not there: not held, so open.  Not in a WH ledger: a ZIP it does not hold is outside the WH territories.
-    bare = collections.defaultdict(list)
+    # prefix that is not there: not held, so open.  Not in a WH ledger: a ZIP it does not hold is outside the WH territories.  With no opportunity cell (its sales or a territory bring it) it is that person's only if the
+    # ledger's other ZIPs give them the channel's role in its state (`late`, below), else open: it gives no one a state.
+    bare, late = collections.defaultdict(list), collections.defaultdict(list)
     for z in zips[len(drawn):]:
-        for s in {(ust if z in cstate else zst)[zix[z]], sst[zix[z]]} - {-1}:
+        s = (ust if z in cstate else state)[zix[z]]
+        if s >= 0:
             bare[z[:3]].append((z, state_ids[s]))
-    for (gid, _), rows in ledgers.items():
+    for (gid, oid), rows in ledgers.items():
         if rows and gid in LEDGER_STATES:
             has, owners = {(z, c) for z, c, *_ in rows}, collections.defaultdict(collections.Counter)
             for z, c, who, _ in rows:
@@ -365,7 +367,9 @@ def core(folder, state_ids, shaped=None, results=None, sales=None, zip_sales=Non
             for (c, p3), n in owners.items():
                 (who, a), (_, b) = (n.most_common(2) + [("", 0)])[:2]
                 if a > b:
-                    rows += [(z, c, who, "") for z, s in bare[p3] if (z, c) not in has and s in LEDGER_STATES[gid]]
+                    for z, s in bare[p3]:
+                        if (z, c) not in has and s in LEDGER_STATES[gid]:
+                            (rows if z in cstate else late[gid, oid, c]).append((z, c, who, ""))
     sales = [(str(k), str(z), dash.num(v)) for k, z, v in sales or () if v]
     off_sales = collections.Counter()                     # the off-map ZIPs' sales, on their own line like their $ (a sale with no seller key has no ZIP: page_data gives them any)
     for k, z, v in sales:
@@ -430,6 +434,8 @@ def core(folder, state_ids, shaped=None, results=None, sales=None, zip_sales=Non
                                 chars[zix[z]] = OPEN_CHAR if p == "OPEN" else b36(people.index(p))
                                 if p != "OPEN" and zst[zix[z]] in dom:      # a border ZIP the cells put in the next state is the owner's, but does not assign them there
                                     states[c][p].add(zst[zix[z]])
+                        for z, _, p, _ in late[gid, oid, c]:
+                            chars[zix[z]] = b36(people.index(p)) if state[zix[z]] in states[c].get(p, ()) else OPEN_CHAR
                         t[c] = "".join(chars)
                     o["t"], o["dom"] = t, dom
                     o["replace"] = {c: ("all" if c == "WH" else o["dom"]) for c in t}
