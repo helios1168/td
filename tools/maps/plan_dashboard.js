@@ -665,7 +665,8 @@ async function startMap(v) {
   v.ready = true;
 }
 function mapState() { document.body.dataset.map = VIEWS.some((v) => active(v) && v.busy) ? 'busy' : 'idle'; }
-const zipAt = (v, pt) => { const f = v.map.queryRenderedFeatures(pt, {layers: ['zips']}).find((f) => v.painted.col[f.id]); return f ? f.id : -1; };
+const bare = (z) => SIMPLE && S.tab === 'ALL' && (CHS.some((_, ci) => E.holdersOf('both', ci)[z]) || P.zsal?.u.some((u) => u[z]));       // the simple page's All: a ZIP with no class, so no colour, that someone holds today or that has sales
+const zipAt = (v, pt) => { const f = v.map.queryRenderedFeatures(pt, {layers: ['zips']}).find((f) => v.painted.col[f.id] || bare(f.id)); return f ? f.id : -1; };
 const stateAt = (v, pt) => { const f = v.map.queryRenderedFeatures(pt, {layers: ['land']})[0]; return f ? f.id : -1; };
 const todayAt = (z, c) => { const out = new Set(); for (const f of S.firm === 'both' ? P.firms : [S.firm]) { const h = P.today[f][c][z]; if (h >= 0) for (const k of P.sets[h]) out.add(k); } return [...out].filter(inPlan).sort((a, b) => a - b); };
 const todayHolders = (z) => todayAt(z, S.tab);

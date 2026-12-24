@@ -812,6 +812,24 @@ def test_the_hover_text_on_all_is_a_line_a_channel_and_the_dollars_of_all_channe
             assert tip.startswith(f"<h3>ZIP {P['zips'][z]}, {P['states'][P['zst'][z]]['name']}</h3>") and tip.endswith(f'<p class="sub">In {mode}, all channels: opportunity {money(usd)}, sales {money(sal)}</p>'), (tip, usd, sal)
 
 
+def test_a_white_zip_on_all_with_a_holder_today_or_sales_has_its_hover_text():
+    """The mouse over the map.  14878, New York, has no opportunity, so no class and no colour, and is held today and has $276,153 of the made-up sales: on All its text is there, in Current with who holds it and in New.  72405, Arkansas, has no holder, no
+    opportunity and no sales: none.  On National in Current, where 14878 is white too, none, as it was."""
+    got = pages()
+    if got is None:
+        return
+    _, path, names, _ = got
+    P = page_.page_data(path)
+    a, b = map(P["zips"].index, ("14878", "72405"))
+    assert not any(u[z] for u in P["u"] for z in (a, b)) and sum(u[a] for u in P["zsal"]["u"]) == 276153 and not any(u[b] for u in P["zsal"]["u"]) and [bool(held_by(P, names, z, c)) for z in (a, b) for c in P["channels"]] == [False, False, True] + [False] * 3
+    views = [(h, pt) for h, pt in (("tab=ALL&mode=today&area=NY", [-76.95, 42.444]), ("tab=ALL&area=NY", [-76.95, 42.444]), ("tab=ALL&mode=today&area=AR", [-90.642, 35.9]), ("mode=today&area=NY", [-76.95, 42.444]))]
+    at = page_.in_chromium(path, *[s for h, pt in views for s in (f"--hash={h}", f"--dump=window.planTest.at({pt})")])
+    tips = page_.in_chromium(path, *[s for (h, _), (x, y) in zip(views, at) for s in (f"--hash={h}", f"--mouse={round(x)},{round(y)}", "--dump=(() => { const t = document.querySelector('#tip'); return [t.hidden ? null : t.innerHTML, window.planTest.col()[0][%d], window.planTest.col()[0][%d]]; })()" % (a, b))])
+    assert all(t[1] is None and t[2] is None for t in tips) and tips[2][0] is tips[3][0] is None, tips
+    assert tips[0][0].startswith("<h3>ZIP 14878, New York</h3>") and f"<p>Regional: {held_by(P, names, a, 'REGIONAL', own_sales(P))}</p>" in tips[0][0] and tips[0][0].endswith("In Current, all channels: opportunity $0, sales $276K</p>".replace("$276K", money(276153))), tips[0]
+    assert tips[1][0].startswith("<h3>ZIP 14878, New York</h3>") and "In New, all channels: opportunity $0, sales " + money(276153) in tips[1][0], tips[1]
+
+
 def test_a_click_on_all_goes_to_the_person_on_their_tab_or_to_the_state():
     """A row of All: that person on that row's channel tab, the area kept (R105, Texas national, from National; "Back to everyone" is that tab).  A ZIP and a state's printed name: the state, still on All.  Find: a ZIP its state, a name the tab
     where they have a place.  A person selected in a link to All has no place there: let go, as on the detailed page."""
