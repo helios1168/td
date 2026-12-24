@@ -207,7 +207,7 @@ const zsal = (o) => ({...o, sal: o.sal.map((a) => a.map(() => 0)), salOpen: o.sa
 const now0 = noSal(now), base0 = noSal(base);
 return {
   t: S.steps(now, base, 0, 0, null),
-  others: makeSimple({...P, inPlan: [0, 3]}, E, ui).steps(now, base, 0, 0, null).from,
+  others: makeSimple({...P, inPlan: [0, 3]}, E, ui).steps(now, base, 0, 0, null).from, othersMixed: makeSimple({...P, inPlan: [0, 3]}, E, ui).steps(now, base, 0, 0, null).mixed,
   tArea: S.steps(now, base, 0, 0, (z) => z === 0),
   tNoSal: S.steps(now0, base0, 0, 0, null),
   tNoOwn: S.steps(now, base, 0, 0, null).own === null ? 'own' : makeSimple(P, {...E, HAS_SALES: false}, ui).steps(now, base, 0, 0, null).own,
@@ -245,6 +245,7 @@ return {
     assert [(r["who"], r["n"]) for r in t["from"]] == [("Bea <x> & Y", 1), ("Another channel", 0), ("No one today", 1)], t["from"]
     assert [(r["who"], r["n"], r["usd"]) for r in got["others"]] == [("People not in the plan", 1, 5e6), ("Another channel", 0, 3e6), ("No one today", 1, 1e6)], got["others"]
     assert all(near(r["usd"], u) for r, u in zip(t["from"], [5e6, 3e6, 1e6])), t["from"]
+    assert (t["mixed"], got["othersMixed"], got["tArea"]["mixed"]) == (1, 0, 0), "the ZIP from Bea is Cyrus's today too; with Bea out of the plan nobody of it holds the ZIP, and the line People not in the plan has it"
     assert [(r["who"], r["n"]) for r in t["to"]] == [("Shared, not yet split", 1), ("Another channel", 0), ("Open", 1), ("Dee <z> & Co", 1)], t["to"]
     assert all(near(r["usd"], u) for r, u in zip(t["to"], [4e6, 3e6, 2e6, 0])), t["to"]
     assert near(sum(r["usd"] for r in t["from"]), t["opp"][2])
@@ -314,6 +315,7 @@ return {
 
     g = pA.split("<h3>Gained from</h3>")[1].split("<h3>Lost to</h3>")[0]
     l = pA.split("<h3>Lost to</h3>")[1]
+    assert g.count('<p class="small">1 of these ZIPs is also held today by people not in the plan</p>') == 1 and "also held" not in l + got["pD"], g
     assert list_rows(g) == [("Bea &lt;x&gt; &amp; Y", "1", "$5.00"), ("Another channel", "0", "$3.00"), ("No one today", "1", "$1.00")], list_rows(g)
     assert list_rows(l) == [("Shared, not yet split", "1", "$4.00"), ("Another channel", "0", "$3.00"), ("Open", "1", "$2.00"), ("Dee &lt;z&gt; &amp; Co", "1", "$0.00")], list_rows(l)
 
@@ -371,6 +373,33 @@ def test_person_lists_six_and_says_how_many_more_and_their_dollars():
         assert "Holder 1" in section and "Holder 6" in section and "Holder 7" not in section, section
         assert "and 1 more: $1.00" in section, section
     assert p.count("and 1 more: $1.00") == 2
+
+
+def test_gained_zips_held_today_by_people_of_the_plan_and_by_others_are_counted_once_each_under_gained_from():
+    """The owner's run, everyone with a role, every channel, two sets of choices, the country and New Jersey: the line under "Gained from" has the number of the person's gained ZIPs that someone of the plan and someone who is not both hold today, worked
+    out here from the page's data; no line when there is none.  The lines above it name people of the plan only, and all of them together have every gained ZIP once.  07003 (Regional, New Jersey, R161) is one."""
+    if not have_run():
+        return
+    P = pdash.for_sharing(pdash.core(RUN, STATES))
+    body = r"""(() => { const E = makeEngine(P), S = makeSimple(P, E, {label: (k) => P.keys[k], dot: () => '', esc: String, money: String}), base = E.run(E.defaults(), true);
+      return [{}, {ca: 'A', tx: 'national', wh: 'compact', n: 'N1', g: 'G3'}].map((c) => { const now = E.run({...E.defaults(), ...c}); return {own: now.own.map((o) => [...o]), people: ['', 'NJ'].flatMap((area) => [0, 1, 2].flatMap((ci) => [...now.per[ci].keys()].map((k) => {
+        const at = area ? (z) => P.zst[z] >= 0 && P.states[P.zst[z]].id === area : null, t = S.steps(now, base, k, ci, at), card = S.person(now, base, k, ci, at);
+        return [area, ci, k, t.mixed, t.from, [...card.matchAll(/>([^<]*) also held today by people not in the plan</g)].map((m) => m[1]), card.indexOf('also held') < card.indexOf('<h3>Lost to</h3>')]; })))}; }); })()"""
+    got = node_simple(body, P)
+    if got is None:
+        return
+    ours, zips, some = set(P["inPlan"]), range(len(P["zips"])), 0
+    holds = [[{k for f in P["firms"] for h in [P["today"][f][c][z]] if h >= 0 for k in P["sets"][h]} for z in zips] for c in P["channels"]]
+    for case in got:
+        for area, ci, k, mixed, came, said, above in case["people"]:
+            gained = [z for z in zips if case["own"][ci][z] == k and k not in holds[ci][z] and P["zst"][z] >= 0 and (not area or P["states"][P["zst"][z]]["id"] == area)]
+            both = [z for z in gained if holds[ci][z] & ours and holds[ci][z] - ours]
+            assert mixed == len(both) and said == ([f"{mixed:,} of these ZIPs {'is' if mixed == 1 else 'are'}"] if both else []) and above, (P["keys"][k], ci, area, mixed, len(both), said)
+            assert sum(r["n"] for r in came) == len(gained) and not {P["keys"].index(w) for r in came for w in r["who"].split(" / ") if w in P["keys"]} - ours, (P["keys"][k], came)
+            some += mixed > 0
+            if (area, ci, P["keys"][k]) == ("NJ", 2, "R161") and case is got[0]:
+                assert P["zips"].index("07003") in both and "R36 / R41" in [r["who"] for r in came], (came, len(both))
+    assert some > 10, some
 
 
 # ---------------------------------------------------------------- All: the three tabs' rows and subtotals in one table
@@ -1112,7 +1141,7 @@ def test_about_the_numbers_has_every_dollar_and_the_caveats():
         assert v["open"] and round(v["opp"] * 100) == round(total * 100) == 4822609817041 and round(v["sal"] * 100) == round(sum(x for *_, x in got[3]) * 100), (v["opp"], v["sal"])
         for w in ("Sales with no known firm type: in no channel$0.00$1.00", "ZIPs with no state on record: in no channel$0.00$2.00", "Hawaii: not on the map, in no other number$369.81$50.80", "a wirehouse dollar goes to WH only if its ZIP is inside a WH territory", "New less Current",
                   "all 2025 sales in the ZIPs, whoever sold them, put in this channel by the same rule, so two people who share a ZIP both have them. Own sales are the person's own 2025 sales there, of every firm type", "MADE UP, not real sales, excluding FIXED", "National and regional: $1.25B of opportunity each", "within 15% of the target", "CRBG estimate", "run_2026-12-08", "plans of 2026-12-08", "A ZIP held by two people counts in full for each",
-                  "share it inside the company only", "Only the people in the plan, under any option on this page, are on the map and in the tables; other people hold ZIPs today too", "Colour by Sales shows, ZIP by ZIP, which of the people on the tab sold the most there in 2025", "These sales have no channel, so it is the same map in Current and in New", "open in any channel, else shared, else transition, else contested, else uncontested", "A ZIP can be in several channels, so the Total has no ZIP count", "no set of 12 reached $0.85B each", "Map library licence", "Hawaii and Puerto Rico are in no one's $ here"):
+                  "share it inside the company only", "Only the people in the plan, under any option on this page, are on the map and in the tables; other people hold ZIPs today too", "Gained fromOnly people in the plan are named; a line under the list says how many of the ZIPs they hold are also held today by people not in the plan.", "Colour by Sales shows, ZIP by ZIP, which of the people on the tab sold the most there in 2025", "These sales have no channel, so it is the same map in Current and in New", "open in any channel, else shared, else transition, else contested, else uncontested", "A ZIP can be in several channels, so the Total has no ZIP count", "no set of 12 reached $0.85B each", "Map library licence", "Hawaii and Puerto Rico are in no one's $ here"):
             assert w in v["text"], w
     assert "is outside the WH territories: it is with regional, or open" in compact["text"] and shut == {"open": False, "hash": "#tab=WH&tx=national&wh=compact"}, shut
     with tempfile.TemporaryDirectory() as tmp:
