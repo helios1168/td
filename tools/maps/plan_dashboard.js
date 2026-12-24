@@ -482,9 +482,13 @@ const VALID = {tab: (v) => TABS.includes(v), firm: (v) => v === 'both' || P.firm
   ...Object.fromEntries(P.groups.map((g) => [g.id, (v) => g.options.some((o) => o.id === v && !o.off)]))};
 const cleanWho = (v) => [...new Set(String(v).split(',').map((k) => P.keys.indexOf(k)).filter((i) => i >= 0))].sort((a, b) => a - b).map((i) => P.keys[i]).join(',');       // the picked people's keys, in key order, the unknown ones gone
 const whoSet = () => new Set(S.who ? S.who.split(',').map((k) => P.keys.indexOf(k)) : []);
-let NOTE = '';                                  // what the last choice took out of the wholesaler filter
+let NOTE = '';                                  // what the last choice took out of the wholesaler filter, or a link's WH plan that is not here
 function setState(patch) { for (const [k, v] of Object.entries(patch)) if (k in DEF) S[k] = k === 'who' ? cleanWho(v) : VALID[k](v) ? v : DEF[k]; }
-function readHash() { Object.assign(S, DEF); setState(Object.fromEntries(new URLSearchParams(location.hash.slice(1)))); }
+function readHash() {
+  const h = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+  Object.assign(S, DEF); setState(h);
+  if (h.wh && h.wh !== S.wh) NOTE = `The linked WH plan is no longer on this page; showing ${fill(P.groups.find((g) => g.id === 'wh').options.find((o) => o.id === S.wh).name)}`;
+}
 function writeHash(push) {
   const h = new URLSearchParams(Object.entries(S).filter(([k, v]) => v !== DEF[k])).toString();
   if (location.hash.slice(1) !== h) history[push ? 'pushState' : 'replaceState'](null, '', h ? '#' + h : location.pathname + location.search);
@@ -501,7 +505,7 @@ function commit(push) {                         // one colouring at a time (Sale
   const {key} = sel();
   if (key !== undefined && !present(key)) S.sel = '';
   const picked = [...whoSet()], gone = picked.filter((k) => !placed(k));
-  if (gone.length) { S.who = picked.filter(placed).map((k) => P.keys[k]).join(','); NOTE = `${gone.map(label).join(', ')} left the filter: no place under these choices`; }
+  if (gone.length) { S.who = picked.filter(placed).map((k) => P.keys[k]).join(','); NOTE += `${NOTE && '. '}${gone.map(label).join(', ')} left the filter: no place under these choices`; }
   const w = whoSet(), now = sel().key;
   if (now !== undefined && w.size && !w.has(now)) S.sel = '';       // the filter leaves the selected person out: one person on the card, another in the table is a conflict, so the selection goes (a hash that says both too)
   writeHash(push);

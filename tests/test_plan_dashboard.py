@@ -1953,8 +1953,8 @@ def test_wh_variant_table_names_and_defaults_the_wh_plans_of_later_dates():
 
 
 def test_the_four_older_wh_plans_are_not_on_the_page_and_an_old_link_to_one_opens_the_default():
-    """WH_LEFT_OUT (b12w, b12, a12, b10: all four have R13, off the shortlist): with a known later plan there, none is a choice, a mover, an old code or a word of the page, and no name is in it only for them; an old hash naming one is the default,
-    its other choices kept.  Every other figure is the page's with them (the engine's takers, people and WH $ under both later plans and the other options).  Their ledgers are still in results/, and with no known later plan they are the choices."""
+    """WH_LEFT_OUT (b12w, b12, a12, b10: all four have R13, off the shortlist): with a known later plan there, none is a choice, a mover, an old code or a word of the page, and no name is in it only for them; an old hash naming one is the default, and
+    the filter's note line says so until the next change, its other choices kept.  Every other figure is the page's with them (the engine's takers, people and WH $ under both later plans and the other options).  Their ledgers are still in results/, and with no known later plan they are the choices."""
     if not have_run():
         return
     old = {"b12w", "b12", "a12", "b10"}
@@ -1975,8 +1975,12 @@ def test_the_four_older_wh_plans_are_not_on_the_page_and_an_old_link_to_one_open
     every = {k: f"Zed Q{k.replace('-', '').lower()}z" for k in {*whole["keys"], *(f"R{i}" for i in range(1, 200))}}
     with built(every) as (_, path):
         data = page_data(path)
+        note = "--dump=document.querySelector('#chips .note')?.textContent ?? ''"
+        said = in_chromium(path + "#wh=b12w", note, CLICK("#tabs [data-go='tab=WH']"), note, "--hash=wh=compact", note, "--hash=wh=a12&ca=A&who=NEW-CA,NEW-N", note, "--hash=wh=b10&who=NEW-N", note, "--hash=ca=C", note)
         text, = in_chromium(path, "--hash=tab=WH&wh=b10&ca=A", "--sleep=1500", "--dump=({hash: location.hash, wh: document.querySelector('[data-choice=wh]').value, opts: [...document.querySelectorAll('[data-choice=wh] option')].map((o) => o.value), all: document.body.textContent.replace(/\\s+/g, ' ')})")
     assert set(data["names"]) == set(p["keys"]) and text["wh"] == "c12w" and text["opts"] == ["c12w", "compact"] and text["hash"] == "#tab=WH&ca=A", (text["hash"], set(data["names"]) ^ set(p["keys"]))
+    old_link = "The linked WH plan is no longer on this page; showing WH12-CA"
+    assert said == [old_link, "", "", old_link, old_link + ". Qnewnz left the filter: no place under these choices", ""], said       # (NEW-N, Qnewnz here, has no place under California B)
     seen = text["all"].split('{"scenario"')[0]
     assert "WH12-CA" in seen and not [w for w in ("older plan", "WH12-PA", "WH12-NYC", "WH10", "b12w", "a12") if w in seen], [w for w in ("older plan", "WH12-PA", "WH12-NYC", "WH10", "b12w", "a12") if w in seen]
 
