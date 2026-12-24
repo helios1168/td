@@ -1223,7 +1223,7 @@ def test_back_from_a_jump_of_the_decisions_panel_is_the_view_the_reader_left():
 
 
 def test_find_on_a_hawaii_or_alaska_zip_or_name_says_it_is_off_the_map_and_points_to_its_line():
-    """A ZIP of 967, 968 or 995 to 999, the state's name or its two letters: the page says it is off the map and where its $ are, and lights that line; the view stays.  A ZIP nobody has is still "not in this file", Guam's 969 is still found."""
+    """A ZIP of 967, 968 or 995 to 999, the state's name or its two letters: the page says it is off the map and where its $ are, and lights that line, and only that one; the view stays.  A ZIP nobody has is still "not in this file", Guam's 969 is still found."""
     if not have_geo() or chromium() is None:
         return
     typ = lambda q: "--eval=(() => { const i = document.querySelector('#c-find'); i.value = %s; i.dispatchEvent(new Event('change', {bubbles: true})); })()" % json.dumps(q)
@@ -1234,6 +1234,8 @@ def test_find_on_a_hawaii_or_alaska_zip_or_name_says_it_is_off_the_map_and_point
             got, = in_chromium(path, "--hash=tab=WH", typ(q), d)
             assert got == {"said": want, "lit": lit, "hash": "#tab=WH"}, (q, got)
         guam, = in_chromium(path, typ("96910"), d)
+        second, third = in_chromium(path, typ("96813"), typ("99501"), d, typ("00000"), d)                      # one line lit at a time: the last Find's
+    assert second["lit"] == ["AK"] and third["lit"] == [], (second, third)
     assert guam["said"] == "" and guam["lit"] == [] and "sel=" in guam["hash"], guam
 
 
