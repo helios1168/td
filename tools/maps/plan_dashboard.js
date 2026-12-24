@@ -109,20 +109,23 @@ function makeEngine(P) {
     for (let z = 0; z < NZ; z++) if (P.zst[z] >= 0) inWh[z] = (ledOf[1].length ? own[1][z] >= 0 : asg[1][P.zst[z]].length > 0) ? 1 : 0;
     const usd = [0, 1, 2, 3].map(() => new Float64Array(NZ));               // the $ each taker (national, WH, regional, open) has in each ZIP
     const openNat = CHS.map(() => new Float64Array(NZ));                    // the open $ of a ZIP by whose $ it is in the statements of #155
+    // All 2025 sales, whoever sold them (P.zsal: per firm type and ZIP; what is in no channel is named there), by the opportunity's own rule index: sal as usd, salOpen as openNat; null when the file has none, never 0
+    const sal = P.zsal ? usd.map(() => new Float64Array(NZ)) : null, salOpen = P.zsal ? CHS.map(() => new Float64Array(NZ)) : null;
     const byState = Array.from({length: NS}, () => new Float64Array(4));
     const whOutZ = new Float64Array(NZ), whOutS = new Float64Array(NS);       // wirehouse $ (NEW_DIST WH, Wells WH) outside the WH territories and not a national's: it goes to regional, open where there is none
     let noState = 0, whNoState = 0;
     for (let d = 0; d < ND; d++) {
-      const u = P.u[d], rule = P.rule[d], nat = P.natural[d];
+      const u = P.u[d], rule = P.rule[d], nat = P.natural[d], sold = sal && P.zsal.u[d];
       for (let z = 0; z < NZ; z++) {
-        const v = u[z];
-        if (!v) continue;
+        const v = u[z], x = sold ? sold[z] : 0;
+        if (!v && !x) continue;
         const s = P.ust[z];                      // the state of the $: its cells', or its territories' where they name none (a ZIP's shape can lie in another)
         if (s < 0) { noState += v; if (WHD[d]) whNoState += v; continue; }
         const t = rule[(code[s] & 5) | (inWh[z] ? 2 : 0)];                      // the state's national and regional presence, the ZIP's own WH territory
         usd[t][z] += v; byState[s][t] += v;
         if (WHD[d] && t !== 0 && t !== 1) { whOutZ[z] += v; whOutS[s] += v; }
         if (t === 3) openNat[nat][z] += v;
+        if (x) { sal[t][z] += x; if (t === 3) salOpen[nat][z] += x; }
       }
     }
     const classAt = CHS.map(() => new Int8Array(NZ).fill(-1));                // 07's class of a ZIP's $ in a channel, under the plan's owner for the assignee
@@ -183,7 +186,7 @@ function makeEngine(P) {
       const ps = [...per[ci].values()], settled = ps.filter((p) => !p.shared), lo = (1 - P.band) * target[ci] - 1e-6, hi = (1 + P.band) * target[ci] + 1e-6;
       return {n: ps.length, settled: settled.length, inBand: settled.filter((p) => p.usd >= lo && p.usd <= hi).length, lo, hi};
     });
-    return {choices, base, roles: R, asg, code, usd, openNat, byState, noState, own, per, shared, unowned, tot, open, covered, wh, whOutZ, whOutS, counts, target, band, classAt, allCls, clsT, clsV, clsS, sharedS, sharedC};
+    return {choices, base, roles: R, asg, code, usd, openNat, sal, salOpen, byState, noState, own, per, shared, unowned, tot, open, covered, wh, whOutZ, whOutS, counts, target, band, classAt, allCls, clsT, clsV, clsS, sharedS, sharedC};
   }
   const holdCache = new Map();
   function holdersOf(firm, ci) {                 // [per ZIP: the people who hold it today in the channel's role for the firm (or both), or null]

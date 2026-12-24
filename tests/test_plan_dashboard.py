@@ -291,6 +291,107 @@ def test_a_zip_whose_cells_name_no_state_takes_its_territories_one_state_and_wit
     assert got["no"] + got["shared"] + got["open"] + sum(v for m in got["usd"] for v in m.values()) == 2 ** 17 - 1
 
 
+# ---------------------------------------------------------------- all 2025 sales by channel (`sal`, `salOpen`): the simple page's sales (2026-12-23, #153)
+# What must hold, whatever the choices: (1) every $ of zipSales is in exactly one of on the map (one taker each), off the map, no firm type, no state, in whole cents; (2) a sale goes where an opportunity $ of the same ZIP and firm
+# type goes (the same rule index); (3) `salOpen` is the open taker's $ by whose $ it is; (4) no zipSales is null, never 0; (5) no opportunity figure reads a sale.
+
+SAL = """((c, base) => { const r = E.run({...%s, ...c}, base), nz = (a) => Object.fromEntries(Array.from(a, (v, z) => [P.zips[z], v]).filter(([, v]) => v));
+      return {sal: r.sal && r.sal.map(nz), open: r.salOpen && r.salOpen.map(nz), own: r.own.map((a) => Object.fromEntries(Array.from(a, (o, z) => [P.zips[z], o >= 0 ? P.keys[o] : o]))),
+              same: r.sal !== null && r.sal.every((a, t) => a.every((v, z) => v === r.usd[t][z])) && r.salOpen.every((a, c) => a.every((v, z) => v === r.openNat[c][z])), usd: r.tot.map((v) => Math.round(v * 100))}; })""" % DEFAULTS
+cents = lambda v: round(v * 100)
+
+
+def named(p):
+    """{name: whole cents} of the sales that are in no channel: the off-map places', no firm type, no state."""
+    return {**{k: cents(v) for k, v in p["zsal"]["off"].items()}, "noDist": cents(p["zsal"]["noDist"]), "noState": cents(p["zsal"]["noState"])}
+
+
+def test_sales_by_channel_by_hand():
+    """BY HAND, on hand_made_run (New York and New Jersey have nationals and a regional, WH b12w holds 10001 and 10002 only; Texas has one regional; Connecticut two), a different power of 2 for each sale.  In the WH territory a wirehouse $
+    is WH's, outside it regional's, Texas national: open; a Wells wirehouse $ is the national's where there is one, else regional's; Chase and bank $ by the rule; a return is negative; a ZIP with sales and no opportunity is in its
+    territories' or its shape's state.  Hawaii's, Alaska's and Puerto Rico's (its firm type blank), a blank and an unknown firm type, a ZIP with no state, with two, and one in no file are named and in no channel; all of it adds up."""
+    rows = [("10001", "WH", 1), ("10003", "WH", 2), ("10001", "WELLS WH", 4), ("10001", "NATIONAL (CHASE)", 8), ("10001", "FI", 16), ("75055", "WELLS WH", 32), ("75055", "NATIONAL (CHASE)", 64), ("75055", "WH", 128), ("75055", "FI", 256),
+            ("10055", "FI", 512), ("90002", "FI", 1024), ("90003", "WH", 2048), ("06056", "FI", 4096), ("10002", "FI", -0.25),
+            ("10999", "FI", 2 ** 13), ("10998", "WH", 2 ** 14), ("00802", "WH", 2 ** 15), ("96813", "FI", 2 ** 16), ("99501", "WH", 2 ** 17), ("00936", "", 2 ** 18), ("10001", "", 2 ** 19), ("10001", "OTHER", 2 ** 20)]
+    with tempfile.TemporaryDirectory() as d:
+        run, res, shapes = hand_made_run(d)
+        p, bare = pdash.core(run, STATES, shapes, res, zip_sales=rows), pdash.core(run, STATES, shapes, res)
+    assert named(p) == {"HI": 100 * 2 ** 16, "AK": 100 * 2 ** 17, "PR": 100 * 2 ** 18, "noDist": 100 * (2 ** 19 + 2 ** 20), "noState": 100 * (2 ** 13 + 2 ** 14 + 2 ** 15)}, p["zsal"]
+    assert bare["zsal"] is None
+    got = node_engine(f"[{SAL}({{}}), {SAL}({{tx: 'national'}}), {SAL}({{}}, true)]", page=p)
+    if got is None:
+        return
+    reg, nat, base = got
+    ny = {"10001": 16, "10003": 2, "10055": 512, "90002": 1024, "90003": 2048, "06056": 4096, "10002": -0.25}
+    assert reg["sal"] == [{"10001": 12}, {"10001": 1}, {**ny, "75055": 480}, {}] and reg["open"] == [{}, {}, {}], (reg["sal"], reg["open"])
+    assert nat["sal"] == [{"10001": 12, "75055": 96}, {"10001": 1}, ny, {"75055": 384}] and nat["open"] == [{}, {"75055": 128}, {"75055": 256}], (nat["sal"], nat["open"])
+    assert base["sal"] == [{"10001": 12}, {}, {**ny, "10001": 17, "75055": 480}, {}], "no WH person in the scenario's own assignment: 10001's wirehouse $ is regional's"
+    assert [reg["own"][c][z] for c, z in ((0, "10001"), (1, "10001"), (2, "10001"), (2, "10055"), (2, "90002"), (2, "90003"), (2, "75055"), (2, "06056"))] == ["R11", "R131", "R161", "R161", "R38", "R108", "R105", -3]
+    for r in got:
+        assert cents(sum(sum(a.values()) for a in r["sal"])) + sum(named(p).values()) == cents(sum(v for *_, v in rows)), r["sal"]
+    none, = node_engine(f"[{SAL}({{}})]", page=bare)
+    assert none["sal"] is None and none["open"] is None and none["usd"] == reg["usd"], "no sales by ZIP and firm type: null, and the opportunity is the same"
+
+
+def test_sales_by_channel_are_the_csvs_ledgers_and_rule_tables_zip_by_zip_to_the_cent():
+    """On the owner's run with MADE-UP sales, a blank and an unknown firm type and a ZIP of no state put in: WH12-CA and WH11-COMPACT, R105 regional and national in Texas.  The test's own sum, from gap_cell.csv, gap_person.csv,
+    territory_today.csv, the ledgers and channel_rule.csv, is the page's for every ZIP and taker and every WH, California and New Jersey owner, to the cent; what is in no channel is named, and all of it is zipSales.  And with the
+    opportunity itself given as the sales, `sal` is `usd` and `salOpen` is `openNat`, bit for bit, for every choice of every list and with none."""
+    if not have_run():
+        return
+    rows = pdash.dev_zip_sales(RUN, made_up_sales()) + [("10001", "", 123.45), ("60601", "OTHER", 7.1), ("00802", "FI", 5.5), ("96813", "", 2.2)]
+    p = pdash.core(RUN, STATES, zip_sales=rows)
+    cell_st, terr, base = {}, collections.defaultdict(set), lambda r: pdash.BASE_SCENARIO in r["SCENARIO"].split()
+    for r in base_cells():
+        cell_st[r["ZIP_CODE"]] = r["STATE"] or cell_st.get(r["ZIP_CODE"], "")
+    for r in read_csv(os.path.join(RUN, "territory_today.csv")):
+        terr[r["ZIP_CODE"]] |= {r["STATE"]} - {""}
+    state = lambda z: cell_st.get(z) or (next(iter(terr[z])) if len(terr[z]) == 1 else "")
+    rule = {(r["NEW_DIST"], r["NATIONAL"] == "1", r["WH"] == "1", r["REGIONAL"] == "1"): r["TAKER"] for r in read_csv_rule()}
+    at = {c: {s for r in read_csv(os.path.join(RUN, "gap_person.csv")) if base(r) and r["EST_SOURCE"] == pdash.EST and r["ROLE"] == role for s in r["ASSIGNED_STATES"].replace(",", " ").split()} for c, role in (("NATIONAL", "NATIONAL"), ("REGIONAL", "WIFI"))}
+    led = {(c, s): {r["ZIP"]: r["PERSON"] for r in read_csv(str(ROOT / "results" / f)) if r["CHANNEL"] == c} for s, c, f in (("CA", "NATIONAL", "ca/2026-12-08/ledger_B.csv"), ("CA", "REGIONAL", "ca/2026-12-08/ledger_B.csv"),
+           ("NJ", "NATIONAL", "ny/2026-12-08/N2_ledger.csv"), ("NJ", "REGIONAL", "ny/2026-12-08/G1_ledger.csv"))}
+    for (c, s), own in led.items():                                                               # who has a role in the ledgers' states: the owners of their ZIPs
+        for x in ("NY", "NJ", "PA") if s == "NJ" else ("CA",):
+            (at[c].add if any(k != "OPEN" and state(z) == x for z, k in own.items()) else at[c].discard)(x)
+    combos = [(wh, tx) for wh in ("c12w", "compact") for tx in ("regional", "national")]
+    got = node_engine(f"{json.dumps([{'wh': w, 'tx': t} for w, t in combos])}.map((c) => {SAL}(c))", page=p)
+    if got is None:
+        return
+    assert sum(named(p).values()) > 0 and named(p)["noDist"] == 13055 and named(p)["noState"] == 550 + sum(cents(v) for z, _, v in rows[:-4] if not off(z) and not state(z)), named(p)
+    assert named(p)["HI"] == sum(cents(v) for z, _, v in rows if off(z) == "HI") > 220 and named(p)["AK"] == sum(cents(v) for z, _, v in rows if off(z) == "AK"), named(p)
+    for (wh, tx), r in zip(combos, got):
+        mine = {x["ZIP"]: x["TERRITORY"] for x in read_csv(str(ROOT / "results" / "wh" / "2026-12-09" / wh / "wh_ledger.csv.gz")) if x["TERRITORY"] != "OPEN"}
+        nat, reg = at["NATIONAL"] | ({"TX"} if tx == "national" else set()), at["REGIONAL"] - ({"TX"} if tx == "national" else set())
+        want, people = {t: collections.Counter() for t in pdash.TAKERS}, collections.Counter()
+        for z, d, v in rows:
+            s = state(z)
+            if off(z) or d not in pdash.DISTS or not s:
+                continue
+            t = rule[d, s in nat, z in mine, s in reg]
+            want[t][z] += cents(v)
+            if t == "WH":
+                people[t, mine[z]] += cents(v)
+            elif s in ("CA", "NJ") and t != "OPEN" and z in led[t, s]:
+                people[t, led[t, s][z]] += cents(v)
+        for t, sal in zip(pdash.TAKERS, r["sal"]):
+            bad = {z: (cents(sal.get(z, 0)), want[t][z]) for z in {*sal, *want[t]} if cents(sal.get(z, 0)) != want[t][z]}
+            assert not bad, (wh, tx, t, len(bad), list(bad.items())[:5])
+            assert sum(want[t].values()) > 0 or t == "OPEN", (wh, tx, t)
+        have = collections.Counter()
+        for ci, t in enumerate(pdash.CHANNELS):
+            for z, v in r["sal"][ci].items():
+                if t == "WH" or state(z) in ("CA", "NJ") and z in led[t, state(z)]:
+                    k = r["own"][ci][z]
+                    have[t, {-2: "OPEN"}.get(k, k)] += cents(v)
+        assert have == people and len(people) > 15, (wh, tx, {k: (have[k], people[k]) for k in {*have, *people} if have[k] != people[k]})
+        assert {z: cents(v) for z, v in r["sal"][3].items()} == {z: sum(cents(o.get(z, 0)) for o in r["open"]) for z in r["sal"][3]} and sum(map(len, r["open"])) >= len(r["sal"][3]), (wh, tx, "salOpen")
+        assert sum(cents(v) for a in r["sal"] for v in a.values()) + sum(named(p).values()) == sum(cents(v) for *_, v in rows), (wh, tx, "conservation")
+    assert sum(got[1]["sal"][3].values()) > sum(got[0]["sal"][3].values()), "Texas national: its bank and wirehouse sales are open"
+    every = node_engine(f"[[{{}}, true], ...P.groups.flatMap((g) => g.options.filter((o) => !o.off).map((o) => [{{[g.id]: o.id}}, false]))].map(([c, b]) => {SAL}(c, b).same)", page={**p, "zsal": {**p["zsal"], "u": p["u"]}})
+    assert len(every) > 12 and all(every), every
+
+
 # ---------------------------------------------------------------- the tie to 07, and the ledgers
 
 def test_the_channel_dollars_of_the_scenarios_own_assignment_tie_to_07s_channel_state_by_state():

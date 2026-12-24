@@ -80,17 +80,18 @@ console.log(JSON.stringify(out));
 def test_steps_tie_exactly_to_the_engine_on_the_owner_run():
     """Every person with a role in the plan, every channel, two choice sets: the opportunity and ZIP steps tie to the cent
     (Kept + Lost = Current, Kept + Gained = New, from sums to Gained, to sums to Lost, New = now.per[ci].get(k).usd,
-    Current = E.table's today); the run has no sales, so steps.sal is null everywhere."""
+    Current = E.table's today).  The same for sales, with MADE-UP zipSales: Current is the channel's sales in the ZIPs they hold
+    under the starting assignment, New those in the ZIPs they own; without zipSales steps.sal is null everywhere."""
     if not have_run():
         return
-    P = pdash.core(RUN, STATES)
-    body = r"""(() => {
+    P = pdash.core(RUN, STATES, zip_sales=pdash.dev_zip_sales(RUN, pdash.dev_sales(RUN)))
+    body = r"""[P, {...P, zsal: null}].map((P) => {
   const E = makeEngine(P);
   const defaults = Object.fromEntries(P.groups.map((g) => [g.id, g.default]));
   const sets = [defaults, {...defaults, ca: 'A', tx: 'national', wh: 'compact', n: 'N1', g: 'G3'}];
   const ui = {label: (k) => P.keys[k], dot: () => '', esc: (s) => String(s)};
   const S = makeSimple(P, E, ui);
-  const bad = []; let checked = 0;
+  const bad = []; let checked = 0, sold = 0;
   const close = (a, b) => Math.abs(a - b) < 0.005;
   const base = E.run(defaults, true);
   for (const choices of sets) {
@@ -102,7 +103,8 @@ def test_steps_tie_exactly_to_the_engine_on_the_owner_run():
         checked++;
         const name = P.keys[k] + ' ' + P.channels[ci];
         for (const [what, v, cur, kept, gained, lost, neu] of [['opp', t.opp, t.opp[0], t.opp[1], t.opp[2], t.opp[3], t.opp[4]],
-                                                               ['zip', t.zip, t.zip[0], t.zip[1], t.zip[2], t.zip[3], t.zip[4]]]) {
+                                                               ['zip', t.zip, t.zip[0], t.zip[1], t.zip[2], t.zip[3], t.zip[4]],
+                                                               ...(t.sal ? [['sal', t.sal, t.sal[0], t.sal[1], t.sal[2], t.sal[3], t.sal[4]]] : [])]) {
           if (!close(kept + lost, cur)) bad.push(`${name} ${what}: kept+lost ${kept + lost} != current ${cur}`);
           if (!close(kept + gained, neu)) bad.push(`${name} ${what}: kept+gained ${kept + gained} != new ${neu}`);
           if (!close(neu - cur, v[5])) bad.push(`${name} ${what}: net ${v[5]} != new-current ${neu - cur}`);
@@ -112,17 +114,24 @@ def test_steps_tie_exactly_to_the_engine_on_the_owner_run():
         if (!close(t.shared, per.shared || 0)) bad.push(`${name}: steps shared ${t.shared} != per.shared ${per.shared || 0}`);
         if (!close(t.from.reduce((a, r) => a + r.usd, 0), t.opp[2])) bad.push(`${name}: from sum != gained ${t.opp[2]}`);
         if (!close(t.to.reduce((a, r) => a + r.usd, 0), t.opp[3])) bad.push(`${name}: to sum != lost ${t.opp[3]}`);
-        if (t.sal !== null) bad.push(`${name}: sal must be null without sales`);
+        if ((t.sal !== null) !== (P.zsal !== null)) bad.push(`${name}: sal must be there with zipSales and null without`);
+        if (t.sal) {
+          let cur = 0, neu = 0;
+          P.zst.forEach((s, z) => { if (s < 0) return; if ((E.holdersOf('both', ci)[z] || []).includes(k)) cur += base.sal[ci][z] + base.salOpen[ci][z]; if (now.own[ci][z] === k) neu += now.sal[ci][z]; });
+          if (!close(cur, t.sal[0]) || !close(neu, t.sal[4])) bad.push(`${name}: sal ${t.sal} != ${cur}, ${neu}`);
+          sold += t.sal[4];
+        }
       }
     }
   }
-  return {checked, bad: bad.slice(0, 20), nbad: bad.length};
-})()"""
+  return {checked, sold, bad: bad.slice(0, 20), nbad: bad.length};
+})"""
     got = node_simple(body, P)
     if got is None:
         return
-    assert got["checked"] >= 100, got
-    assert got["bad"] == [], got
+    for g in got:
+        assert g["checked"] >= 100 and g["bad"] == [], g
+    assert got[0]["sold"] > 1e9 and got[1]["sold"] == 0, got
 
 
 # ---------------------------------------------------------------- hand-made page: every case worked out by hand

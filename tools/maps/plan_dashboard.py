@@ -263,18 +263,46 @@ def wh_extra(root):
     return [(v, d, p) for v, (d, p) in out.items()]
 
 
-def dev_sales(folder):
-    """MADE-UP sales [(seller key, ZIP, $)] of a dev folder (keys only), dashboard.made_up_sales on the base scenario's cells and territories: never a real sale."""
+def dev_runs(folder):
+    """{BASE_SCENARIO: its cells and territories} of a dev folder, as dashboard.py's made-up sales read them."""
     rd = lambda name: list(csv.reader(open(os.path.join(folder, name), encoding="utf-8-sig", newline="")))
     sel = lambda t: (t[0], [r for r in t[1:] if BASE_SCENARIO in r[0].split()])
-    return dash.made_up_sales({BASE_SCENARIO: {"cell": sel(rd("gap_cell.csv")), "today": sel(rd("territory_today.csv"))}})
+    return {BASE_SCENARIO: {"cell": sel(rd("gap_cell.csv")), "today": sel(rd("territory_today.csv"))}}
 
 
-def core(folder, state_ids, shaped=None, results=None, sales=None):
+def dev_sales(folder):
+    """MADE-UP sales [(seller key, ZIP, $)] of a dev folder (keys only), dashboard.made_up_sales on the base scenario's cells and territories: never a real sale."""
+    return dash.made_up_sales(dev_runs(folder))
+
+
+def dev_zip_sales(folder, sales):
+    """The same MADE-UP sales by ZIP and firm type [(ZIP, NEW_DIST, $)] (dashboard.made_up_zip_sales)."""
+    return dash.made_up_zip_sales(dev_runs(folder), sales)
+
+
+def zip_channel_sales(zip_sales, zix, ust):
+    """All 2025 sales [(ZIP, NEW_DIST, $)], whoever sold them, for the page's engine (`sal`): `u` the $ per firm type of DISTS and page ZIP, as the opportunity's; and by name what is in no channel, each $ in the first that holds:
+    `off` Hawaii's, Alaska's and Puerto Rico's, `noDist` a blank or unknown firm type, `noState` a ZIP with no state (`ust` -1, or not on the page).  All of it adds up to zip_sales."""
+    u, off, left = [[0] * len(zix) for _ in DISTS], dict.fromkeys(OFF_NAME, 0), {"noDist": 0, "noState": 0}
+    for z, d, v in zip_sales:
+        if off_map(z):
+            off[off_map(z)] += v
+        elif d not in DISTS:
+            left["noDist"] += v
+        elif z not in zix or ust[zix[z]] < 0:
+            left["noState"] += v
+        else:
+            u[DISTS.index(d)][zix[z]] += v
+    cent = lambda v: dash.num(v) or 0
+    return {"u": [[cent(v) for v in a] for a in u], "off": {s: cent(v) for s, v in off.items()}, **{k: cent(v) for k, v in left.items()}}
+
+
+def core(folder, state_ids, shaped=None, results=None, sales=None, zip_sales=None):
     """The page's data without shapes and colours, as one JSON-ready dict (see plan_dashboard.js, makeEngine, for how each part is read): people are
     indices into `keys`, ZIPs into `zips` (the ones with a shape first: `shaped` {ZIP: the state its shape is in}), states into `states` (`state_ids`).  `results` is the folder
     that holds ca/, ny/ and wh/ of DATE (default: the repo's results); a ledger that is not there makes its option `off` (shown, disabled, says why).  `sales` [(seller key, ZIP, $)] is the
-    2025 sales of the owner's run (the page only): `sales` {k, z, v} of the ZIPs the page has, `salesOff` the $ of the rest and `salesNoKey` of the rows with no seller key, whose ZIP is unknown always, whatever the row says (`dash.page_data` puts them on the page's first; Hawaii's, Alaska's and Puerto Rico's are in `offMap`), `sold` one digit per ZIP: whose sellers sell there; none: `sales` and `sold` are empty and the page says so."""
+    2025 sales of the owner's run (the page only): `sales` {k, z, v} of the ZIPs the page has, `salesOff` the $ of the rest and `salesNoKey` of the rows with no seller key, whose ZIP is unknown always, whatever the row says (`dash.page_data` puts them on the page's first; Hawaii's, Alaska's and Puerto Rico's are in `offMap`), `sold` one digit per ZIP: whose sellers sell there; none: `sales` and `sold` are empty and the page says so.
+    `zip_sales` [(ZIP, NEW_DIST, $)] is ALL 2025 sales, whoever sold them (dashboard.html's `zipSales`): `zsal` (zip_channel_sales), None when there are none in the file."""
     ca_dir, ny_dir, wh_dir = ((os.path.join(results, d, DATE) for d in ("ca", "ny", "wh")) if results else (CA_DIR, NY_DIR, WH_DIR))
     extra = wh_extra(results or RESULTS)                    # WH plans of later dates: more WH choices, read as they are
     found = {v: p for v, _, p in extra}
@@ -312,6 +340,9 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
     for z, s in fallback:
         if zst[zix[z]] < 0 and s in six:
             zst[zix[z]] = six[s]
+    for z, i in zix.items():                              # a ZIP with no opportunity has sales too: they are in its state, unless two are recorded for it (no state, as above)
+        if z not in cstate and len(recorded[z]) < 2:
+            ust[i] = zst[i]
     # A ZIP with no shape (a building, a PO box) that a California or NY/NJ/PA ledger does not hold goes to the owner (a person or OPEN) of the most ZIPs of its 3-digit prefix in that ledger and channel; a tie, or a
     # prefix that is not there: not held, so open.  Not in a WH ledger: a ZIP it does not hold is outside the WH territories.
     bare = collections.defaultdict(list)
@@ -410,6 +441,7 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
         "oldCodes": [[c, next(o[1] for g in GROUPS if g[0] == "ca" for o in g[3] if o[0] == ca) + " + " + next(o[1] for g in GROUPS if g[0] == "tx" for o in g[3] if o[0] == tx)] for c, ca, tx in SCENARIO_CODES],
         "whHome": six.get(WH_HOME, -1), "optStates": sorted({six[x] for g in LEDGER_STATES.values() for x in g if x in six}),
         "sales": {"k": [kix[k] for k, _, _ in on_page], "z": [zix[z] for _, z, _ in on_page], "v": [v for _, _, v in on_page]},
+        "zsal": None if zip_sales is None else zip_channel_sales(zip_sales, zix, ust),
         "sold": "".join(map(str, sold)) if any(k for k, _, _ in sales) else "",
         "salesOff": sum(v for k, _, v in sales if k) - sum(v for _, _, v in on_page),
         "salesNoKey": sum(v for k, _, v in sales if not k),
@@ -448,12 +480,12 @@ def colours(geo, data):
     return out
 
 
-def payload(geo, folder, names=None, run_label="", results=None, sales=None, products="", made_up=()):
+def payload(geo, folder, names=None, run_label="", results=None, sales=None, products="", made_up=(), zip_sales=None):
     """core() plus what needs the shapes: the states' boxes and label points, the colours, the geometry (the page's `geom`, embedded packed)."""
     codes, every = sorted(geo.states), sorted(geo.zips)
     pts = shapely.point_on_surface(np.array([geo.zips[z] for z in every], dtype=object))
     inside = {z: codes[i] for z, i in zip(every, shapely.STRtree([geo.states[c] for c in codes]).nearest(pts))}      # the state of each shape, as dashboard.made_up_today
-    data = core(folder, codes, inside, results, sales)
+    data = core(folder, codes, inside, results, sales, zip_sales)
     states = data["states"]
     ll = dict(zip((s["id"] for s in states), dash.lonlat(geo.states[s["id"]] for s in states)))
     pts = dash.lonlat(geo.state_pt[s["id"]] for s in states)
@@ -466,9 +498,9 @@ def payload(geo, folder, names=None, run_label="", results=None, sales=None, pro
     return data
 
 
-def build(geo, folder, out_path, names=None, run_label="", results=None, sales=None, products="", made_up=()):
+def build(geo, folder, out_path, names=None, run_label="", results=None, sales=None, products="", made_up=(), zip_sales=None):
     """Write the plan page of the run in `folder` to `out_path` and return the path (written whole to a side file and moved into place)."""
-    page = dash.html(payload(geo, folder, names, run_label, results, sales, products, made_up), FILES).encode("utf-8")
+    page = dash.html(payload(geo, folder, names, run_label, results, sales, products, made_up, zip_sales), FILES).encode("utf-8")
     with open(out_path + ".tmp", "wb") as f:
         f.write(page)
     os.replace(out_path + ".tmp", out_path)
@@ -489,7 +521,8 @@ def rebuild(folder, geo=None):
         if missing:
             raise SystemExit(f"{sm.GEO_DIR}: the shapes {missing} are not cached; one scenario_maps.ps1 run reads them from Snowflake")
         geo = sm.load_geo(None, sm.GEO_DIR)
-    return build(geo, folder, os.path.join(folder, "plan.html"), names, old["run"], None, sales, old.get("products", ""), old.get("madeUp", ()))
+    zs = old.get("zipSales")                              # a dashboard.html made before 2026-12-23 has none: the sales by channel say n/a until the next scenario_maps.ps1 -All
+    return build(geo, folder, os.path.join(folder, "plan.html"), names, old["run"], None, sales, old.get("products", ""), old.get("madeUp", ()), zs and list(zip(zs["zip"], zs["dist"], zs["usd"])))
 
 
 def main(argv=None):
@@ -512,7 +545,8 @@ def main(argv=None):
     if not (args.dev and args.out):
         ap.error("name --rebuild, or --dev FOLDER with --out FILE")
     geo = dash.dev_geo(args.public, args.geo or os.path.join(args.dev, "geo"))
-    path = build(geo, args.dev, args.out, None, os.path.basename(os.path.normpath(args.dev)) + " · made-up sales", None, dev_sales(args.dev), "", ["2025 sales"])
+    sales = dev_sales(args.dev)
+    path = build(geo, args.dev, args.out, None, os.path.basename(os.path.normpath(args.dev)) + " · made-up sales", None, sales, "", ["2025 sales"], dev_zip_sales(args.dev, sales))
     print(f"{os.path.abspath(path)}: {os.path.getsize(path) / 2 ** 20:.1f} MB, keys only (no names), MADE-UP sales")
     return 0
 
