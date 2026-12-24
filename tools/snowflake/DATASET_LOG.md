@@ -2401,3 +2401,24 @@ Session readings, not the owner's words:
 What the run of 2026-12-08 has there (CA1_R105R, CRBG estimate): Hawaii $369.8M ($323.7M under CA, $46.1M with no state): FI $319.3M, WH $38.1M, Wells FI $12.4M. Alaska $14.2M (all under WA): WH $5.9M, Wells FI $4.5M, FI $3.8M. In California option B, with a WH plan that leaves California out, R108's regional goes from $1,467.4M to $1,156.1M and R50's national from $1,022.2M to $1,009.8M. Puerto Rico $15.9M in 6 ZIPs ($15,709,352.48 under FL; 00936, $219,000.00, with no state): FI $14.5M, WH $1.4M. 969 (Guam, $0.5M under WA) stays where `STATE` has it: raised with the owner, not decided.
 
 Masking, owner, 2026-12-23, asked whether stakeholders such as sales leaders must be masked too: "only wholesalers".
+
+### 2026-12-23: the simple page, wifi_scenarios.html, beside plan.html (tools/maps/plan_dashboard.*, plan_simple.*, solid.py, #153)
+
+Owner, 2026-12-23, on the dashboard: "I think there is too much information, makes it overwhelming for someone seeing it for the first time."
+
+Owner, 2026-12-23: "we should replicate the table view we made for the pdf's"
+
+Owner, 2026-12-23: "how can we simplify this dramatically overall?"
+
+Owner, 2026-12-23, to counting sales as the PDFs do (all sales in a person's ZIPs, whoever sold them), split by channel through a change to the sales query: "go with your recommendation"
+
+Owner, 2026-12-23, on keeping `plan.html`: "yes I still want the detailed view for myself"
+
+Session readings, not the owner's words:
+- **Two files, one build.** `plan.html` shows what it showed. `wifi_scenarios.html` has National, WH, Regional; Current, New; Find; the decisions; the map; one table or one person; "About the numbers". It does not carry the sales by seller.
+- **The two pages' sales are not the same number.** `plan.html`'s are a seller's own sales. The simple page's are all 2025 sales in the ZIPs, sellers with no key included, by ZIP and `NEW_DIST` (`zipSales` in `dashboard.html`, the same row filter and query as before), given to national, WH or regional by the rule the opportunity follows (`tools/channel_rule.csv`, WH by ZIP).
+- **In no channel, and named on the page:** sales in Hawaii, Alaska and Puerto Rico, in a ZIP with no state on record, and with a blank or unknown `NEW_DIST`. With the sales on the map they are all of `zipSales`, to the cent. A ZIP with sales and no opportunity is in the one state its territories record, else its ledger's or its shape's.
+- **A `dashboard.html` made before 2026-12-23 has no `zipSales`:** the simple page's sales say n/a, never 0, until the next `scenario_maps.ps1 -All`.
+- **Current** is what a person holds today at either company, under the scenario's own assignment; the map of Current shows one company at a time, CRBG first.
+- **White land on the simple page's map.** `solid.solid` leaves a connected piece of land with no ZIP of 10,000 km2 or more white, to keep the lakes out. In the West such pieces are land: 47% of Nevada, 44% of Utah, 18% of California, 16% of Oregon and 15% of Wyoming stay white, against 4% of Texas. Not changed; the owner has not been asked.
+- Nothing here was run on the owner's sales: the figures were checked on made-up ones.
