@@ -5,15 +5,15 @@
 # The draft assignment (issue #152): -Draft results\draft\2026-11-19 [-Scenario ...] draws data\safe\maps\<run>\draft.pdf with names (no 03, 04 or 07).
 # The dashboard again, no Snowflake (#153): -DashboardOnly builds dashboard.html of the newest run folder again with this checkout's dashboard (the WH plan view,
 # the rule panel); -DashboardOnly -Run data\safe\maps\<run> names the folder.  It reads that folder's CSVs and the names and sales of the dashboard.html there; the old page stays as dashboard_before_rebuild.html.
-# The plan dashboard (#153, #154, #155) is written next to dashboard.html, as plan.html, by -All and -DashboardOnly (tools\maps\plan_dashboard.ps1 alone does only that); when it cannot be, a WARNING is printed and the run goes on.
+# The plan dashboard (#153, #154, #155) is written next to dashboard.html, as plan.html (for you) and wifi_scenarios.html (the simple page, to share), by -All and -DashboardOnly (tools\maps\plan_dashboard.ps1 alone does only that); when it cannot be, a WARNING is printed and the run goes on.
 # FIXED annuity is left out by default (owner, 2026-11-19: "default is exclude"); -IncludeFixed counts it, and the run folder gets `-allproducts`.
 param([switch]$All, [switch]$List, [string[]]$Scenario, [switch]$Divisions, [string]$Draft, [switch]$IncludeFixed, [switch]$DashboardOnly, [string]$Run)
 $ErrorActionPreference = "Stop"
 $py = ".\.venv\Scripts\python.exe"
-function Write-PlanPage($folder) {   # plan.html of the newest run folder (or $folder); a failure is a WARNING, never the end of the run
+function Write-PlanPage($folder) {   # plan.html and wifi_scenarios.html of the newest run folder (or $folder); a failure is a WARNING, never the end of the run
     $b = @("--rebuild"); if ($folder) { $b += $folder }
     try { & $py tools\maps\plan_dashboard.py @b; if ($LASTEXITCODE -ne 0) { throw "plan_dashboard.py exited $LASTEXITCODE" } }
-    catch { Write-Warning "plan.html was not written: $_  (dashboard.html and maps.pdf are fine; .\tools\maps\plan_dashboard.ps1 tries it again)" }
+    catch { Write-Warning "plan.html was not written, or not wifi_scenarios.html: $_  (dashboard.html and maps.pdf are fine; .\tools\maps\plan_dashboard.ps1 tries it again)" }
 }
 if ($DashboardOnly) { $a = @("--rebuild"); if ($Run) { $a += $Run }; & $py tools\maps\dashboard.py @a; $code = $LASTEXITCODE; if ($code -eq 0) { Write-PlanPage $Run }; exit $code }
 if ($Draft) { $a = @("--draft", $Draft); if ($Scenario) { $a += $Scenario | ForEach-Object { "--scenario"; $_ } } }

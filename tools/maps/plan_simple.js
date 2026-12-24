@@ -96,12 +96,15 @@ function makeSimple(P, E, ui) {
       + `<tr class="h"><th class="l">Person</th><th class="b">Current</th><th>New</th>${sixHead}${sixHead}</tr>`;
     const total = `<tr class="t"><td class="l">Total</td>${zipCells(T)}${numCells(T.opp, acct)}${numCells(T.sal, acct)}</tr>`;
     const rowKeys = new Set(rows.map((r) => r.k)), other = new Set(), H = E.holdersOf('both', ci);
+    let shared = 0, open = 0;                  // the plan's channel $ that is in no row's New: with the New total it is all the channel has here
     for (let z = 0; z < NZ; z++) {
       if (P.zst[z] < 0 || inArea && !inArea(z)) continue;
       for (const k of H[z] || []) if (!rowKeys.has(k)) other.add(k);
+      if (now.own[ci][z] === -3) shared += now.usd[ci][z]; else if (now.own[ci][z] < 0) open += now.usd[ci][z];
+      open += now.openNat[ci][z];
     }
     const n = other.size;
-    const note = `${n} other ${n === 1 ? 'person holds ZIPs here today and has' : 'people hold ZIPs here today and have'} none here in the plan. Current counts a ZIP held by two people for each.`;
+    const note = `${n === 0 ? '' : `${n} other ${n === 1 ? 'person holds ZIPs here today and has' : 'people hold ZIPs here today and have'} none here in the plan. `}Current counts a ZIP held by two people for each.${shared || open ? ` In no one's New: ${[shared && `shared, not yet split ${acct(shared)}MM`, open && `open ${acct(open)}MM`].filter(Boolean).join('; ')}.` : ''}`;
     const sales = hasSal ? '' : `<p class="notes">Sales by channel are not in this file yet: run scenario_maps.ps1 -All</p>`;
     return `<div class="tscroll"><table class="pdf"><thead>${thead}</thead><tbody>${rows.map(row).join('')}${total}</tbody></table></div>${sales}<p class="notes">${note}</p>`;
   }

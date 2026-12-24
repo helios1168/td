@@ -444,14 +444,14 @@ def blob(name):
 
 
 def html(data, files=("dashboard.css", "dashboard.js", "dashboard.html")):
-    """The page (`files`: stylesheet, script, template; tools/maps/plan_dashboard.py names its own): the template with the stylesheet, the script, the data, the shapes, the vendored library and its licence put in, each
+    """The page (`files`: stylesheet, script, template; tools/maps/plan_dashboard.py names its own, a stylesheet or a script can be several names with a space between): the template with the stylesheet, the script, the data, the shapes, the vendored library and its licence put in, each
     at its one mark, in one pass (nothing put in is read for marks).  The shapes (`geom`) are most of the page and go in packed, every
     ZIP and every integer of them: the map, which already unpacks its worker, reads them when it starts; the totals and tables do not."""
     read = lambda *name: open(os.path.join(HERE, *name), encoding="utf-8").read()
     dumps = lambda v: json.dumps(v, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
     text = dumps({k: v for k, v in data.items() if k != "geom"})
     css, js, template = files
-    parts = {"CSS": read(css), "JS": read(js), "LICENCE": read(VENDOR, "LICENSE.txt"), "LIBRARY": library(),
+    parts = {"CSS": "\n".join(map(read, css.split())), "JS": "\n".join(map(read, js.split())), "LICENCE": read(VENDOR, "LICENSE.txt"), "LIBRARY": library(),
              "GEOM": packed(dumps(data["geom"]).encode("ascii")),
              "DATA": text.replace("</", "<\\/").replace("<!--", "<\\u0021--"),                  # nothing in the data can close or confuse its <script>
              "VENDOR": "\n".join(f'<script type="text/plain" id="{i}">{blob(f)}</script>' for i, f in VENDORED.items())}

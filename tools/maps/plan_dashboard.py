@@ -1,5 +1,5 @@
-"""tools/maps/plan_dashboard.py (issues #153, #154, #155): the plan dashboard, ONE self-contained HTML file (plan.html) next to dashboard.html, opened in
-Chrome from disk.  It is the owner's working page for the staffing plan: one map per channel (national, WH, regional), every person in their own
+"""tools/maps/plan_dashboard.py (issues #153, #154, #155): the plan dashboard, a self-contained HTML file (plan.html) next to dashboard.html, opened in
+Chrome from disk, and beside it the simple page for a reader (wifi_scenarios.html).  plan.html is the owner's working page for the staffing plan: one map per channel (national, WH, regional), every person in their own
 colour, Today (who holds each ZIP now) or Plan (who owns it under the choices); the choices are California, Texas (R105), WH, NY/NJ/PA national and
 NY/NJ/PA regional, each default the suggested option.  dashboard.html stays as the fallback.  Dev, keys only, from a run's CSVs:
 
@@ -23,7 +23,9 @@ in one, it is no error.  WH plans are read from the ledgers: the four of GROUPS 
 (`wh_extra`); WH_VARIANTS names the known ones and ranks the default (the lowest rank present, else b12w), any other is WH-<id>.  `whHome` is California's index (the part of the WH $ outside territories that is California's is shown apart).
 Hawaii, Alaska and Puerto Rico (2026-12-23) are in none of the above: OFF_MAP says which ZIPs they are, `rows_of` and `core` leave them out of everything, `offMap` is their own line (their $ by firm type, their sales).  A ZIP whose cells name no state
 (a building, a PO box) takes the one state territory_today.csv records for it, and a California or NY/NJ/PA ledger that does not hold it its prefix's owner: both in `core`, the ledger files are as they were.  The page is
-read by people outside the project: DECISIONS and OPEN_ITEMS are its first panel, and no word on screen may need the project to be read (tests/test_plan_dashboard.py scans it).  `sold` is the map's Sales colours."""
+read by people outside the project: DECISIONS and OPEN_ITEMS are its first panel, and no word on screen may need the project to be read (tests/test_plan_dashboard.py scans it).  `sold` is the map's Sales colours.
+The simple page (2026-12-23) is made by the same `build`: the same payload with `simple` set, the same engine and map code, plan_simple.js and .css with them.  Its sales are `zsal` (zip_channel_sales): ALL 2025 sales in a ZIP, whoever
+sold them, by firm type, which the engine gives to the channels by the opportunity's own rule (`sal`, `salOpen`); not `sales`, a seller's own, which it does not carry.  Its ZIP shapes are solid.solid's: to look at, never to measure."""
 import argparse
 import collections
 import csv
@@ -41,8 +43,10 @@ if HERE not in sys.path:
 import dashboard as dash  # noqa: E402  (geometry encoding, embedded MapLibre, names of a finished page, the shapes)
 import look  # noqa: E402
 import scenario_maps as sm  # noqa: E402
+import solid  # noqa: E402
 
 FILES = ("plan_dashboard.css", "plan_dashboard.js", "plan_dashboard.html")
+SIMPLE_NAME, SIMPLE_FILES = "wifi_scenarios.html", ("plan_dashboard.css plan_simple.css", "plan_simple.js plan_dashboard.js", "plan_dashboard.html")       # the simple page, to share: the same data, engine and map code
 BASE_SCENARIO, EST, DATE = "CA1_R105R", "CRBG", "2026-12-08"
 RESULTS = os.path.join(sm.ROOT, "results")
 RULE_CSV = os.path.join(sm.ROOT, "tools", "channel_rule.csv")
@@ -85,6 +89,8 @@ WH_VARIANTS = {"c12w": ("WH12-CA", "12 territories, 6 of them seats with no name
                "compact": ("WH11-COMPACT", "11 territories, 5 of them seats with no name yet, each within about 300 miles of its centre and designed on Dec 9 to hold $0.85B to $1.15B "
                            "(the $ on this page can differ, mostly because Hawaii and Puerto Rico are in no one's $ here); wirehouse $ outside them goes to the regional person, or is open. "
                            "Of the shapes tried, no set of 12 reached $0.85B each", 2)}
+# The simple page's words for the same plans (90 characters at most); the ones above are in its "About the numbers".  The other choices' words are short already.
+SHORT = {"c12w": "12 territories. 6 seats have no name yet; some cover many states.", "compact": "11 smaller territories, each within about 300 miles. 5 seats have no name yet."}
 # "How dollars are assigned" as this page works: dash.RULE (#155, by state, shared with dashboard.html) with the two statements that are not so here.  WH is by ZIP (owner, 2026-12-09, #155: "To regional"; tools/channel_rule.csv,
 # whose WH column is "the ZIP is inside a WH territory"); the others are the same in the table.
 RULE = [*dash.RULE[:2], ["National and regional wholesalers are assigned states; a WH wholesaler is assigned a territory of ZIPs, which can end inside a state."],
@@ -401,7 +407,7 @@ def core(folder, state_ids, shaped=None, results=None, sales=None, zip_sales=Non
     for gid, label, default, opts in groups_:
         out = []
         for oid, oname, odesc, oold, kind in opts:
-            o = {"id": oid, "name": oname, "desc": odesc, "old": oold, "replace": {}, "add": {}}
+            o = {"id": oid, "name": oname, "desc": odesc, "short": SHORT.get(oid, odesc), "old": oold, "replace": {}, "add": {}}
             if gid == "tx" and oid == "national":
                 o["replace"], o["add"] = {"REGIONAL": [six[TX_STATE]]}, {"NATIONAL": [[kix[TX_PERSON], [six[TX_STATE]]]]}
             elif kind:
@@ -499,19 +505,33 @@ def payload(geo, folder, names=None, run_label="", results=None, sales=None, pro
 
 
 def build(geo, folder, out_path, names=None, run_label="", results=None, sales=None, products="", made_up=(), zip_sales=None):
-    """Write the plan page of the run in `folder` to `out_path` and return the path (written whole to a side file and moved into place)."""
-    page = dash.html(payload(geo, folder, names, run_label, results, sales, products, made_up, zip_sales), FILES).encode("utf-8")
-    with open(out_path + ".tmp", "wb") as f:
-        f.write(page)
-    os.replace(out_path + ".tmp", out_path)
-    if len(page) > MAX_BYTES:
-        print(f"WARNING {out_path}: the plan page is {len(page) / 2 ** 20:.1f} MB, over the {MAX_BYTES / 2 ** 20:.0f} MB budget: too big to share easily")
+    """Write the two pages of the run in `folder` (each whole to a side file, then moved into place) and return `out_path`: the owner's detailed page there, and the simple one, to share, as SIMPLE_NAME beside it.
+    The simple page is the same data with `simple` set, the gaps between the ZIP shapes filled (solid.py) and without the sales by seller, which it does not show: a person's sales there are all sales in their ZIPs."""
+    data = payload(geo, folder, names, run_label, results, sales, products, made_up, zip_sales)
+    filled = solid.solid(geo)
+    simple = {**data, "simple": True, "sales": {"k": [], "z": [], "v": []}, "sold": "", "geom": {**data["geom"], "zips": [dash.encode(g) for g in dash.lonlat(filled[z] for z in data["zips"][:data["nShape"]])]}}
+    for path, page in ((out_path, dash.html(data, FILES)), (simple_path(out_path), dash.html(simple, SIMPLE_FILES).replace("<body>", '<body class="simple">', 1))):
+        page = page.encode("utf-8")
+        with open(path + ".tmp", "wb") as f:
+            f.write(page)
+        os.replace(path + ".tmp", path)
+        if len(page) > MAX_BYTES:
+            print(f"WARNING {path}: the plan page is {len(page) / 2 ** 20:.1f} MB, over the {MAX_BYTES / 2 ** 20:.0f} MB budget: too big to share easily")
     return out_path
 
 
+def simple_path(out_path):
+    return os.path.join(os.path.dirname(out_path), SIMPLE_NAME)
+
+
+def say_paths(path, what):
+    for p, whom in ((path, "for you, the detailed page"), (simple_path(path), "to share inside the company, the simple page")):
+        print(f"{os.path.abspath(p)}: {os.path.getsize(p) / 2 ** 20:.1f} MB; {whom}; {what}")
+
+
 def rebuild(folder, geo=None):
-    """plan.html of a finished run's folder: its CSVs, the names of the dashboard.html there (the one place they are) and its 2025 sales (page only, as the names), the shapes
-    cached in data/safe/geo/ (no connection), the ledgers of results/.  Returns the path."""
+    """plan.html and wifi_scenarios.html of a finished run's folder: its CSVs, the names of the dashboard.html there (the one place they are) and its 2025 sales (page only, as the names), the shapes
+    cached in data/safe/geo/ (no connection), the ledgers of results/.  Returns plan.html's path."""
     page = os.path.join(folder, "dashboard.html")
     if not os.path.exists(page):
         raise SystemExit(f"{page}: not there; run .\\tools\\maps\\scenario_maps.ps1 -All first (its dashboard.html holds the names this page shows)")
@@ -529,9 +549,9 @@ def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):                       # a Windows console is not UTF-8 by default
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--rebuild", nargs="?", const="latest", metavar="RUN_FOLDER", help="write plan.html of a finished run (default: the newest in data/safe/maps), with the names of its dashboard.html, no Snowflake")
+    ap.add_argument("--rebuild", nargs="?", const="latest", metavar="RUN_FOLDER", help="write plan.html and wifi_scenarios.html of a finished run (default: the newest in data/safe/maps), with the names of its dashboard.html, no Snowflake")
     ap.add_argument("--dev", metavar="FOLDER", help="a run folder's CSVs (keys only): gap_cell.csv, gap_person.csv, territory_today.csv")
-    ap.add_argument("--out", help="the HTML to write with --dev")
+    ap.add_argument("--out", help="the detailed page to write with --dev; the simple one, wifi_scenarios.html, goes beside it")
     ap.add_argument("--public", default=os.path.join(os.environ.get("TD_REPO", sm.ROOT), "data", "public"), help="the folder of the TIGER/Line 2025 zips (--dev)")
     ap.add_argument("--geo", help="the folder of cached shapes (--dev; default FOLDER/geo)")
     args = ap.parse_args(argv)
@@ -540,14 +560,14 @@ def main(argv=None):
         if not os.path.isdir(folder):
             raise SystemExit(f"{os.path.abspath(folder)}: not a run folder")
         path = rebuild(folder)
-        print(f"{os.path.abspath(path)}: {os.path.getsize(path) / 2 ** 20:.1f} MB; names and sales as the run's dashboard.html has them (your screen only); no Snowflake login was used")
+        say_paths(path, "names and sales as the run's dashboard.html has them; no Snowflake login was used")
         return 0
     if not (args.dev and args.out):
         ap.error("name --rebuild, or --dev FOLDER with --out FILE")
     geo = dash.dev_geo(args.public, args.geo or os.path.join(args.dev, "geo"))
     sales = dev_sales(args.dev)
     path = build(geo, args.dev, args.out, None, os.path.basename(os.path.normpath(args.dev)) + " · made-up sales", None, sales, "", ["2025 sales"], dev_zip_sales(args.dev, sales))
-    print(f"{os.path.abspath(path)}: {os.path.getsize(path) / 2 ** 20:.1f} MB, keys only (no names), MADE-UP sales")
+    say_paths(path, "keys only (no names), MADE-UP sales")
     return 0
 
 

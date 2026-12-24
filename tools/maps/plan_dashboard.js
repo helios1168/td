@@ -4,6 +4,7 @@
 // (national, WH, regional) and All; Today colours a ZIP by who holds it now, Plan by who owns it under the choices, Compare puts the two side by side for an area; All colours
 // each ZIP by its biggest change over the three channels (07's classes).  Colour by Sales puts whose sellers sell in each ZIP over any of them.  Decisions and open items (P.decisions, P.openItems) is the side's first panel.
 // A person is an index into P.keys; on screen a person is a last name (fill, short).
+// Two pages are made of this file: plan.html, the owner's, and wifi_scenarios.html, the simple one for a reader (P.simple: SIMPLE below), with plan_simple.js's tables, this file's engine and map, and nothing else.
 const $ = (id) => document.getElementById(id);
 
 // <engine> pure: no document, no window; tests/test_plan_dashboard.py runs this text under node on the page's data
@@ -455,7 +456,7 @@ function makeEngine(P) {
     return out;
   }
   return {run, roles, kept, heldZ, zipsOf, short, shortKey, fill, todayBy, book, owned, sharedOf, table, changes, changeSums, holdersOf, classUsd, soldClass, soldSums, HAS_SALES, ANY_SALES, salesToday, salesPlan, whTotals, gap, needText,
-          defaults, impact, movers, clusters, areas, areaLines, areaText, areaTip, territories, gapLabels};
+          defaults, impact, movers, clusters, anchor, areas, areaLines, areaText, areaTip, territories, gapLabels};
 }
 // </engine>
 
@@ -469,7 +470,8 @@ const ORANGE = '#EC602F', DARK = '#20113E';     // open (nobody can cover it); s
 // 07's seven classes in the four of the dashboard (dashboard.py CLASSES: same names, colours and words), then shared, not yet split
 const CLASSES = [['Uncontested', '#C9C9F5', 'the assigned person already covers it'], ['Contested', '#C053EF', 'two or more cover it today'],
   ['Transition', '#4F00CA', 'moves to the assigned person'], ['Open', ORANGE, 'no one covers it today, or no one is assigned']];
-const TABS = [...CHS, 'ALL'];
+const SIMPLE = !!P.simple;                       // the simple page: three tabs, Current and New, a table or a person under the map, the decisions beside it
+const TABS = SIMPLE ? CHS : [...CHS, 'ALL'], MODES = SIMPLE ? [['today', 'Current'], ['plan', 'New']] : [['today', 'Today'], ['plan', 'Plan'], ['compare', 'Compare']];
 const SOLD = [[`${P.firms[0]} only`, '#4F00CA'], [`${P.firms[1]} only`, '#42ACF6'], ['both companies', '#008368'], ['sold, company not known', '#FA9454'], ['none matched', '#DAD8DF']];       // Colour by Sales: the engine's soldClass
 const TOGETHER = [...new Set(P.decisions.map((d) => d.area).filter((a) => a && a.includes(' ')))];       // the decisions' areas of several states ("NY NJ PA"): an area too, beside the presets
 const statesOf = (v) => (P.areas.find((a) => a.id === v) || {states: v.split(' ')}).states.map((s) => SIX.get(s));
@@ -483,10 +485,14 @@ const S = {...DEF};
 const VALID = {tab: (v) => TABS.includes(v), firm: (v) => v === 'both' || P.firms.includes(v), mode: (v) => ['plan', 'today', 'compare'].includes(v),
   sel: (v) => v === '' || P.keys.includes(v) || /^st:[A-Z]{2}$/.test(v) && SIX.has(v.slice(3)), area: (v) => v === '' || P.areas.some((a) => a.id === v) || TOGETHER.includes(v) || SIX.has(v), who: (v) => typeof v === 'string', chg: (v) => v === '' || v === '1', by: (v) => v === '' || v === 'sales' && P.sold !== '', lab: (v) => v === '' || v === '0' || v === '1',
   ...Object.fromEntries(P.groups.map((g) => [g.id, (v) => g.options.some((o) => o.id === v && !o.off)]))};
+if (SIMPLE) Object.assign(VALID, {firm: (v) => P.firms.includes(v), mode: (v) => MODES.some(([m]) => m === v), sel: (v) => v === '' || P.keys.includes(v), who: () => false, chg: () => false, by: () => false, lab: () => false});       // what the simple page does not have falls back
 const cleanWho = (v) => [...new Set(String(v).split(',').map((k) => P.keys.indexOf(k)).filter((i) => i >= 0))].sort((a, b) => a - b).map((i) => P.keys[i]).join(',');       // the picked people's keys, in key order, the unknown ones gone
 const whoSet = () => new Set(S.who ? S.who.split(',').map((k) => P.keys.indexOf(k)) : []);
 let NOTE = '';                                  // what the last choice took out of the wholesaler filter, or a link's WH plan that is not here
-function setState(patch) { for (const [k, v] of Object.entries(patch)) if (k in DEF) S[k] = k === 'who' ? cleanWho(v) : VALID[k](v) ? v : DEF[k]; }
+function setState(patch) {
+  if (SIMPLE && String(patch.sel).startsWith('st:')) patch = {...patch, sel: '', area: patch.sel.slice(3)};       // a state is an area there: a person picked in its table stays in it
+  for (const [k, v] of Object.entries(patch)) if (k in DEF) S[k] = !VALID[k](v) ? DEF[k] : k === 'who' ? cleanWho(v) : v;
+}
 function readHash() {
   const h = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
   Object.assign(S, DEF); setState(h);
@@ -498,6 +504,7 @@ function writeHash(push) {
 }
 function present(k, tab = S.tab) {              // does the person have a place on the page (on the tab): a role in the plan, or ZIPs held today?
   if (tab === 'ALL') return false;
+  if (SIMPLE) return NOW.per[CHS.indexOf(tab)].has(k) || E.todayBy('both', CHS.indexOf(tab)).has(k);       // its person view is one channel, today and the plan together
   return S.mode !== 'today' && CHS.some((_, ci) => NOW.per[ci].has(k)) || S.mode !== 'plan' && CHS.some((_, ci) => E.todayBy('both', ci).has(k));
 }
 const goTo = (k) => { const key = P.keys[k], tab = present(k) ? S.tab : CHS.find((c) => present(k, c)); return tab && tab !== S.tab ? `tab=${tab}&sel=${key}` : `sel=${key}`; };       // select a person from anywhere: on All (or a tab they have no place on) in the first channel where they do, as Find does
@@ -516,10 +523,10 @@ function commit(push) {                         // one colouring at a time (Sale
 function go(patch, push) {                      // `push`: a jump from the decisions panel is one history entry, so Back is the view the reader left (hashchange draws it); any other change replaces the entry
   NOTE = '';
   if (P.groups.some((g) => g.id in patch)) IMPACT_OPEN = null;
-  if ('sel' in patch && patch.sel === S.sel && Object.keys(patch).length === 1) patch = {sel: ''};       // a second press lets go
-  if (('tab' in patch || 'area' in patch || patch.mode === 'compare') && !('sel' in patch)) patch = {...patch, sel: ''};       // a new tab, area or Compare starts without a selection (as dashboard.js's focus does)
+  if (!SIMPLE && 'sel' in patch && patch.sel === S.sel && Object.keys(patch).length === 1) patch = {sel: ''};       // a second press lets go
+  if (('tab' in patch || 'area' in patch || patch.mode === 'compare' || SIMPLE && 'mode' in patch) && !('sel' in patch)) patch = {...patch, sel: ''};       // a new tab, area or Compare starts without a selection (as dashboard.js's focus does)
   setState(patch); commit(push); render();
-  if (patch.sel && S.sel) $('side').scrollTop = $('side-body').offsetTop - 8;       // the card is under the decisions: bring it up
+  if (!SIMPLE && patch.sel && S.sel) $('side').scrollTop = $('side-body').offsetTop - 8;       // the card is under the decisions: bring it up
 }
 
 // ---- words and numbers (esc, money, signed, pct, int: in the engine block above)
@@ -627,6 +634,7 @@ async function startMap(v) {
     if (other && S.mode === 'compare') other.jumpTo({center: m.getCenter(), zoom: m.getZoom()});
   });
   m.on('click', (e) => {
+    if (SIMPLE) { const f = m.queryRenderedFeatures(e.point, {layers: ['zips']})[0]; if (f) return goZip(f.id); }
     const z = zipAt(v, e.point);
     if (z >= 0) go({sel: pick(z, v)});
     else { const s = stateAt(v, e.point); if (s >= 0) go({sel: 'st:' + ST[s].id}); }
@@ -653,7 +661,18 @@ function pick(z, v) {                           // what a click on a ZIP selects
   const h = todayHolders(z);
   return h.length === 1 ? P.keys[h[0]] : st;
 }
+function goZip(z) {                             // the simple page: a ZIP's owner (Current: its one holder), else its state; the area on screen stays when the ZIP is in it
+  const who = pick(z, VIEWS[0]);
+  go(!who || who.startsWith('st:') || !S.area || inArea()(z) ? {sel: who} : {sel: who, area: ''});
+}
+const KEPT = '#4F00CA', GAINED = '#42ACF6', LOST = '#EC602F';
+let ONE = null;                                 // the simple page with a person selected: what they keep, gain or lose, ZIP by ZIP, with or without $ (as plan_simple.js's steps count them); else null
+function oneColour(k) {
+  const ci = CI(), H = E.holdersOf('both', ci), own = NOW.own[ci], at = inArea();
+  return (z) => P.zst[z] < 0 || at && !at(z) ? null : (H[z] || []).includes(k) ? (own[z] === k ? KEPT : LOST) : own[z] === k ? GAINED : null;
+}
 function zipColour(z, kind) {                   // the colour of a ZIP on the tab, or null (white: another channel covers it, or nothing to say)
+  if (ONE) return ONE(z);
   if (S.by) return SOLD[E.soldClass(z)][1];       // Colour by Sales: the same on every tab, today and in the plan
   if (chgOn()) { const t = chgAt(z); return t < 0 ? null : CHG[t][1]; }       // Changes only: its change type's
   return whoColour(z, kind);
@@ -671,6 +690,10 @@ function whoColour(z, kind) {                   // the same with Colour by Peopl
 const zipTip = (z, kind, v) => S.by ? tipOf(z, kind, v).replace('</h3>', `</h3><p>2025 sales: <b>${esc(SOLD[E.soldClass(z)][0])}</b>${E.soldClass(z) < 3 && P.sold[z] & 4 ? ', and a seller whose company is not known' : ''}</p>`) : tipOf(z, kind, v);       // Colour by Sales adds the ZIP's class
 function tipOf(z, kind, v) {
   const ci = CI(), s = P.zst[z], where = s >= 0 ? ', ' + ST[s].name : '';
+  if (SIMPLE) {
+    const h = E.holdersOf('both', ci)[z] || [], o = NOW.own[ci][z], usd = NOW.usd[ci][z] + NOW.openNat[ci][z];
+    return `<h3>ZIP ${P.zips[z]}${esc(where)}</h3><p>Current: ${h.length ? h.map((k) => esc(label(k))).join(' and ') : 'no one'}</p><p>New: ${o >= 0 ? esc(label(o)) : o === SHARED ? 'shared, not yet split' : usd > 0 ? 'open' : 'no one'}</p><p class="sub">${CH_TAB[S.tab]} opportunity ${money(usd)}${NOW.sal ? `, sales ${money(NOW.sal[ci][z] + NOW.salOpen[ci][z])}` : ''}</p>`;
+  }
   const r = kind === 'today' ? BASE : NOW;
   if (chgOn()) {                                 // Changes only: what happens to the ZIP in each channel
     const ch = changed(), cis = S.tab === 'ALL' ? [0, 1, 2] : [ci];
@@ -716,6 +739,7 @@ function picked(z, kind, who) {                 // does one of the filter's peop
 }
 function dimmer(kind) {                         // is a ZIP dimmed on the map (null: nothing is picked, none is): the selection, an area, the filter or Changes only leaves it out; the labels use the same
   const {key, state} = sel(), who = whoSet(), chg = chgOn();
+  if (ONE) return null;
   const area = S.mode !== 'compare' && S.area && key === undefined && state === undefined ? new Set(pickedStates()) : null;       // an area picked: the rest is dimmed (Compare shows both maps whole)
   if (!(key !== undefined || state !== undefined || who.size > 0 || area !== null || chg)) return null;
   return (z) => !(keeps(z, key, state, kind) && (!area || area.has(P.zst[z])) && (!who.size || picked(z, kind, who)) && (!chg || chgAt(z) >= C_OVLP));
@@ -735,7 +759,7 @@ function paint(v, animate) {
   if (!v.i) document.body.dataset.dim = pt.dim.reduce((n, d) => n + (d ? 1 : 0), 0);
   let fit = null;
   if (S.mode === 'compare') fit = boxOf(areaStates());
-  else if (key !== undefined) fit = boxOfZips([...Array(NSHAPE).keys()].filter((z) => col[z] && keeps(z, key, undefined, kind)));
+  else if (key !== undefined) fit = boxOfZips([...Array(NSHAPE).keys()].filter((z) => col[z] && (ONE || keeps(z, key, undefined, kind)))) || ONE && S.area && boxOf(pickedStates());
   else if (state !== undefined) fit = boxOf([state]);
   else if (S.area) fit = boxOf(pickedStates());
   const target = JSON.stringify(fit || boxOf(ST.keys()));
@@ -752,18 +776,28 @@ function paint(v, animate) {
 }
 const centre = (z) => ZMID[z] || null;           // a ZIP's own point, for the engine's clusters and labels (null: no shape)
 function paintLabels(v) {                       // the floating labels of a view: the plan's (contested or shared areas, the option territories) or Today's (people short of target); the area behind a ZIP's tooltip is kept always
-  const kind = kindOf(v), ci = CI(), on = ci >= 0 && labelsOn();
+  const kind = kindOf(v), ci = CI(), on = ci >= 0 && (SIMPLE ? !ONE : labelsOn());
   const key = JSON.stringify([kind, S.tab, S.firm, S.mode, S.sel, S.who, S.area, chgOn(), on, choicesOf(), ZBOX.length]);       // everything the dimming reads too: a label is kept only where something is still bright
   if (v.lab && v.lab.key === key) return;
-  const plan = kind === 'plan' && ci >= 0, areas = plan ? E.areas(NOW, BASE, ci, centre) : [], isDim = dimmer(kind), lit = (c) => isDim === null ? c.zs : c.zs.filter((z) => !isDim(z)), bright = (c) => lit(c).length > 0;
-  const list = !on ? [] : kind === 'today' ? E.gapLabels(NOW, BASE, ci, S.firm, centre).filter(bright).map((c) => ({at: c.at, text: c.text, tier: 1, sort: -c.need, k: c.k, zs: lit(c)}))
+  const plan = !SIMPLE && kind === 'plan' && ci >= 0, areas = plan ? E.areas(NOW, BASE, ci, centre) : [], isDim = dimmer(kind), lit = (c) => isDim === null ? c.zs : c.zs.filter((z) => !isDim(z)), bright = (c) => lit(c).length > 0;
+  const list = !on ? [] : SIMPLE ? nameLabels(kind, isDim) : kind === 'today' ? E.gapLabels(NOW, BASE, ci, S.firm, centre).filter(bright).map((c) => ({at: c.at, text: c.text, tier: 1, sort: -c.need, k: c.k, zs: lit(c)}))
     : [...E.territories(NOW, ci, centre).filter(bright).map((c) => ({at: c.at, text: c.text, tier: 0, sort: -2e12 - c.usd, k: c.k, zs: lit(c)})), ...areas.filter(bright).map((c) => ({at: c.at, text: E.areaText(c), tier: c.total >= 5e8 ? 0 : c.total >= 1e8 ? 1 : 2, sort: -1e12 - c.total, zs: c.zs}))];       // the option territories first: a person's label has fewer places to go than an area's
   v.areaAt = new Map(areas.flatMap((c) => c.zs.map((z) => [z, c])));
   v.lab = {key, tab: S.tab, list: list.sort((a, b) => a.sort - b.sort), shown: null};
   document.body.dataset[v.i ? 'labs2' : 'labs'] = JSON.stringify(v.lab.list.map((l) => l.text));
   layoutLabels(v);
 }
-const LABEL_ZOOM = [3, 4, 6];                // a label's tier (by $) shows from this zoom
+function nameLabels(kind, isDim) {              // the simple page's: each person's name once, on the state they have the most bright ZIPs in
+  const ci = CI(), by = new Map(), best = new Map();
+  for (let z = 0; z < NSHAPE; z++) {
+    if (P.zst[z] < 0 || isDim && isDim(z)) continue;
+    const h = kind === 'plan' ? [NOW.own[ci][z]] : todayHolders(z), id = h[0] + '|' + P.zst[z];
+    if (h.length === 1 && h[0] >= 0) (by.get(id) || by.set(id, []).get(id)).push(z);
+  }
+  for (const [id, zs] of by) { const k = +id.split('|')[0]; if (!best.has(k) || zs.length > best.get(k).length) best.set(k, zs); }
+  return [...best].map(([k, zs]) => ({at: E.anchor(zs, () => 1, centre), text: label(k), tier: 3, sort: -zs.length, k, zs}));
+}
+const LABEL_ZOOM = [3, 4, 6, 0];             // a label's tier (by $) shows from this zoom; the simple page's names always
 const INK = document.createElement('canvas').getContext('2d');
 INK.font = '12px Arial';                        // the floating labels' own type: how wide a line is
 const DOTS = [-1, 0, 1].flatMap((y) => [-1, -0.5, 0, 0.5, 1].map((x) => [x, y]));       // where a label's box is looked at, in half widths and heights
@@ -834,7 +868,8 @@ function failed(v, err) {
 const optionText = (g, o) => `${fill(o.name)} · ${fill(o.desc)}${o.id === g.default ? ' (suggested)' : ''}${o.off ? ` (${o.off})` : ''}`;
 function renderBar() {
   $('tabs').innerHTML = TABS.map((c) => `<button type="button" data-go="tab=${c}" aria-pressed="${c === S.tab}">${CH_TAB[c]}</button>`).join('');
-  $('mode').innerHTML = [['today', 'Today'], ['plan', 'Plan'], ['compare', 'Compare']].map(([m, t]) => `<button type="button" data-go="mode=${m}" aria-pressed="${m === S.mode}">${t}</button>`).join('');
+  $('mode').innerHTML = MODES.map(([m, t]) => `<button type="button" data-go="mode=${m}" aria-pressed="${m === S.mode}">${t}</button>`).join('');
+  if (SIMPLE) return;
   $('chgseg').hidden = S.mode === 'today';
   $('chgseg').innerHTML = `<button type="button" data-go="chg=${chgOn() ? '' : '1'}&by=" aria-pressed="${chgOn()}" title="Colour each ZIP by what changes between today and the plan; dim the ones that do not">Changes only</button>`;
   const auto = S.mode !== 'today', next = !labelsOn();
@@ -871,6 +906,8 @@ const OFFMAP = P.offMap.map((o) => `<span data-off="${o.id}" data-usd="${o.u.red
 // The file has no ZIP for a sale with no known seller, so it is on no line: said wherever the off-map sales are, and in the Sales legend and note
 const OFF_WHOSE = P.offMap.map((o) => o.name + "'s").join(', ').replace(/, ([^,]*)$/, ' and $1');       // Hawaii's, Alaska's and Puerto Rico's
 const NO_SELLER = Math.abs(P.salesNoKey) >= 0.5 ? ` ${OFF_WHOSE} sales are those of known sellers; ${money(P.salesNoKey)} of sales with no known seller has no location in this file, so some of it could be there.` : '';
+const OFF_NAMES = P.offMap.map((o) => o.name).join(', ').replace(/, ([^,]*)$/, ' and $1'), OFF_USD = (o) => o.u.reduce((a, b) => a + b, 0);
+const OFF_SHORT = P.offMap.map((o) => `${o.name} ${money(OFF_USD(o))}${P.zsal ? ` (sales ${money(P.zsal.off[o.id])})` : ''}`).join(', ') + '.';       // the simple page's: all sales there, whoever sold them
 function renderFoot() {
   const r = NOW, c = r.counts, b = r.band, f = (ci) => `${b[ci].inBand} of ${b[ci].settled}` + (b[ci].n > b[ci].settled ? ` <span class="sub">(${b[ci].n - b[ci].settled} wait on the split)</span>` : '');
   $('foot').innerHTML = `<span class="lead">Plan</span>
@@ -1098,8 +1135,8 @@ function renderLayout() {
   const no = P.sold !== '' ? '' : E.ANY_SALES ? 'none of the sales in this file has a place on this map' : 'no sales by ZIP in this file';
   $('by').innerHTML = `<span class="sub">Colour by:</span><span class="seg light" role="group" aria-label="Colour the map by">${[['', 'People'], ['sales', 'Sales']].map(([v, t]) => `<button type="button" data-go="by=${v}${v ? '&chg=' : ''}" aria-pressed="${S.by === v}"${v && no ? ` disabled title="${no}"` : ''}>${t}</button>`).join('')}</span>${no ? `<span class="sub">${no}&nbsp;</span>` : ''}`;
   const h = $('holders');                       // the firm switch, on the map it changes: Today's, Compare's left one, and Changes only (its types)
-  h.hidden = !(chgOn() || S.tab !== 'ALL' && S.mode !== 'plan');
-  h.innerHTML = `<span class="sub">Map shows today's holders from:</span><span class="seg light" role="group" aria-label="Firm whose holders the map shows today">${[...P.firms, 'both'].map((f) => `<button type="button" data-go="firm=${f}" aria-pressed="${f === S.firm}">${f === 'both' ? 'Both' : f}</button>`).join('')}</span>`;
+  h.hidden = ONE || !(chgOn() || S.tab !== 'ALL' && S.mode !== 'plan');
+  h.innerHTML = `<span class="sub">${SIMPLE ? 'Wholesalers of:' : "Map shows today's holders from:"}</span><span class="seg light" role="group" aria-label="Firm whose holders the map shows today">${(SIMPLE ? P.firms : [...P.firms, 'both']).map((f) => `<button type="button" data-go="firm=${f}" aria-pressed="${f === S.firm}">${f === 'both' ? 'Both' : f}</button>`).join('')}</span>`;
 }
 
 // ---- Impact of this choice: every tab shows what the choices away from the suggested ones change in all channels, so nobody has to click across tabs to see the whole picture
@@ -1143,22 +1180,80 @@ function moversNote() {                         // computed once, after the firs
 // ---- Decisions and open items: written once (the words are the choices'), then the option on screen is marked.  A button is one choice and the view it is seen on: its tab, the plan, its area, nothing filtered or dimmed; the other choices stay
 // One <details> each, all closed on load so that every question is on screen, one open at a time (their shared `name`); the panel is not written again, so a click on an option leaves its decision open
 const dec = (head, now, body, group = '') => `<details class="dec" name="decision" data-group="${group}"><summary>${head}<span class="now">${now}</span></summary>${body}</details>`;
-$('decide-body').innerHTML = `<p class="small">Open a question to see its options, then click one to see it on the map.</p>${P.decisions.map((d) => {
+const words = (o) => SIMPLE ? o.short : o.desc;       // an option's words: the simple page has the short ones, the long ones are in its About the numbers
+$('decide-body').innerHTML = `${SIMPLE ? '' : '<p class="small">Open a question to see its options, then click one to see it on the map.</p>'}${P.decisions.map((d) => {
   const g = P.groups.find((g) => g.id === d.group), opts = d.options.map(({id, tab}) => { const o = g.options.find((o) => o.id === id);
-    return `<button type="button" class="opt" data-group="${g.id}" data-opt="${id}" data-go="${esc(new URLSearchParams({tab, mode: 'plan', area: d.area, who: '', chg: '', by: '', [g.id]: id}))}"${o.off ? ' disabled' : ''}><b>${esc(fill(o.name))}</b> ${esc(fill(o.desc))}${id === g.default ? ' (suggested)' : ''}${o.off ? ` (${esc(o.off)})` : ''}</button>`; });
-  return dec(`<b class="q">${esc(fill(d.q))}</b>`, 'Nothing to choose yet', g ? opts.join('') : `<p id="offmap-item">No option assigns them yet. They are not on the map and in no other total here: ${OFFMAP}.${NO_SELLER}</p>`, d.group || ''); }).join('')}
+    return `<button type="button" class="opt" data-group="${g.id}" data-opt="${id}" data-go="${esc(new URLSearchParams({tab, mode: 'plan', area: d.area, who: '', chg: '', by: '', [g.id]: id}))}"${o.off ? ' disabled' : ''}><b>${esc(fill(o.name))}</b> ${esc(fill(words(o)))}${id === g.default ? ' (suggested)' : ''}${o.off ? ` (${esc(o.off)})` : ''}</button>`; });
+  return dec(`<b class="q">${esc(fill(d.q))}</b>`, 'Nothing to choose yet', g ? opts.join('') : `<p id="offmap-item">No option assigns them yet. They are not on the map and in no other total here: ${SIMPLE ? OFF_SHORT : OFFMAP + '.' + NO_SELLER}</p>`, d.group || ''); }).join('')}
   ${dec(`<b>${P.openItems.length} open items</b>`, 'Nothing to choose yet', `<ul>${P.openItems.map(([item, missing, area]) => `<li><b>${esc(item)}.</b> Missing: ${esc(missing)}${/[?.]$/.test(missing) ? '' : '.'}${area ? ` <button type="button" class="link" data-go="area=${area}">Show ${esc(nameOf(area))}</button>` : ''}</li>`).join('')}</ul>`)}`;
 function renderDecide() {
   for (const b of document.querySelectorAll('#decide .opt')) b.setAttribute('aria-pressed', S.mode !== 'today' && S[b.dataset.group] === b.dataset.opt);
-  for (const g of P.groups) { const o = g.options.find((o) => o.id === S[g.id]), now = document.querySelector(`.dec[data-group=${g.id}] .now`); now.textContent = now.title = `Now: ${fill(o.name)}${o.id === g.default ? ' (suggested)' : ''}: ${fill(o.desc)}`; }
+  for (const g of P.groups) { const o = g.options.find((o) => o.id === S[g.id]), now = document.querySelector(`.dec[data-group=${g.id}] .now`); now.textContent = now.title = `Now: ${fill(o.name)}${o.id === g.default ? ' (suggested)' : ''}: ${fill(words(o))}`; }
+}
+
+// ---- the simple page: under the map everyone on the tab, or the person selected (plan_simple.js); one line at the bottom; all that must be known to read the numbers is in "About the numbers"
+const RULE_HTML = (() => { const bold = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>'); return `<ol>${P.rule5.map((st) => `<li>${st.map((b) => Array.isArray(b)
+  ? `<ul>${b.map((x) => `<li>${bold(x)}</li>`).join('')}</ul>` : `<p>${bold(b)}</p>`).join('')}</li>`).join('')}</ol>`; })();
+const SIM = SIMPLE ? makeSimple(P, E, {label, dot: (k) => dot(k), esc}) : null, MADE_UP = P.madeUp.some((t) => /sales/i.test(t));
+if (SIMPLE) {
+  $('decide').firstElementChild.textContent = 'What do we need to decide?';
+  $('decide').firstElementChild.tabIndex = -1;                     // (the panel stays open)
+  $('mode').setAttribute('aria-label', 'Current or new');
+  if (MADE_UP) document.querySelector('.brand').insertAdjacentHTML('beforeend', '<span class="proto">Made-up sales</span>');
+  document.body.insertAdjacentHTML('beforeend', '<dialog id="notes" aria-label="About the numbers"></dialog>');
+}
+function renderSimple() {
+  const {key} = sel(), ci = CI(), at = inArea(), name = P.keys[key], key_ = (c, t) => `<span class="key">${sw(c)}${t}</span>`, where = S.area ? esc(areaName()) : '';
+  $('cmp').innerHTML = key === undefined
+    ? `<header><h2>${where && where + ': '}${S.tab === 'WH' ? 'Wirehouse (WH)' : CH_TAB[S.tab]} wholesalers</h2><span class="sub">${isPlan() ? '' : 'Both companies. '}Click a name to see what they keep, gain and lose</span></header>${SIM.everyone(NOW, BASE, ci, at, S.mode)}`
+    : `<header><h2>${esc(label(key))}</h2><span class="sub">${[CH_TAB[S.tab], esc(P.firm[name] || (/^NEW/.test(name) ? 'a seat with no name yet' : '')), where && where + ' only', NOW.per[ci].has(key) ? '' : 'no place in the plan'].filter(Boolean).join(' · ')}</span><button type="button" class="back" data-go="sel=">Back to everyone</button></header>${SIM.person(NOW, BASE, key, ci, at)}`;
+  const n = key === undefined ? null : SIM.steps(NOW, BASE, key, ci, at).zip, zips = (v) => `${int(v)} ${v === 1 ? 'ZIP' : 'ZIPs'}`;
+  $('legend').innerHTML = (n ? key_(KEPT, `Kept: ${zips(n[1])}`) + key_(GAINED, `Gained: ${zips(n[2])}`) + key_(LOST, `Lost: ${zips(n[3])}`)
+    : key_('linear-gradient(90deg,#4F00CA,#42ACF6,#008368)', 'One colour per person') + (isPlan() ? key_(DARK, 'Shared, not yet split') + key_(ORANGE, 'Open') + key_('#fff', 'Another channel covers it, or no ZIP') : key_(DARK, 'Held by two or more') + key_('#fff', 'No one holds it, or no ZIP')))
+    + `<span id="offmap">${OFF_NAMES}: ${money(P.offMap.reduce((a, o) => a + OFF_USD(o), 0))}, not on the map</span><button type="button" class="link" data-notes>About the numbers</button>`;
+}
+function renderNotes() {
+  const sal = NOW.sal !== null, rows = [], b = NOW.band;
+  CHS.forEach((c, ci) => {                       // the channel's $ in someone's New, shared and open: with the rows under them it is all the $ there is
+    const v = [0, 1, 2].map(() => [0, 0]), o = NOW.own[ci];
+    for (let z = 0; z < NZ; z++) {
+      const i = o[z] >= 0 ? 0 : o[z] === SHARED ? 1 : 2;
+      v[i][0] += NOW.usd[ci][z]; v[2][0] += NOW.openNat[ci][z];
+      if (sal) { v[i][1] += NOW.sal[ci][z]; v[2][1] += NOW.salOpen[ci][z]; }
+    }
+    ['in someone’s New', 'shared, not yet split', 'open'].forEach((t, i) => rows.push([`${CH_TAB[c]}: ${t}`, ...v[i]]));
+  });
+  for (const o of P.offMap) rows.push([`${o.name}: not on the map, in no other number`, OFF_USD(o), sal ? P.zsal.off[o.id] : 0]);
+  rows.push(['ZIPs with no state on record: in no channel', NOW.noState, sal ? P.zsal.noState : 0], ['Sales with no known firm type: in no channel', 0, sal ? P.zsal.noDist : 0]);
+  const shown = rows.filter((r) => Math.abs(r[1]) >= 0.005 || Math.abs(r[2]) >= 0.005), all = [1, 2].map((i) => rows.reduce((a, r) => a + r[i], 0)), num = (v) => sal ? SIM.acct(v) : 'n/a';
+  const options = P.decisions.filter((d) => d.group).map((d) => { const g = P.groups.find((g) => g.id === d.group); return `<p><b>${esc(fill(d.q))}</b></p><ul>${d.options.map(({id}) => { const o = g.options.find((o) => o.id === id); return `<li><b>${esc(fill(o.name))}</b>${id === g.default ? ' (suggested)' : ''}: ${esc(fill(o.desc))}${o.off ? ` (${esc(o.off)})` : ''}</li>`; }).join('')}</ul>`; });
+  const band = (ci) => `${b[ci].inBand} of ${b[ci].settled}${b[ci].n > b[ci].settled ? ` (${b[ci].n - b[ci].settled} more wait on a split)` : ''}`;
+  $('notes').innerHTML = `<form method="dialog"><h2>About the numbers</h2><button class="plain">Close</button></form>
+    <h3>The columns</h3><dl class="defs">
+      <dt>Current</dt><dd>The ZIPs a person holds today, at either company, and the channel's $ in them, the $ nobody is assigned to cover included. Which channel a $ is in today comes from the starting list of people and their states: the choices on this page do not change Current. A ZIP held by two people counts in full for each, so the total of Current can be more than the channel has.</dd>
+      <dt>New</dt><dd>The ZIPs the person gets under the choices on this page, and the channel's $ in them. ZIPs shared by several people and not yet split, and open $ (nobody can cover them), are in no one's New.</dd>
+      <dt>Kept</dt><dd>What is in both, ZIP by ZIP. If a ZIP they keep has different $ in Current and New, the smaller of the two.</dd>
+      <dt>Gained, Lost</dt><dd>New less Kept; Current less Kept.</dd><dt>Net</dt><dd>New less Current.</dd>
+      <dt>Another channel</dt><dd>Under “Gained from” and “Lost to”: $ that change channel under the choices, not hands: mostly wirehouse $, which a WH territory takes from regional and a ZIP outside every WH territory leaves to regional. With 0 ZIPs, the person keeps the ZIPs and only those $ move.</dd>
+      <dt>ZIPs</dt><dd>Every ZIP held or given, with $ or not, also the buildings and PO boxes that have no area of their own on the map.</dd></dl>
+    <h3>The map</h3><p>Current shows the wholesalers of one company at a time; the table and a person's numbers have both. A ZIP is white when another channel covers it (New) or no one of the company holds it (Current). Land with no ZIP takes the colour of the ZIP beside it, to look at only: it is in no number. Lakes and the largest empty areas stay white.</p>
+    <h3>Which channel a $ is in</h3>${RULE_HTML}${NOW.wh.outside > 0.5 ? `<p>Under these choices ${money(NOW.wh.outside)} of wirehouse $ is outside the WH territories: it is with regional, or open.</p>` : ''}
+    <h3>Opportunity and sales</h3><p>Opportunity is the ${esc(P.est)} estimate. Sales are all 2025 sales in the ZIPs, whoever sold them, put in a channel by the same rule: they are not the person's own sales. ${sal ? `They are ${MADE_UP ? '<b>MADE UP, not real sales</b>' : 'actual sales'}, ${esc(P.products || 'products not recorded')}.` : 'This file has no sales by channel: n/a is not 0.'}</p>
+    <h3>Targets</h3><p>National and regional: ${money(P.target)} of opportunity each. WH: the $ in the WH territories shared evenly, ${money(NOW.target[1])} each for now (${money(NOW.tot[1])} / ${NOW.counts[1]}); the agreed figure is ${money(P.whSettled)}. In band is within ${Math.round(100 * P.band)}% of the target: national ${band(0)}, WH ${band(1)}, regional ${band(2)}. The plan has ${NOW.counts[0]} nationals of ${P.nationalTarget} wanted.</p>
+    <h3>Where all the $ are, whole country, these choices</h3><table class="pdf"><thead><tr class="h"><th class="l">$MM</th><th>Opportunity</th><th>Sales</th></tr></thead><tbody>${shown.map(([t, u, s]) => `<tr><td class="l">${esc(t)}</td><td>${SIM.acct(u)}</td><td>${num(s)}</td></tr>`).join('')}<tr class="t" data-opp="${all[0]}" data-sal="${sal ? all[1] : ''}"><td class="l">All</td><td>${SIM.acct(all[0])}</td><td>${num(all[1])}</td></tr></tbody></table>
+    <h3>The choices in full</h3>${options.join('')}
+    <h3>This file</h3><p>Data: ${esc(P.run || 'not recorded')}; plans of ${esc(P.date)} and later. ${P.madeUp.length ? `<b>Made up, not real: ${esc(P.madeUp.join(', '))}.</b>` : 'Nothing in it is made up.'} People are last names; R and a number is a person with no name in this file, NEW- a seat with no name yet. It shows names and sales: share it inside the company only.</p>
+    <p><button type="button" class="link" id="licence-open">Map library licence</button></p>`;
 }
 
 // ---- drawing it all
 function render() {
   const at = document.activeElement, mark = at && at.dataset && at.dataset.go !== undefined ? `[data-go="${CSS.escape(at.dataset.go)}"]` : null;
-  renderBar(); renderLayout(); renderLegend(); renderFoot(); const tr = tableRows(); renderSide(tr); renderTable(tr); renderFilter(); renderImpact(); renderDecide();
+  ONE = SIMPLE && sel().key !== undefined ? oneColour(sel().key) : null;
+  renderBar(); renderLayout(); renderDecide();
+  if (SIMPLE) renderSimple(); else { renderLegend(); renderFoot(); const tr = tableRows(); renderSide(tr); renderTable(tr); renderFilter(); renderImpact(); }
   if (mark && !at.isConnected) document.querySelector(mark)?.focus();
-  document.title = `WIFI Scenarios: ${CH_TAB[S.tab]}, ${S.mode}`;
+  document.title = `WIFI Scenarios: ${CH_TAB[S.tab]}, ${SIMPLE ? MODES.find(([m]) => m === S.mode)[1].toLowerCase() : S.mode}`;
   paintAll(true);
 }
 function say(t) { $('found').textContent = t; clearTimeout(say.t); say.t = setTimeout(() => { $('found').textContent = ''; }, 5000); }
@@ -1187,24 +1282,28 @@ function find(q) {
   find.lit?.cancel();                            // one line lit at a time
   const gone = P.offMap.find((o) => /^\d{5}$/.test(q) ? o.zip3.includes(q.slice(0, 3)) : [o.id, o.name].some((t) => t.toLowerCase() === q.toLowerCase()));
   if (gone) {                                    // Hawaii, Alaska or Puerto Rico: said, and their line lit for as long as the words are there
-    const at = document.querySelector(`#offmap [data-off=${gone.id}]`), lit = {backgroundColor: '#FA9454', color: '#20113E'};
+    const at = document.querySelector(`#offmap [data-off=${gone.id}]`) || $('offmap'), lit = {backgroundColor: '#FA9454', color: '#20113E'};
     at.scrollIntoView({block: 'nearest'});
     find.lit = at.animate([lit, lit], 5000);
-    return say(`${/^\d/.test(q) ? `ZIP ${q} is in ${gone.name}: ` : ''}${gone.name} is off the map. Its $ are on the “Off the map” line at the bottom of the page.`);
+    return say(`${/^\d/.test(q) ? `ZIP ${q} is in ${gone.name}: ` : ''}${gone.name} is off the map. ${SIMPLE ? 'Its $ are in the line at the bottom of the page, and by themselves in “About the numbers”.' : 'Its $ are on the “Off the map” line at the bottom of the page.'}`);
   }
   let note = '';
   const word = q.toLowerCase().split(' ')[0];
-  const key = P.keys.find((k) => k.toLowerCase() === word) || P.keys.find((k) => (P.names[k] || '').toLowerCase().includes(q.toLowerCase()) || E.shortKey(k).toLowerCase() === q.toLowerCase());
+  const key = P.keys.find((k) => k.toLowerCase() === word) || SIMPLE && P.keys.find((k) => E.shortKey(k).toLowerCase() === q.toLowerCase()) || P.keys.find((k) => (P.names[k] || '').toLowerCase().includes(q.toLowerCase()) || E.shortKey(k).toLowerCase() === q.toLowerCase());
   const st = ST.find((s) => s.id.toLowerCase() === q.toLowerCase() || s.name.toLowerCase() === q.toLowerCase());
   if (/^\d{5}$/.test(q)) {
     const z = P.zips.indexOf(q);
     if (z < 0) return say(`ZIP ${q} is not in this file.`);
     const o = S.tab === 'ALL' ? -1 : NOW.own[CI()][z];
-    go({sel: isPlan() && o >= 0 ? P.keys[o] : P.zst[z] >= 0 ? 'st:' + ST[P.zst[z]].id : ''});
+    if (SIMPLE) goZip(z); else go({sel: isPlan() && o >= 0 ? P.keys[o] : P.zst[z] >= 0 ? 'st:' + ST[P.zst[z]].id : ''});
     if (z >= NSHAPE) {                           // a building or a PO box: nothing on the map to see, so what its hover text would say is said
       const box = Object.assign(document.createElement('div'), {innerHTML: tipOf(z, S.mode === 'today' ? 'today' : 'plan')});
       note = `${P.zst[z] < 0 || P.ust[z] < 0 && P.u.some((u) => u[z]) ? `ZIP ${q} has no state on record, so its $ are in no one's` : [...box.children].map((e) => e.textContent).join(' · ')}. It has no area of its own on the map.`;
     }
+  } else if (key && SIMPLE) {
+    const k = P.keys.indexOf(key);
+    if (!CHS.some((c) => present(k, c))) return say(`${label(k)} holds no ZIPs today and has no role in the plan.`);
+    go({...Object.fromEntries(new URLSearchParams(goTo(k))), area: ''});
   } else if (key) go(S.tab === 'ALL' ? {tab: CHS[Math.max(0, CHS.findIndex((_, ci) => NOW.per[ci].has(P.keys.indexOf(key))))], sel: key} : {sel: key});
   else if (st) go({sel: 'st:' + st.id});
   else return say(`Nothing matches “${q}”. Type a 5-digit ZIP, a key such as ${P.keys[0]}${Object.keys(P.names).length ? ', a name' : ''} or a state.`);
@@ -1217,12 +1316,13 @@ document.addEventListener('click', (e) => {
   if (by) { const c = by.dataset.sort; if (SORT.col === c) SORT.dir = -SORT.dir; else { SORT.col = c; SORT.dir = ['who', 'ch', 'firm', 'band'].includes(c) ? 1 : -1; } renderTable(); }
   else if (e.target.closest('[data-whole]')) whole();
   else if (e.target.id === 'licence-open') { $('licence-text').textContent = $('licence').textContent; $('licence-box').showModal(); }
+  else if (e.target.closest('[data-notes]')) { renderNotes(); $('notes').showModal(); }
   else if (e.target.closest('[data-reset]')) go(Object.fromEntries(P.groups.map((g) => [g.id, g.default])));
   else if (el && !el.disabled) go(Object.fromEntries(new URLSearchParams(el.dataset.go)), el.closest('#decide') !== null);
 });
 document.addEventListener('keydown', (e) => {   // Esc is "whole map" unless a control owns the key: a text box, a list or a picker (its own Esc closes it or clears it)
   const at = document.activeElement;
-  if (e.key === 'Escape' && !e.defaultPrevented && !$('licence-box').open && !(at && (/^(INPUT|SELECT|TEXTAREA)$/.test(at.tagName) || at.isContentEditable))) whole();
+  if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open]') && !(at && (/^(INPUT|SELECT|TEXTAREA)$/.test(at.tagName) || at.isContentEditable))) whole();
 });
 document.addEventListener('change', (e) => {
   if (e.target.dataset.choice) go({[e.target.dataset.choice]: e.target.value});
@@ -1230,19 +1330,19 @@ document.addEventListener('change', (e) => {
   if (e.target.id === 'c-find') find(e.target.value);
   if (e.target.id === 'c-filter') addWho(e.target.value);
 });
-window.addEventListener('hashchange', () => { NOTE = ''; readHash(); commit(); render(); });       // an option that is not there (B' not built) falls back and the hash says so
-const bold = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
-$('rule-body').innerHTML = `<p class="small">The rule in five statements:</p><ol>${P.rule5.map((st) => `<li>${st.map((b) => Array.isArray(b)
-  ? `<ul>${b.map((x) => `<li>${bold(x)}</li>`).join('')}</ul>` : `<p>${bold(b)}</p>`).join('')}</li>`).join('')}</ol>`;
-$('names-body').innerHTML = `<p class="small">The old names of whole scenarios: ${P.oldCodes.map(([c, n]) => `${esc(c)} = ${esc(fill(n))}`).join('; ')}.</p>
+const sayNote = () => { if (SIMPLE && NOTE) say(NOTE); };       // (the detailed page has the note beside the filter)
+window.addEventListener('hashchange', () => { NOTE = ''; readHash(); commit(); render(); sayNote(); });       // an option that is not there (B' not built) falls back and the hash says so
+if (!SIMPLE) $('rule-body').innerHTML = `<p class="small">The rule in five statements:</p>${RULE_HTML}`;
+if (!SIMPLE) $('names-body').innerHTML = `<p class="small">The old names of whole scenarios: ${P.oldCodes.map(([c, n]) => `${esc(c)} = ${esc(fill(n))}`).join('; ')}.</p>
   <p class="small">The options, old code = short name: ${P.groups.map((g) => g.options.map((o) => `${esc(o.old)} = ${esc(fill(o.name))}`).join(', ')).join('; ')}.</p>
   <p class="small">A name is the area and what changes; a person is a last name (first initial when two share one), the key (R and a number) where there is no name; NEW- and a number or letters is a seat with no name yet.</p>`;
-$('find-list').innerHTML = P.keys.map((k) => `<option value="${esc(k)}">${esc(E.shortKey(k))}</option>`).join('');
-$('c-find').placeholder = Object.keys(P.names).length ? 'ZIP, name, key, state' : 'ZIP, key or state';
+$('find-list').innerHTML = P.keys.map((k) => SIMPLE ? `<option value="${esc(E.shortKey(k))}">` : `<option value="${esc(k)}">${esc(E.shortKey(k))}</option>`).join('');
+$('c-find').placeholder = SIMPLE ? 'ZIP, name or state' : Object.keys(P.names).length ? 'ZIP, name, key, state' : 'ZIP, key or state';
 readHash();
 commit();
 render();
-window.planTest = {col: () => VIEWS.filter(active).map((v) => P.zips.slice(0, NSHAPE).map((_, z) => zipColour(z, kindOf(v)))), tip: (z) => zipTip(z, kindOf(VIEWS[0]), VIEWS[0]), areaZips: () => [...(VIEWS[0].areaAt || new Map()).keys()],
-  labels: () => VIEWS.filter(active).map((v) => ((v.lab && v.lab.out) || []).map((l) => ({who: l.k === undefined ? null : P.keys[l.k], text: l.text, at: l.at, box: l.box, lead: l.lead})))};       // for the tests: each map's colours, the hover block of a ZIP on the first map, the ZIPs in a labelled area, each map's labels as placed
-setTimeout(moversNote, 0);                      // after the first paint: it runs every option once
+sayNote();
+window.planTest = {col: () => VIEWS.filter(active).map((v) => P.zips.slice(0, NSHAPE).map((_, z) => zipColour(z, kindOf(v)))), tip: (z) => zipTip(z, kindOf(VIEWS[0]), VIEWS[0]), areaZips: () => [...(VIEWS[0].areaAt || new Map()).keys()], goZip, at: (pt) => { const p = VIEWS[0].map.project(pt), b = $('map').getBoundingClientRect(); return [b.left + p.x, b.top + p.y]; },
+  labels: () => VIEWS.filter(active).map((v) => ((v.lab && v.lab.out) || []).map((l) => ({who: l.k === undefined ? null : P.keys[l.k], text: l.text, at: l.at, box: l.box, lead: l.lead})))};       // for the tests: each map's colours, the hover block of a ZIP on the first map, the ZIPs in a labelled area, a click on a ZIP, where a point is in the window, each map's labels as placed
+if (!SIMPLE) setTimeout(moversNote, 0);                      // after the first paint: it runs every option once
 })();
