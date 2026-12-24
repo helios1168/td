@@ -548,11 +548,19 @@ def test_clicks_and_find_go_to_a_state_a_person_and_back():
     nv, held = page_.in_chromium(got[1], zip_at("89501"), d, "--hash=mode=today", zip_at("90001"), d)
     assert nv["hash"] == "#area=NV" and nv["head"] == "Nevada: National wholesalers", nv
     assert held["hash"] == "#mode=today&sel=R47" and held["head"] == "Qr47z", held
-    # a real click, on the map: the middle of Pennsylvania (R95's, all of it) at the size the page opens on
-    at = "--dump=(() => { const m = window.planTest.at([-77.6, 40.9]); return m; })()"
+    # a real click, on the map: the west of Pennsylvania (R95's, all of it) at the size the page opens on
+    at = "--dump=(() => { const m = window.planTest.at([-79.6, 41.2]); return m; })()"
     (x, y), = page_.in_chromium(got[1], at)
     hit, = page_.in_chromium(got[1], f"--mouse={round(x)},{round(y)},click", d)
     assert hit["hash"] == "#sel=R95", hit
+    # and on a state's printed name: that state, its table and the map on it, not the ZIP under the name; 20 px beside its middle it is a ZIP again
+    for st, head in (("CA", "California"), ("PA", "Pennsylvania")):
+        pt, cam = next(s["pt"] for s in P["states"] if s["id"] == st), "--dump=[+document.body.dataset.cam.split(' ')[2], +document.body.dataset.dim]"
+        (x, y), = page_.in_chromium(got[1], f"--dump=window.planTest.at({pt})")
+        before, there, after = page_.in_chromium(got[1], cam, f"--mouse={round(x)},{round(y)},click", d, cam)
+        assert there["hash"] == f"#area={st}" and there["head"] == f"{head}: National wholesalers" and after[0] > before[0] + 1 and after[1] > before[1] == 0, (st, there, before, after)
+        beside, = page_.in_chromium(got[1], f"--mouse={round(x) - 20},{round(y)},click", d)
+        assert beside["hash"].startswith("#sel=R"), (st, beside)
     find = lambda q: page_.in_chromium(got[1], "--hash=area=CA", page_.FIND(q), d)[0]
     assert find("Qr131z")["hash"] == "#tab=WH&sel=R131" and find("10001")["hash"] == "#sel=R113" and find("Texas")["hash"] == "#area=TX", "Find"
     hawaii = find("96813")

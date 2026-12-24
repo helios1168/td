@@ -634,6 +634,8 @@ async function startMap(v) {
     if (other && S.mode === 'compare') other.jumpTo({center: m.getCenter(), zoom: m.getZoom()});
   });
   m.on('click', (e) => {
+    const name = m.queryRenderedFeatures(e.point, {layers: ['labels']})[0];
+    if (name) return go({sel: 'st:' + name.properties.t});       // on a state's printed name: the state, whatever ZIP is under it
     if (SIMPLE) { const f = m.queryRenderedFeatures(e.point, {layers: ['zips']})[0]; if (f) return goZip(f.id); }
     const z = zipAt(v, e.point);
     if (z >= 0) go({sel: pick(z, v)});
