@@ -736,7 +736,7 @@ def _duckdb_sales_rows(sql):
     if not shutil.which("duckdb"):
         raise RuntimeError("the duckdb CLI is not installed: tests/test_scenario_maps.py cannot check sales_sql")
     sql = sql.replace(r"'\\s+', ' ')", r"'\s+', ' ', 'g')")           # DuckDB's regex takes one backslash and a 'g' for every match
-    script = DUCKDB_SALES + f"\nCREATE TABLE res AS {sql};\nCOPY (SELECT * FROM res) TO '/dev/stdout' (FORMAT csv, HEADER false);\n"
+    script = DUCKDB_SALES + f"\n{sql};\n"
     p = subprocess.run(["duckdb", "-bail", "-noheader", "-csv"], input=script, capture_output=True, text=True)
     if p.returncode:
         raise RuntimeError("duckdb failed on sales_sql: " + p.stderr[-2000:])
