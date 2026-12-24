@@ -511,12 +511,22 @@ def payload(geo, folder, names=None, run_label="", results=None, sales=None, pro
     return data
 
 
+def for_sharing(data):
+    """The simple page's data (JSON-ready), from the detailed page's: `simple` set; `inPlan`, the people it shows (owner, 2026-12-24: "we only want to see the shortlisted people and that's it"): the key indices of everyone with a role in any
+    channel under at least one option on the page, one fixed set whatever the choices; and nobody else's name.  Without the sales by seller."""
+    on = [[o for o in g["options"] if "off" not in o] for g in data["groups"]]
+    stays = lambda c, s: all(any(o["replace"].get(c) != "all" and s not in o["replace"].get(c, ()) for o in opts) for opts in on)      # a role of the scenario's own assignment that some option of every choice leaves there
+    people = {k for k, c, sts in data["base"] if any(stays(c, s) for s in sts)} | {k for opts in on for o in opts for adds in o["add"].values() for k, _ in adds}
+    keys = {data["keys"][k] for k in people}
+    return {**data, "simple": True, "inPlan": sorted(people), "names": {k: n for k, n in data.get("names", {}).items() if k in keys}, "sales": {"k": [], "z": [], "v": []}, "sold": ""}
+
+
 def build(geo, folder, out_path, names=None, run_label="", results=None, sales=None, products="", made_up=(), zip_sales=None):
     """Write the two pages of the run in `folder` (each whole to a side file, then moved into place) and return `out_path`: the owner's detailed page there, and the simple one, to share, as SIMPLE_NAME beside it.
-    The simple page is the same data with `simple` set, the gaps between the ZIP shapes filled (solid.py) and without the sales by seller, which it does not show: a person's sales there are all sales in their ZIPs."""
+    The simple page is for_sharing's data, with the gaps between the ZIP shapes filled (solid.py): a person's sales there are all sales in their ZIPs."""
     data = payload(geo, folder, names, run_label, results, sales, products, made_up, zip_sales)
     filled = solid.solid(geo)
-    simple = {**data, "simple": True, "sales": {"k": [], "z": [], "v": []}, "sold": "", "geom": {**data["geom"], "zips": [dash.encode(g) for g in dash.lonlat(filled[z] for z in data["zips"][:data["nShape"]])]}}
+    simple = {**for_sharing(data), "geom": {**data["geom"], "zips": [dash.encode(g) for g in dash.lonlat(filled[z] for z in data["zips"][:data["nShape"]])]}}
     for path, page in ((out_path, dash.html(data, FILES)), (simple_path(out_path), dash.html(simple, SIMPLE_FILES).replace("<body>", '<body class="simple">', 1))):
         page = page.encode("utf-8")
         with open(path + ".tmp", "wb") as f:

@@ -2,7 +2,7 @@
 // per-person steps they are both made of.  makeSimple(P, E, ui) is pure (no document, no window); tests/test_plan_simple.py runs
 // it with the plan dashboard's engine text under node.  ui = {label(k), dot(k, ci), channel(ci), esc(s)}.
 function makeSimple(P, E, ui) {
-  const NZ = P.zst.length;
+  const NZ = P.zst.length, plan = new Set(P.inPlan);     // plan: the people of the page; whoever else holds a ZIP today is named nowhere
   const HDR = ['Current', 'Kept', 'Gained', 'Lost', 'New', 'Net'];
   const esc = ui.esc, label = ui.label, dot = ui.dot;
   // $MM in accounting format: $ first, two decimals, thousands separators, a negative in parentheses; a value that rounds to
@@ -50,7 +50,7 @@ function makeSimple(P, E, ui) {
         if (lost) put(to, 'Another channel', lost, 0);
       } else if (has) {
         o[2] += b; n[2]++;
-        put(from, h.length ? h.map((x) => label(x)).join(' / ') : 'No one today', b, 1);
+        put(from, h.filter((x) => plan.has(x)).map(label).join(' / ') || (h.length ? 'People not in the plan' : 'No one today'), b, 1);
       } else {
         o[3] += a; n[3]++;
         const who = own >= 0 ? label(own) : own === -3 ? 'Shared, not yet split'
@@ -72,7 +72,7 @@ function makeSimple(P, E, ui) {
   }
 
   // The everyone table: every person with a role in the plan (now.per[ci]) who has $ or ZIPs there, sorted by New (mode 'plan')
-  // or Current (mode 'today'), a Total row, and the count of other people who hold ZIPs today and have none here in the plan.
+  // or Current (mode 'today'), and a Total row.
   // ci -1 is All: each channel's rows under their subtotal, then the $ of the three; a ZIP can be in several channels, so no ZIP total.
   function everyone(now, base, ci, inArea, mode) {
     const hasSal = salOk(now, base), all = ci < 0, col = mode === 'today' ? 0 : 4;
@@ -88,10 +88,10 @@ function makeSimple(P, E, ui) {
     const sixHead = HDR.map((h, i) => `<th class="${i === 0 ? 'b' : ''}">${h}</th>`).join('');
     const thead = `<tr class="g"><th></th><th class="b" colspan="2">ZIPs</th><th class="b" colspan="6">Opportunity $MM</th><th class="b" colspan="6">Sales $MM</th></tr>`
       + `<tr class="h"><th class="l">Person</th><th class="b">Current</th><th>New</th>${sixHead}${sixHead}</tr>`;
-    const T = zero(), other = new Set();
+    const T = zero();
     let body = '', shared = 0, open = 0;       // shared, open: the plan's $ that is in no row's New: with the New total it is all there is here
     for (const c of all ? P.channels.keys() : [ci]) {
-      const rows = [], S = zero(), H = E.holdersOf('both', c);
+      const rows = [], S = zero();
       for (const k of now.per[c].keys()) {
         const t = steps(now, base, k, c, inArea);
         if (t.zip[0] || t.zip[4] || t.opp[0] || t.opp[4] || t.shared || (t.sal && (t.sal[0] || t.sal[4]))) rows.push({k, t});
@@ -100,16 +100,13 @@ function makeSimple(P, E, ui) {
       for (const r of rows) add(S, r.t);
       add(T, S);
       body += (all && rows.length ? sum('s', `${ui.channel(c)} subtotal`, S, zipCells(S)) : '') + rows.map((r) => row(c, r)).join('');
-      const rowKeys = new Set(rows.map((r) => r.k));
       for (let z = 0; z < NZ; z++) {
         if (P.zst[z] < 0 || inArea && !inArea(z)) continue;
-        for (const k of H[z] || []) if (!rowKeys.has(k)) other.add(k);
         if (now.own[c][z] === -3) shared += now.usd[c][z]; else if (now.own[c][z] < 0) open += now.usd[c][z];
         open += now.openNat[c][z];
       }
     }
-    const n = other.size, others = `${n} ${all ? '' : 'other '}${n === 1 ? 'person holds' : 'people hold'} ZIPs here today ${all ? 'in a channel where they have' : n === 1 ? 'and has' : 'and have'} none ${all ? '' : 'here '}in the plan. `;
-    const note = `${n ? others : ''}Current counts a ZIP held by two people for each.${all ? ' A ZIP can be in several channels, so the Total has no ZIP count.' : ''}${shared || open ? ` In no one's New: ${[shared && `shared, not yet split ${acct(shared)}MM`, open && `open ${acct(open)}MM`].filter(Boolean).join('; ')}.` : ''}`;
+    const note = `Current counts a ZIP held by two people for each.${all ? ' A ZIP can be in several channels, so the Total has no ZIP count.' : ''}${shared || open ? ` In no one's New: ${[shared && `shared, not yet split ${acct(shared)}MM`, open && `open ${acct(open)}MM`].filter(Boolean).join('; ')}.` : ''}`;
     const sales = hasSal ? '' : `<p class="notes">Sales by channel are not in this file yet: run scenario_maps.ps1 -All</p>`;
     return `<div class="tscroll"><table class="pdf"><thead>${thead}</thead><tbody>${body}${sum('t', 'Total', T, all ? '<td class="b"></td><td></td>' : zipCells(T))}</tbody></table></div>${sales}<p class="notes">${note}</p>`;
   }
