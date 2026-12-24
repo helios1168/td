@@ -691,8 +691,8 @@ const zipTip = (z, kind, v) => S.by ? tipOf(z, kind, v).replace('</h3>', `</h3><
 function tipOf(z, kind, v) {
   const ci = CI(), s = P.zst[z], where = s >= 0 ? ', ' + ST[s].name : '';
   if (SIMPLE) {
-    const h = E.holdersOf('both', ci)[z] || [], o = NOW.own[ci][z], usd = NOW.usd[ci][z] + NOW.openNat[ci][z];
-    return `<h3>ZIP ${P.zips[z]}${esc(where)}</h3><p>Current: ${h.length ? h.map((k) => esc(label(k))).join(' and ') : 'no one'}</p><p>New: ${o >= 0 ? esc(label(o)) : o === SHARED ? 'shared, not yet split' : usd > 0 ? 'open' : 'no one'}</p><p class="sub">${CH_TAB[S.tab]} opportunity ${money(usd)}${NOW.sal ? `, sales ${money(NOW.sal[ci][z] + NOW.salOpen[ci][z])}` : ''}</p>`;
+    const h = E.holdersOf('both', ci)[z] || [], o = NOW.own[ci][z], open = o < 0 && NOW.usd[ci][z] + NOW.openNat[ci][z] > 0, [word, r] = kind === 'today' ? ['Current', BASE] : ['New', NOW];       // the figures of the view on screen
+    return `<h3>ZIP ${P.zips[z]}${esc(where)}</h3><p>Current: ${h.length ? h.map((k) => esc(label(k))).join(' and ') : 'no one'}</p><p>New: ${o >= 0 ? esc(label(o)) : o === SHARED ? 'shared, not yet split' : open ? 'open' : 'no one'}</p><p class="sub">In ${word}: ${CH_TAB[S.tab]} opportunity ${money(r.usd[ci][z] + r.openNat[ci][z])}${r.sal ? `, sales ${money(r.sal[ci][z] + r.salOpen[ci][z])}` : ''}</p>`;
   }
   const r = kind === 'today' ? BASE : NOW;
   if (chgOn()) {                                 // Changes only: what happens to the ZIP in each channel

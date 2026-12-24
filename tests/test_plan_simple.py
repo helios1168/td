@@ -486,6 +486,24 @@ def test_a_persons_colours_are_the_steps_counts():
         assert e["zip"][:5] == [n["K"] + n["L"], n["K"], n["G"], n["L"], n["K"] + n["G"]] and (sum(n[c] for c in "KGL") > 0) == (key != "R105" or tab != "NATIONAL"), (tab, key, area, n, e["zip"])       # (as a Texas national R105 has only ZIPs shared, not yet split: in no count)
         assert page["legend"] == [f"{w}: {n[c]:,} {'ZIP' if n[c] == 1 else 'ZIPs'}" for w, c in (("Kept", "K"), ("Gained", "G"), ("Lost", "L"))], (page["legend"], n)
         assert page["card"][1:5] == [f"{v:,}" for v in e["zip"][:4]], (page["card"], e["zip"])
+    assert 0 in split and max(split) > 0, split
+
+
+def test_a_zips_hover_text_has_todays_figures_in_current_and_the_plans_in_new_and_says_which():
+    """Chicago's 60606 with WH11-COMPACT chosen (its wirehouse $ is regional's today and a WH territory's in the plan), on Regional and WH, Current and New: the opportunity and the sales are the engine's under the starting
+    assignment in Current and under the choices in New, open $ in both, and the words say which."""
+    got = pages()
+    if got is None:
+        return
+    P = page_.page_data(got[1])
+    z = P["zips"].index("60606")
+    views = [(t, m) for t in ("REGIONAL", "WH") for m in ("today", "plan")]
+    seen = page_.in_chromium(got[1], *[s for t, m in views for s in (f"--hash=wh=compact&tab={t}&mode={m}", f"--dump=window.planTest.tip({z})")])
+    want = node_simple(f"""(() => {{ const E = makeEngine(P), c = {{...E.defaults(), wh: 'compact'}}, z = {z}; return [2, 1].flatMap((ci) => [E.run(c, true), E.run(c)].map((r) => [r.usd[ci][z] + r.openNat[ci][z], r.sal[ci][z] + r.salOpen[ci][z]])); }})()""", P)
+    word = lambda v: f"${v / 1e6:.1f}MM" if v >= 5e4 else "$0"
+    assert want[0][0] > want[1][0] + 1e8 and want[0][1] > want[1][1] + 1e6, want
+    for (tab, mode), text, (usd, sal) in zip(views, seen, want):
+        assert "ZIP 60606" in text and text.endswith(f'<p class="sub">In {"Current" if mode == "today" else "New"}: {"Regional" if tab == "REGIONAL" else "WH"} opportunity {word(usd)}, sales {word(sal)}</p>'), (tab, mode, text, usd, sal)
 
 
 def test_what_the_page_does_not_have_and_a_hash_that_asks_for_it_falls_back():
