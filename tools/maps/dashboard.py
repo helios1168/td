@@ -13,7 +13,8 @@ inline module script (library()), its worker and stylesheet gzip + base64), the 
 only, so every name, key and dollar of the page stays readable in its text) into one file.  `runs` is
 {scenario: {cell, pair, person, load, summary, seat, plan, today, cell_today}}, each the (columns, rows) table a run has (seat:
 seat_prepare's masked table, plan: plan_prepare's, today and cell_today: fetch_today's; any of these four may be None); the scenario
-is the key, a table's own SCENARIO column is not read.  `sales` is [(seller key, ZIP, $)] (fetch_sales): it goes into the page only.
+is the key, a table's own SCENARIO column is not read.  `sales` is [(seller key, ZIP, $)] and `zip_sales` is [(ZIP, NEW_DIST, $)]
+(fetch_sales): they go into the page only.
 Four views: the preliminary assignment (07's seven classes shown as four: CLASSES), each firm's territories today (the holder
 of SOURCE x ZIP x channel, 04's rule, by STATUS or by person) and the WH plan (issue #154: `plans` from load_plans(), the ledgers
 results/wh/2026-12-08/<plan>/wh_ledger.csv.gz, ZIP -> WH territory; the WH $ of each territory is worked out by the page from the run's own
@@ -27,6 +28,7 @@ import argparse
 import base64
 import collections
 import csv
+import decimal
 import functools
 import gzip
 import json
@@ -278,11 +280,12 @@ def wh_payload(geo, plans, zix, six, adjacent):
     return {"scenario": WH_SCENARIO, "noWh": list(NO_WH), "data": WH_DATA, "terr": terr, "colour": [colour[t] for t in terr], "out": WH_OUT, "none": WH_NONE, "s": ls, "plans": out}
 
 
-def payload(geo, runs, names=None, products_label="products not recorded", run_label="", sales=None, made_up=(), plans=None):
+def payload(geo, runs, names=None, products_label="products not recorded", run_label="", sales=None, made_up=(), plans=None, zip_sales=None):
     """The page's data as one JSON-ready dict; see dashboard.js for how each part is read.  Rows shared by scenarios are there once
     with a scenario bit mask (merged); dollars are to the cent, sales too (a $0.25 sale is a sale: the page rounds only what it shows);
     people are indices into `keys`, ZIPs into `zips`; `geom` is the shapes, which html() embeds apart from the rest.  `plans` (load_plans)
-    adds the WH plan view's data (wh_payload): every ledger ZIP is in `zips` (drawn when it has a shape), a plan's territory R-keys in `keys`."""
+    adds the WH plan view's data (wh_payload): every ledger ZIP is in `zips` (drawn when it has a shape), a plan's territory R-keys in `keys`.
+    `zip_sales` [(ZIP, NEW_DIST, $)] (fetch_sales) is `zipSales` {zip, dist, usd}, sorted, one entry per ZIP x firm type; None: no key."""
     scenarios = list(runs)
     dicts = lambda s, kind: [dict(zip((c.upper() for c in t[0]), r)) for r in t[1]] if (t := runs[s].get(kind)) else []
     cells = {s: dicts(s, "cell") for s in scenarios}
@@ -388,6 +391,13 @@ def payload(geo, runs, names=None, products_label="products not recorded", run_l
         sales={"k": [kix[k] for k, _, v in sales if k and v], "z": [zix[z] for k, z, v in sales if k and v], "v": [v for k, _, v in sales if k and v]},
         salesNoKey=num(sum(v for k, _, v in sales if not k)),
         base=dict(sm.BASE_USD), beta=sm.BETA, rule={"source": RULE_SOURCE, "statements": RULE})
+    if zip_sales is not None:                                 # every seller, keyless too: one entry per ZIP x firm type, sorted
+        ztot = collections.defaultdict(float)
+        for z, d, v in zip_sales:
+            ztot[str(z), str(d or "").strip().upper()] += float(v or 0)
+        zrows = [(z, d, num(v)) for (z, d), v in sorted(ztot.items())]
+        zrows = [r for r in zrows if r[2]]
+        out["zipSales"] = {"zip": [z for z, _, _ in zrows], "dist": [d for _, d, _ in zrows], "usd": [v for _, _, v in zrows]}
     if plans:
         out["wh"] = wh_payload(geo, plans, zix, six, sm.state_adjacency(geo.states))
     out["sets"] = [list(t) for t in sets]                     # after `today`, which adds its holder sets
@@ -451,11 +461,11 @@ def html(data, files=("dashboard.css", "dashboard.js", "dashboard.html")):
     return marks.sub(lambda m: parts[m.group(1)], page)
 
 
-def build(geo, runs, out_path, names=None, products_label="products not recorded", run_label="", sales=None, made_up=(), plans=None):
-    """Write the dashboard of `runs` to `out_path` and return the path.  The file holds `names` and `sales` when given: your screen only.
-    `plans` (load_plans) adds the WH plan view.  The page is written whole to a side file and moved into place, so a build that stops
-    leaves the page that was there."""
-    page = html(payload(geo, runs, names, products_label, run_label, sales, made_up, plans)).encode("utf-8")
+def build(geo, runs, out_path, names=None, products_label="products not recorded", run_label="", sales=None, made_up=(), plans=None, zip_sales=None):
+    """Write the dashboard of `runs` to `out_path` and return the path.  The file holds `names`, `sales` and `zip_sales` when given: your
+    screen only.  `plans` (load_plans) adds the WH plan view.  The page is written whole to a side file and moved into place, so a build
+    that stops leaves the page that was there."""
+    page = html(payload(geo, runs, names, products_label, run_label, sales, made_up, plans, zip_sales)).encode("utf-8")
     with open(out_path + ".tmp", "wb") as f:
         f.write(page)
     os.replace(out_path + ".tmp", out_path)
@@ -556,6 +566,37 @@ def made_up_sales(runs, seed=153):
     return out + [("", z, round(0.01 * usd[z])) for z in rnd.sample(market, min(len(market), 40))]
 
 
+def made_up_zip_sales(runs, sales):
+    """Dev only: MADE-UP zip_sales [(ZIP, NEW_DIST, $)] for `sales` [(seller key, ZIP, $)]: each sale is split over the ZIP's firm
+    types by the ZIP's opportunity in the first scenario and estimate CRBG, and all to 'FI' where the ZIP has none; every split is
+    to the cent and adds up to the made-up sale exactly.  No real sale is read."""
+    first = next(iter(runs))
+    cols, rows = runs[first]["cell"]
+    cols = [c.upper() for c in cols]
+    zi, di, ei, ui = (cols.index(c) for c in ("ZIP_CODE", "NEW_DIST", "EST_SOURCE", "MM_OPP"))
+    opp = collections.defaultdict(lambda: collections.defaultdict(decimal.Decimal))
+    for r in rows:
+        if str(r[ei]).upper() == "CRBG":
+            opp[str(r[zi])][str(r[di] or "").strip().upper()] += decimal.Decimal(str(r[ui] or 0))
+    out = collections.defaultdict(lambda: decimal.Decimal(0))
+    for _, z, amt in sales:
+        z = str(z)
+        cents = int((decimal.Decimal(str(amt)) * 100).quantize(decimal.Decimal(1), rounding=decimal.ROUND_HALF_UP))
+        if not cents:
+            continue
+        w = {d: v for d, v in opp.get(z, {}).items() if v > 0} or {"FI": decimal.Decimal(1)}
+        total, units, sign = sum(w.values()), abs(cents), -1 if cents < 0 else 1
+        exact = {d: decimal.Decimal(units) * v / total for d, v in w.items()}
+        floors = {d: int(x) for d, x in exact.items()}
+        left = units - sum(floors.values())
+        for d in sorted(exact, key=lambda d: (-(exact[d] - floors[d]), d))[:left]:
+            floors[d] += 1
+        for d, c in floors.items():
+            if c:
+                out[z, d] += decimal.Decimal(sign * c) / 100
+    return [(z, d, float(v)) for (z, d), v in sorted(out.items()) if v]
+
+
 def dev_geo(public, cache):
     """The owner's-run shapes (sm.load_geo) rebuilt from the TIGER/Line 2025 files in `public`: projected to EPSG:5070 and simplified
     to 250 m, written once to `cache` in load_table's format, then read by sm.load_geo itself (no connection is used)."""
@@ -630,7 +671,9 @@ def rebuild(folder, geo=None, plans=None):
     plans = load_plans() if plans is None else plans
     if not os.path.exists(kept):
         shutil.copyfile(path, kept)
-    build(geo, runs, path, names, old["products"], old["run"], sales, old["madeUp"], plans)
+    old_zs = old.get("zipSales")
+    zip_sales = None if old_zs is None else list(zip(old_zs["zip"], old_zs["dist"], old_zs["usd"]))
+    build(geo, runs, path, names, old["products"], old["run"], sales, old["madeUp"], plans, zip_sales=zip_sales)
     unnamed = sorted({t for p in plans for _, t, *_ in p["rows"] if re.fullmatch(r"R\d+", t)} - set(names), key=keynum)
     if unnamed:
         print(f"no name in the old page for the WH territory keys {', '.join(unnamed)}: they show as keys")
@@ -669,8 +712,9 @@ def main(argv=None):
         made_up_today(geo, runs)
         made.append("today's territories")
     sales = made_up_sales(runs)                                 # an agent never sees a real sale
+    zip_sales = made_up_zip_sales(runs, sales)
     made.append("2025 sales")
-    path = build(geo, runs, args.out, None, args.products, os.path.basename(os.path.normpath(args.dev)), sales, made, load_plans())
+    path = build(geo, runs, args.out, None, args.products, os.path.basename(os.path.normpath(args.dev)), sales, made, load_plans(), zip_sales=zip_sales)
     print(f"{os.path.abspath(path)}: {os.path.getsize(path) / 2 ** 20:.1f} MB, keys only (no names); MADE-UP, not the run's: {', '.join(made)}")
     return 0
 

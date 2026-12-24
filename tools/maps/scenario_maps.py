@@ -296,25 +296,38 @@ SAFE = {"KEPT": ("Y", "N", "?", ""), "ROLE": ("NATIONAL", "WH", "FI", "WIFI", ""
 
 
 def sales_sql(sql04, exclude):
-    """The dashboard's sales query: the 2025 actual sales per (seller key R<n>, ZIP), the rows of 04 step 3b (the union table 04 names in
-    `SET union_tbl`, CHANNEL NATIONAL, WH or FI, amount not 0, `exclude` (PRODUCT_V2 values) left out, a blank product kept), the seller
-    keyed through td_holder_key as 08 does; the sales of sellers with no key come back under the key ''."""
+    """The dashboard's sales query: the 2025 actual sales per (seller key R<n>, ZIP, firm type NEW_DIST), the rows of 04 step 3b (the union
+    table 04 names in `SET union_tbl`, CHANNEL NATIONAL, WH or FI, amount not 0, `exclude` (PRODUCT_V2 values) left out, a blank product
+    kept), the seller keyed through td_holder_key as 08 does; the sales of sellers with no key come back under the key ''.  NEW_DIST is
+    trimmed, upper case, '' when blank."""
     m = UNION_RE.search(sql04)
     if not m:
         raise SystemExit("04_assigned_coverage.sql has no line `SET union_tbl = '...';`: the dashboard's sales read that table")
-    return ("SELECT COALESCE('R' || k.holder_n, '') AS holder, s.zip_code, SUM(s.amt) AS amt\n"
+    return ("SELECT COALESCE('R' || k.holder_n, '') AS holder, s.zip_code, s.new_dist, SUM(s.amt) AS amt\n"
             "FROM (SELECT source, LPAD(LEFT(TRIM(zip_code), 5), 5, '0') AS zip_code, actual_sales_amount AS amt,\n"
-            r"             NULLIF(NULLIF(UPPER(TRIM(REGEXP_REPLACE(TRIM(sales_wholesaler), '\\s+', ' '))), ''), 'OPEN') AS nm" "\n"
+            r"             NULLIF(NULLIF(UPPER(TRIM(REGEXP_REPLACE(TRIM(sales_wholesaler), '\\s+', ' '))), ''), 'OPEN') AS nm," "\n"
+            "             COALESCE(UPPER(TRIM(new_dist)), '') AS new_dist\n"
             f"      FROM {m.group(1)}\n"
             "      WHERE UPPER(TRIM(channel)) IN ('NATIONAL', 'WH', 'FI') AND actual_sales_amount <> 0\n"
             f"        AND ((' ' || UPPER(TRIM('{' '.join(product_list(exclude))}')) || ' ') NOT LIKE ('% ' || COALESCE(UPPER(TRIM(product_v2)), '') || ' %') OR COALESCE(TRIM(product_v2), '') = '')) s\n"
             f"LEFT JOIN {DB}.td_holder_key k ON k.source = s.source AND k.holder_id = {KEY_ID.format('s.nm')}\n"
-            "GROUP BY 1, 2")
+            "GROUP BY 1, 2, 3")
 
 
 def fetch_sales(conn, sql04, exclude):
-    """[(seller key or '', ZIP, $)] of sales_sql, for dashboard.html only (your screen only): never written to a CSV."""
-    return [(str(k or ""), str(z), float(v or 0)) for k, z, v in query(conn, sales_sql(sql04, exclude))]
+    """(sales, zip_sales) of sales_sql, for dashboard.html only (your screen only): never written to a CSV.  sales: [(seller key or '',
+    ZIP, $)] one row per seller and ZIP, the firm types added up (in the order the query first gives the pair); zip_sales: [(ZIP,
+    NEW_DIST, $)] summed over every seller (a seller with no key too), sorted, zero sums left out."""
+    sales, order, zips = {}, [], collections.defaultdict(decimal.Decimal)
+    for k, z, d, v in query(conn, sales_sql(sql04, exclude)):
+        k, z, d, v = str(k or ""), str(z), str(d or "").strip().upper(), decimal.Decimal(str(v or 0))
+        if (k, z) not in sales:
+            sales[k, z] = decimal.Decimal(0)
+            order.append((k, z))
+        sales[k, z] += v
+        zips[z, d] += v
+    return ([(k, z, float(sales[k, z])) for k, z in order],
+            [(z, d, float(v)) for (z, d), v in sorted(zips.items()) if v])
 
 
 def today_sql():
@@ -1426,7 +1439,7 @@ def main(argv=None):
     os.makedirs(out, exist_ok=True)
     jobs = args.jobs or max(1, min((os.cpu_count() or 2) - 1, 8))   # ponytail: 8 at most, each worker holds the shapes
     send, layout, lay_send, lay_screen = [], None, [], []
-    t0, refused, futs, pool, n_pages, started, gaps, adj, sales = time.time(), [], {}, None, None, {}, {}, None, None
+    t0, refused, futs, pool, n_pages, started, gaps, adj, sales, zip_sales = time.time(), [], {}, None, None, {}, {}, None, None, None
     with connect() as conn:
         for name in chosen:
             got = fetch_scenario(conn, name, sql03, sql04, edits, split_statements)
@@ -1445,7 +1458,7 @@ def main(argv=None):
                     print(f"{name}: {gap['nokey']} WH or FI territory pieces have a holder with no td_holder_key row (run 02_model_extract.sql): shown as {NO_KEY}", flush=True)
                     refused.append(name + " (territory holders with no key)")
                 if sales is None:
-                    sales = fetch_sales(conn, sql04, exclude)
+                    sales, zip_sales = fetch_sales(conn, sql04, exclude)
             if n_pages is None:
                 geo = load_geo(conn)
                 if not args.divisions:
@@ -1523,7 +1536,8 @@ def main(argv=None):
         runs = {name: {**{k: gap[k] for k in ("cell", "pair", "person", "load", "summary", "today", "cell_today")}, "seat": gd.seat.masked if gd.seat else None,
                        "plan": gd.seat.plan.masked if gd.seat else None} for name, (gd, _, gap) in gaps.items()}
         key_names = {k: v for _, _, gap in gaps.values() for k, v in gap["names"].items()}
-        screen.append(dashboard.build(geo, runs, os.path.join(out, "dashboard.html"), key_names, products, os.path.basename(out), sales=sales, plans=plans))
+        screen.append(dashboard.build(geo, runs, os.path.join(out, "dashboard.html"), key_names, products, os.path.basename(out), sales=sales, plans=plans,
+                                      zip_sales=zip_sales))
     if pool:
         pool.shutdown()
     print(f"done in {time.time() - t0:.0f} s ({products})" + (f"; NOT DRAWN: {', '.join(refused)}" if refused else ""))

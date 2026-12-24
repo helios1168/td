@@ -83,6 +83,9 @@ PLAN_COLS = ["SCENARIO", "EST_SOURCE", "PLAN", "SEAT", "CHOICE", "HOLDER", "BUND
 SALE = 7654321.25          # a sale no other number of the made-up world looks like
 SALES = [("R1", "90001", SALE), ("R1", "91001", 5000.0), ("R2", "90002", 250.4), ("R7", "92001", 300.0), ("R6", "93001", -20.0), ("R6", "99999", 40.0),
          ("R4", "91001", 0.0), ("R3", "90002", 0.25), ("", "90001", 7.0)]
+# The same sales by ZIP and firm type (NEW_DIST): R1's 90001 sale in two firm types, the keyless 7 under a blank firm type; sums to SALES.
+ZIP_SALES = [("90001", "FI", SALE - 1000.0), ("90001", "WH", 1000.0), ("90001", "", 7.0), ("91001", "FI", 5000.0), ("90002", "FI", 250.4),
+             ("90002", "WH", 0.25), ("92001", "WH", 300.0), ("93001", "FI", -20.0), ("99999", "FI", 40.0)]
 
 
 def fake_geo():
@@ -148,10 +151,11 @@ def fake_runs(**kw):
 
 
 @contextlib.contextmanager
-def built(runs=None, names=None, geo=None, sales=SALES, made_up=(), plans=None):
+def built(runs=None, names=None, geo=None, sales=SALES, made_up=(), plans=None, zip_sales=None):
     """(the page's text, its payload) of a build in a temporary folder."""
     with tempfile.TemporaryDirectory() as d:
-        path = dash.build(geo or fake_geo(), runs or fake_runs(), os.path.join(d, "dashboard.html"), names, "excluding FIXED", "2026-11-19-0200", sales, made_up, plans)
+        path = dash.build(geo or fake_geo(), runs or fake_runs(), os.path.join(d, "dashboard.html"), names, "excluding FIXED", "2026-11-19-0200", sales, made_up, plans,
+                          zip_sales=zip_sales)
         text = open(path, encoding="utf-8").read()
         yield text, payload_of(text), path
 
@@ -358,7 +362,7 @@ def test_the_sales_are_in_the_page_and_in_no_csv():
     runs = fake_runs()
     with tempfile.TemporaryDirectory() as d:
         write_run(d, runs)
-        dash.build(fake_geo(), runs, os.path.join(d, "dashboard.html"), NAMES, sales=SALES)
+        dash.build(fake_geo(), runs, os.path.join(d, "dashboard.html"), NAMES, sales=SALES, zip_sales=ZIP_SALES)
         texts = {f: open(os.path.join(d, f), encoding="utf-8").read() for f in os.listdir(d)}
         assert sorted(texts) == sorted([*dash.KINDS.values(), "dashboard.html"])                     # every file a run sends, and the page
         assert [f for f, x in texts.items() if str(int(SALE)) in x] == ["dashboard.html"]
@@ -368,9 +372,28 @@ def test_the_sales_are_in_the_page_and_in_no_csv():
         assert got == [("R1", "90001", SALE), ("R1", "91001", 5000), ("R2", "90002", 250.4), ("R3", "90002", 0.25), ("R6", "93001", -20), ("R6", "99999", 40),
                        ("R7", "92001", 300)], got                                                    # to the cent: 25 cents is a sale (review of #153), $0 is not
         assert p["salesNoKey"] == 7                                                                  # a seller with no key is in no person's row, and is said
+        assert p["zipSales"]["zip"] and round(sum(p["zipSales"]["usd"]), 2) == round(sum(v for *_, v in SALES), 2)     # keyless included, ties to SALES
         assert set(dash.read_dev(d)["S1"]) == set(dash.KINDS)                                        # a run folder read back has no sales: dev makes them up
     with built(sales=None) as (text, p, _):
-        assert p["sales"] == {"k": [], "z": [], "v": []} and str(int(SALE)) not in text
+        assert p["sales"] == {"k": [], "z": [], "v": []} and "zipSales" not in p and str(int(SALE)) not in text
+
+
+def test_the_zip_sales_payload_is_written_only_when_given_one_entry_per_zip_and_firm_type():
+    want = sorted(ZIP_SALES, key=lambda r: (r[0], r[1]))
+    with built(zip_sales=ZIP_SALES) as (text, p, _):
+        zs = p["zipSales"]
+        assert sorted(zs) == ["dist", "usd", "zip"] and len(zs["zip"]) == len(zs["dist"]) == len(zs["usd"]) == len(want)
+        got = list(zip(zs["zip"], zs["dist"], zs["usd"]))
+        assert got == [(z, d, dash.num(v)) for z, d, v in want], got
+        assert ("90001", "", 7) in got and ("90001", "FI", SALE - 1000) in got and ("90001", "WH", 1000) in got   # keyless, blank firm type, one ZIP two firm types
+        assert "zipSales" in text and round(sum(zs["usd"]), 2) == round(sum(v for *_, v in SALES), 2)
+        assert abs(sum(p["sales"]["v"]) + p["salesNoKey"] - round(sum(v for *_, v in SALES), 2)) < 0.005             # sales unchanged
+    with built() as (text, p, _):
+        assert "zipSales" not in p and "zipSales" not in text                                        # None: no key at all
+    with built(zip_sales=[]) as (_, p, _):
+        assert p["zipSales"] == {"zip": [], "dist": [], "usd": []}
+    with built(zip_sales=[("90001", " fi ", 100.0), ("90001", "FI", 0.5), ("90002", "WH", -5.0), ("90002", "WH", 5.0)]) as (_, p, _):
+        assert p["zipSales"] == {"zip": ["90001"], "dist": ["FI"], "usd": [100.5]}               # trimmed, upper case, added up, zero sums dropped
 
 
 def test_the_dev_command_reads_a_run_folder_and_writes_keys_only():
@@ -397,6 +420,8 @@ def test_the_dev_command_reads_a_run_folder_and_writes_keys_only():
             assert ties_out(p, {s: {"summary": r["summary"]} for s, r in fake_runs().items()}) == 4          # a CSV round trip changes no dollar
             drawn = len(p["geom"]["zips"])
             assert drawn == 10 and all(any(h[i] >= 0 for h in p["today"]["h"].values()) for i in range(drawn))   # made-up territories: every shape is someone's in a firm
+            zs = p["zipSales"]
+            assert len(zs["zip"]) == len(zs["dist"]) == len(zs["usd"]) > 0 and abs(sum(zs["usd"]) - (sum(p["sales"]["v"]) + p["salesNoKey"])) < 0.005
             assert dev(d)[1] == text                                 # the made-up parts are the same every time
             assert p["has"] == {"pair": True} and not dev(d, "--without", "pair", "load")[2]["has"]["pair"]      # a pair file of another run can be left out: then no pair tie-out
             os.remove(os.path.join(d, "gap_pair.csv"))
@@ -419,6 +444,32 @@ def test_the_dev_command_reads_a_run_folder_and_writes_keys_only():
         dash.made_up_today(fake_geo(), runs)
     assert a == b and dash.made_up_sales(a) == dash.made_up_sales(b) and dash.made_up_sales(a, seed=1) != dash.made_up_sales(a)
     assert all(re.fullmatch(r"R\d+|", k) for k, _, _ in dash.made_up_sales(a))
+
+
+def test_made_up_zip_sales_splits_by_the_zips_crbg_opportunity_and_ties_to_the_cent():
+    runs = fake_runs()
+    # another estimate and another scenario would give 90001 a second firm type: only the first scenario's CRBG estimate is read
+    runs["S1"]["cell"][1].append(("S1", "EQH", "90001", "CA", "WH", 900e6, "WH", "R4", "COVERED", 1, "R4"))
+    runs["S2"]["cell"][1].append(("S2", "CRBG", "90001", "CA", "WH", 800e6, "WH", "R4", "COVERED", 1, "R4"))
+    sales = SALES + [("R7", "95555", 123.45)]
+    got = dash.made_up_zip_sales(runs, sales)
+    assert got == dash.made_up_zip_sales(runs, sales)            # the same every time
+    # 90002's CRBG opportunity is FI 50 $MM and WELLS FI 20 $MM: 250.40 splits 178.86 / 71.54 and 0.25 splits 0.18 / 0.07 to the cent
+    want = {("90001", "FI"): SALE + 7.0, ("91001", "FI"): 5000.0, ("90002", "FI"): 179.04, ("90002", "WELLS FI"): 71.61,
+            ("92001", "FI"): 300.0, ("93001", "FI"): -20.0, ("99999", "FI"): 40.0, ("95555", "FI"): 123.45}
+    assert got == sorted((z, d, v) for (z, d), v in want.items()), got
+    assert all(abs(v * 100 - round(v * 100)) < 1e-6 for *_, v in got)             # every piece is to the cent
+    cents = lambda xs: round(sum(v for v in xs) * 100)
+    assert cents(v for *_, v in got) == cents(v for *_, v in sales)                # sums exactly to the made-up total
+    assert cents(v for *_, v in dash.made_up_zip_sales(runs, SALES)) == cents(v for *_, v in SALES)
+    per_sale, per_zip = collections.Counter(), collections.Counter()
+    for _, z, v in sales:
+        per_sale[z] += v
+    for z, _, v in got:
+        per_zip[z] += v
+    assert all(z in per_zip and round(per_zip[z] * 100) == round(per_sale[z] * 100) for z in per_sale), (per_zip, per_sale)
+    assert dash.made_up_zip_sales(runs, [("R2", "90002", -100.0)]) == [("90002", "FI", -71.43), ("90002", "WELLS FI", -28.57)]
+    assert dash.made_up_zip_sales(runs, [("R1", "95555", 0.0)]) == []               # a $0 sale is no piece
 
 
 def licence_of(text):
@@ -916,12 +967,21 @@ def test_a_finished_runs_page_is_built_again_with_its_names_and_sales_and_no_sno
         now = payload_of(text)
         sales = lambda p: sorted((p["keys"][k], p["zips"][z], v) for k, z, v in zip(p["sales"]["k"], p["sales"]["z"], p["sales"]["v"]))
         assert now["names"] == NAMES and sales(now) == sales(was) and now["salesNoKey"] == was["salesNoKey"] == 7, (now["names"], now["salesNoKey"])
+        assert "zipSales" not in was and "zipSales" not in now                                         # an older page has none, and rebuild invents none
         assert now["products"] == "excluding FIXED" and now["run"] == was["run"] == "2026-11-19-0200" and now["madeUp"] == ["2025 sales"]
         assert [p["id"] for p in now["wh"]["plans"]] == ["p1", "p2"] and "wh" not in was
         assert text != old and open(os.path.join(d, "dashboard_before_rebuild.html"), encoding="utf-8").read() == old       # the old page is kept
         again = dash.rebuild(d, geo=fake_geo(), plans=fake_plans())                                                              # a second time: the same page, the first old one still kept
         assert open(again, encoding="utf-8").read() == text and open(os.path.join(d, "dashboard_before_rebuild.html"), encoding="utf-8").read() == old
         assert not any(f.endswith(".tmp") for f in os.listdir(d))
+    with tempfile.TemporaryDirectory() as d, built(names=NAMES, made_up=("2025 sales",), zip_sales=ZIP_SALES) as (old, was, old_path):
+        assert "zipSales" in was and was["zipSales"]["zip"]
+        write_run(d, fake_runs())
+        shutil.copyfile(old_path, os.path.join(d, "dashboard.html"))
+        path = dash.rebuild(d, geo=fake_geo(), plans=fake_plans())
+        now = payload_of(open(path, encoding="utf-8").read())
+        assert now["zipSales"] == was["zipSales"], (now["zipSales"], was["zipSales"])              # the old page's zipSales passes through
+        assert dash.rebuild(d, geo=fake_geo(), plans=fake_plans()) and payload_of(open(path, encoding="utf-8").read())["zipSales"] == was["zipSales"]
     with tempfile.TemporaryDirectory() as d:
         write_run(d, fake_runs())
         try:

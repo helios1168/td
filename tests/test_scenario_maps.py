@@ -4,11 +4,14 @@ divisions, 2 ZIPs each, no Snowflake): 120 pages in order with exact titles, eve
 every page, open seats hatched on A and B, no page outside the three views."""
 import importlib.util
 import collections
+import csv
 import io
 import itertools
 import os
 import pathlib
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -659,7 +662,7 @@ def fake_today():
 
 
 def fake_sales():
-    return [("R1", "AA1", SALE), ("R1", "AB1", 100.0), ("R2", "AA1", -5.0), ("", "AA2", 40.0)]
+    return [("R1", "AA1", "FI", SALE), ("R1", "AB1", "FI", 100.0), ("R2", "AA1", "WH", -5.0), ("", "AA2", "FI", 40.0)]
 
 
 GOOD = [("CHECK", "S", None, None, "all ZIPs classed", 0, 0.2, None, 1), ("CHECK", "S", None, None, "a count", 5, 9.0, None, 0)]
@@ -679,7 +682,9 @@ def test_the_sales_query_is_04s_rows_keyed_as_08_and_the_today_fetch_is_keys_and
     join = "ON k.source = s.source AND k.holder_id = UUID_STRING('6ba7b810-9dad-11d1-80b4-00c04fd430c8', s.nm)"          # the seller's key as 08 joins it
     with open(sm.SQL08, encoding="utf-8") as f:
         assert join in f.read()
-    assert f"LEFT JOIN ssdb_integration.lr_strategy.td_holder_key k {join}" in sql and sql.endswith("GROUP BY 1, 2")
+    assert f"LEFT JOIN ssdb_integration.lr_strategy.td_holder_key k {join}" in sql and sql.endswith("GROUP BY 1, 2, 3")
+    assert "COALESCE(UPPER(TRIM(new_dist)), '') AS new_dist" in sql and "SELECT COALESCE('R' || k.holder_n, '') AS holder, s.zip_code, s.new_dist, SUM(s.amt) AS amt" in sql
+    assert sql.count("SELECT ") == 2 and sql.count("LEFT JOIN") == 1 and ";" not in sql              # one query, one join, still
     assert "FROM ssdb_integration.lr_strategy.sales_opp_2026_11_9\n" in sql and "IDENTIFIER" not in sql and "$" not in sql          # the table 04 names in SET union_tbl
     assert "UPPER(TRIM('')) " in sm.sales_sql(sql04, ())                      # no product left out
     for bad in (lambda: sm.sales_sql("select 1;", ()), lambda: sm.sales_sql(sql04, ("x'; drop",))):
@@ -696,18 +701,82 @@ def test_the_sales_query_is_04s_rows_keyed_as_08_and_the_today_fetch_is_keys_and
             class Cu(Cur):
                 def execute(self, sql):
                     conn.queries.append(sql)
-                    self.rows = ([("R1", "00501", 12.5), (None, "00501", 3), ("R2", "00502", None)] if "actual_sales_amount" in sql else
+                    self.rows = ([("R1", "00501", "FI", 10.0), ("R1", "00501", "WH", 2.5), (None, "00501", "", 3), ("R2", "00502", "FI", None)] if "actual_sales_amount" in sql else
                                  [("CRBG", "R1", "y ", "wifi", "00501", "NY", "WH"), ("EQH", "NO KEY", "Y", "Ann Typed-Here", "00502", "New York", "FI"),
                                   ("EQH", "R2", None, None, "00503", None, "FI")] if "td_map_piece" in sql else [("CRBG", "00501", "NY", "WH", 5), ("EQH", "00502", None, "", None)])
             return Cu()
     conn = C([])
-    assert sm.fetch_sales(conn, sql04, ("FIXED",)) == [("R1", "00501", 12.5), ("", "00501", 3.0), ("R2", "00502", 0.0)] and conn.queries == [sm.sales_sql(sql04, ("FIXED",))]
+    assert sm.fetch_sales(conn, sql04, ("FIXED",)) == ([("R1", "00501", 12.5), ("", "00501", 3.0), ("R2", "00502", 0.0)],
+                                                        [("00501", "", 3.0), ("00501", "FI", 10.0), ("00501", "WH", 2.5)]) and conn.queries == [sm.sales_sql(sql04, ("FIXED",))]
     got = sm.fetch_today(conn, "S1")
     assert got["today"] == (sm.TODAY_COLS, [("S1", "CRBG", "R1", "Y", "WIFI", "00501", "NY", "WH"), ("S1", "EQH", "NO KEY", "Y", "INVALID", "00502", "", "FI"),
                                             ("S1", "EQH", "R2", "", "", "00503", "", "FI")]) and got["nokey"] == 1, got["today"]          # typed text never leaves verbatim
     assert got["cell_today"] == (sm.CELL_TODAY_COLS, [("S1", "CRBG", "00501", "NY", "WH", 5.0), ("S1", "EQH", "00502", "", "", 0.0)])
     assert "p.terr_channel IN ('WH', 'FI')" in conn.queries[1] and "COALESCE('R' || k.holder_n, 'NO KEY')" in conn.queries[1] and "wholesaler" not in conn.queries[1].split("FROM")[0]
     assert "GROUP BY 1, 2, 3, 4" in conn.queries[2] and "td_map_cell" in conn.queries[2]
+
+
+DUCKDB_SALES = """ATTACH ':memory:' AS ssdb_integration; CREATE SCHEMA ssdb_integration.lr_strategy;
+CREATE MACRO UUID_STRING(ns, nm) AS md5(ns || nm);
+CREATE TABLE ssdb_integration.lr_strategy.sales_opp_2026_11_9 (source TEXT, zip_code TEXT, channel TEXT, sales_wholesaler TEXT, actual_sales_amount DOUBLE, product_v2 TEXT, new_dist TEXT);
+INSERT INTO ssdb_integration.lr_strategy.sales_opp_2026_11_9 VALUES
+  ('A','501','FI','Ann Zzq',100.00,'INDEX','WH'), ('A','00501','NATIONAL','ann  zzq',50.25,'INDEX','FI'), ('A','00501','FI','Ann Zzq',25.25,'INDEX','FI'),
+  ('A','00501','FI','Ann Zzq',40.00,'FIXED','WH'), ('A','00501','IFA','Ann Zzq',1000.00,'INDEX','WH'), ('A','00501','FI','Ann Zzq',0.00,'INDEX','WH'),
+  ('B','00501-1234','FI','Bob Zzq',30.00,'INDEX','FI'), ('B','00501','FI','  ',3.00,'INDEX',''), ('A','00501','WH','Nobody Zzq',5.00,'INDEX',' wh '),
+  ('B','00502','FI','Bob Zzq',10.00,'INDEX','WH'), ('A','00502','FI','Nobody Zzq',-10.00,'INDEX','WH'), ('A','00502','FI','Ann Zzq',60.00,'INDEX',NULL),
+  ('B','00502','FI','Bob Zzq',2.00,NULL,'   '), ('A','00503','FI','Open',7.00,'INDEX','FI'), ('A','00503','FI','Nobody Zzq',15.00,'','fi');
+CREATE TABLE ssdb_integration.lr_strategy.td_holder_key (source TEXT, holder_id TEXT, holder_n INTEGER);
+INSERT INTO ssdb_integration.lr_strategy.td_holder_key SELECT source, UUID_STRING('6ba7b810-9dad-11d1-80b4-00c04fd430c8', nm), n
+FROM (VALUES ('A','ANN ZZQ',10), ('B','BOB ZZQ',20)) v(source, nm, n);
+"""
+
+
+def _duckdb_sales_rows(sql):
+    """The rows of `sql` (a sales query) in DuckDB over DUCKDB_SALES, as raw csv strings."""
+    if not shutil.which("duckdb"):
+        raise RuntimeError("the duckdb CLI is not installed: tests/test_scenario_maps.py cannot check sales_sql")
+    sql = sql.replace(r"'\\s+', ' ')", r"'\s+', ' ', 'g')")           # DuckDB's regex takes one backslash and a 'g' for every match
+    script = DUCKDB_SALES + f"\nCREATE TABLE res AS {sql};\nCOPY (SELECT * FROM res) TO '/dev/stdout' (FORMAT csv, HEADER false);\n"
+    p = subprocess.run(["duckdb", "-bail", "-noheader", "-csv"], input=script, capture_output=True, text=True)
+    if p.returncode:
+        raise RuntimeError("duckdb failed on sales_sql: " + p.stderr[-2000:])
+    return [tuple(r) for r in csv.reader(io.StringIO(p.stdout))]
+
+
+def test_the_sales_sql_in_duckdb_splits_firm_types_and_adds_up_to_the_same_sales():
+    """Hand rows in DuckDB: a seller with two firm types in one ZIP (R10 00501 WH and FI), a blank and a ' wh ' NEW_DIST,
+    a seller with no key, FIXED left out, IFA left out; sales identical to the old query's and zip_sales summing to sales to the cent."""
+    with open(sm.SQL04, encoding="utf-8") as f:
+        sql04 = f.read()
+    new = sm.sales_sql(sql04, ("FIXED",))
+    table = sm.UNION_RE.search(sql04).group(1)
+    old = ("SELECT COALESCE('R' || k.holder_n, '') AS holder, s.zip_code, SUM(s.amt) AS amt\n"
+           "FROM (SELECT source, LPAD(LEFT(TRIM(zip_code), 5), 5, '0') AS zip_code, actual_sales_amount AS amt,\n"
+           r"             NULLIF(NULLIF(UPPER(TRIM(REGEXP_REPLACE(TRIM(sales_wholesaler), '\\s+', ' '))), ''), 'OPEN') AS nm" "\n"
+           f"      FROM {table}\n"
+           "      WHERE UPPER(TRIM(channel)) IN ('NATIONAL', 'WH', 'FI') AND actual_sales_amount <> 0\n"
+           "        AND ((' ' || UPPER(TRIM('FIXED')) || ' ') NOT LIKE ('% ' || COALESCE(UPPER(TRIM(product_v2)), '') || ' %') OR COALESCE(TRIM(product_v2), '') = '')) s\n"
+           f"LEFT JOIN {sm.DB}.td_holder_key k ON k.source = s.source AND k.holder_id = {sm.KEY_ID.format('s.nm')}\n"
+           "GROUP BY 1, 2")
+    got = [(h, z, d, float(v)) for h, z, d, v in _duckdb_sales_rows(new)]
+    want = [("R10", "00501", "FI", 75.5), ("R10", "00501", "WH", 100.0), ("", "00501", "", 3.0), ("", "00501", "WH", 5.0), ("R20", "00501", "FI", 30.0),
+            ("R10", "00502", "", 60.0), ("R20", "00502", "", 2.0), ("R20", "00502", "WH", 10.0), ("", "00502", "WH", -10.0), ("", "00503", "FI", 22.0)]
+    assert sorted(got) == sorted(want), sorted(got)
+    old_rows = sorted((h, z, float(a)) for h, z, a in _duckdb_sales_rows(old))
+    assert old_rows == sorted([("R10", "00501", 175.5), ("R20", "00501", 30.0), ("", "00501", 8.0), ("R10", "00502", 60.0), ("R20", "00502", 12.0),
+                               ("", "00502", -10.0), ("", "00503", 22.0)]), old_rows          # FIXED's 40 and IFA's 1000 are out; the 0 is out
+
+    class C(Cur):
+        def execute(self, sql):
+            self.sql = sql
+
+    class One:
+        def cursor(self):
+            return C(("HOLDER", "ZIP_CODE", "NEW_DIST", "AMT"), got)
+    sales, zip_sales = sm.fetch_sales(One(), sql04, ("FIXED",))
+    assert sorted(sales) == old_rows, sorted(sales)                       # sales is the old query's rows, firm types added up
+    assert zip_sales == [("00501", "", 3.0), ("00501", "FI", 105.5), ("00501", "WH", 105.0), ("00502", "", 62.0), ("00503", "FI", 22.0)], zip_sales
+    assert round(sum(v for *_, v in zip_sales), 2) == round(sum(v for *_, v in sales), 2) == 297.5       # zero sums dropped: 00502 WH 10 - 10
 
 
 def test_07_failing_must_be_zero_rows_refuse_the_gap_output_and_name_the_items():
@@ -882,6 +951,7 @@ def test_main_writes_the_four_csvs_and_the_gaps_pdf_and_skips_when_07_is_missing
         assert all(f in send.split("safe to send to an agent")[1] for f in ("territory_today.csv", "cell_today.csv")) and "dashboard.html" in screen, out
         sale = str(int(SALE))
         assert sale in run.texts["dashboard.html"] and not any(sale in text for f, text in run.texts.items() if f.endswith(".csv")), [f for f, x in run.texts.items() if sale in x]
+        assert '"zipSales":{' in run.texts["dashboard.html"]                  # the same sales by ZIP and firm type are in the page only
         assert pdfs == {"maps.pdf": 12 + 11} and "safe to send to an agent" in out, (pdfs, out)
         assert out.count("08_seat_fit.sql is not in this checkout") == 1 and "seat_fit" not in out.replace("08_seat_fit.sql", "")   # no 08: no seat file, a page saying so
         assert csvs["gap_cell.csv"] == 1 + len(fake_cells()) and csvs["gap_summary.csv"] == 1 + len(GOOD)
