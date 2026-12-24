@@ -117,7 +117,7 @@ function makeEngine(P) {
       for (let z = 0; z < NZ; z++) {
         const v = u[z];
         if (!v) continue;
-        const s = P.ust[z];                      // the state of the $: its cells' (a ZIP's shape can lie in another)
+        const s = P.ust[z];                      // the state of the $: its cells', or its territories' where they name none (a ZIP's shape can lie in another)
         if (s < 0) { noState += v; if (WHD[d]) whNoState += v; continue; }
         const t = rule[(code[s] & 5) | (inWh[z] ? 2 : 0)];                      // the state's national and regional presence, the ZIP's own WH territory
         usd[t][z] += v; byState[s][t] += v;
@@ -439,7 +439,7 @@ function makeEngine(P) {
     return [...by].map(([id, zs]) => {
       const [k, s] = id.split('|'), p = now.per[ci].get(+k), load = p.usd / now.target[ci];
       return {kind: 'territory', ci, k: +k, state: s === '' ? -1 : +s, zs, usd: p.usd, load, at: anchor(zs, (z) => now.usd[ci][z], centre),
-              text: states.get(+k) > 1 ? `${shortKey(P.keys[k])} (${P.states[+s].id}: ${money(zs.reduce((a, z) => a + now.usd[ci][z], 0))})\n${money(p.usd)} · ${Math.round(100 * load)}%` : `${shortKey(P.keys[k])}\n${money(p.usd)} · ${Math.round(100 * load)}%`};
+              text: states.get(+k) > 1 ? `${shortKey(P.keys[k])} (${P.states[+s].id}: ${money(p.st.get(+s))})\n${money(p.usd)} · ${Math.round(100 * load)}%` : `${shortKey(P.keys[k])}\n${money(p.usd)} · ${Math.round(100 * load)}%`};
     });
   }
   // Today: one label per person who holds ZIPs in the channel and is short of target (the need, at the middle of their ZIPs the map shows)
@@ -875,7 +875,7 @@ function renderFoot() {
     <span>WH <b>${c[1]}</b> <span class="sub" title="All wirehouse $, inside the WH territories and outside them; Wells wirehouses are in it where no national covers them">${money(r.wh.total)} = ${money(r.wh.terr)} in WH territories${whParts(r.wh)}</span></span><span>Regional <b>${c[2]}</b></span>
     <span class="sep" title="Nobody assigned there can cover it">Open <b>${money(r.open)}</b></span><span title="Several people are assigned there and nobody has been given it yet">Shared, not yet split <b>${money(r.shared)}</b></span>
     <span class="sep">In band (within ${Math.round(100 * P.band)}% of target): national <b>${f(0)}</b> · WH <b>${f(1)}</b> · regional <b>${f(2)}</b></span>
-    <span class="sub" title="On no map and in no one's $">in ZIPs with no state ${money(r.noState)}</span>
+    ${r.noState > 0.5 ? `<span class="sub" title="On no map and in no one's $">in ZIPs with no state ${money(r.noState)}</span>` : ''}
     <span class="sub">Opportunity: ${esc(P.est)} estimate · data ${esc(P.run || '')}${P.run ? ' · ' : ''}plans of ${esc(P.date)}</span>
     <span class="off" id="offmap">Off the map, not assigned yet, in no other total: ${OFFMAP}.${NO_SELLER}</span>`;
 }
@@ -1189,6 +1189,7 @@ function find(q) {
     find.lit = at.animate([lit, lit], 5000);
     return say(`${/^\d/.test(q) ? `ZIP ${q} is in ${gone.name}: ` : ''}${gone.name} is off the map. Its $ are on the “Off the map” line at the bottom of the page.`);
   }
+  let note = '';
   const word = q.toLowerCase().split(' ')[0];
   const key = P.keys.find((k) => k.toLowerCase() === word) || P.keys.find((k) => (P.names[k] || '').toLowerCase().includes(q.toLowerCase()) || E.shortKey(k).toLowerCase() === q.toLowerCase());
   const st = ST.find((s) => s.id.toLowerCase() === q.toLowerCase() || s.name.toLowerCase() === q.toLowerCase());
@@ -1197,11 +1198,15 @@ function find(q) {
     if (z < 0) return say(`ZIP ${q} is not in this file.`);
     const o = S.tab === 'ALL' ? -1 : NOW.own[CI()][z];
     go({sel: isPlan() && o >= 0 ? P.keys[o] : P.zst[z] >= 0 ? 'st:' + ST[P.zst[z]].id : ''});
+    if (z >= NSHAPE) {                           // a building or a PO box: nothing on the map to see, so what its hover text would say is said
+      const box = Object.assign(document.createElement('div'), {innerHTML: tipOf(z, S.mode === 'today' ? 'today' : 'plan')});
+      note = `${P.zst[z] < 0 || P.ust[z] < 0 && P.u.some((u) => u[z]) ? `ZIP ${q} has no state on record, so its $ are in no one's` : [...box.children].map((e) => e.textContent).join(' · ')}. It has no area of its own on the map.`;
+    }
   } else if (key) go(S.tab === 'ALL' ? {tab: CHS[Math.max(0, CHS.findIndex((_, ci) => NOW.per[ci].has(P.keys.indexOf(key))))], sel: key} : {sel: key});
   else if (st) go({sel: 'st:' + st.id});
   else return say(`Nothing matches “${q}”. Type a 5-digit ZIP, a key such as ${P.keys[0]}${Object.keys(P.names).length ? ', a name' : ''} or a state.`);
   $('c-find').value = '';
-  say('');
+  say(note);
 }
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-go]'), by = e.target.closest('[data-sort]');

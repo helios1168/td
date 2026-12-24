@@ -21,7 +21,8 @@ and without it the page says "no sales in this file" and shows no 0.  Every WH t
 regional person there (open if none; Wells WH under a national stays national's).  A ZIP is "in a WH territory" when the chosen WH plan's ledger holds it (per ZIP, owner, 2026-12-09, #155); a ZIP the ledger does not hold is not
 in one, it is no error.  WH plans are read from the ledgers: the four of GROUPS (results/wh/DATE/<id>) and every <variant> folder of a LATER date (results/wh/<date>/<variant>/wh_ledger.csv.gz) is a WH choice with no code change
 (`wh_extra`); WH_VARIANTS names the known ones and ranks the default (the lowest rank present, else b12w), any other is WH-<id>.  `whHome` is California's index (the part of the WH $ outside territories that is California's is shown apart).
-Hawaii, Alaska and Puerto Rico (2026-12-23) are in none of the above: OFF_MAP says which ZIPs they are, `rows_of` and `core` leave them out of everything, `offMap` is their own line (their $ by firm type, their sales).  The page is
+Hawaii, Alaska and Puerto Rico (2026-12-23) are in none of the above: OFF_MAP says which ZIPs they are, `rows_of` and `core` leave them out of everything, `offMap` is their own line (their $ by firm type, their sales).  A ZIP whose cells name no state
+(a building, a PO box) takes the one state territory_today.csv records for it, and a California or NY/NJ/PA ledger that does not hold it its prefix's owner: both in `core`, the ledger files are as they were.  The page is
 read by people outside the project: DECISIONS and OPEN_ITEMS are its first panel, and no word on screen may need the project to be read (tests/test_plan_dashboard.py scans it).  `sold` is the map's Sales colours."""
 import argparse
 import collections
@@ -82,7 +83,7 @@ GROUPS = [
 # A new known plan is a row here, no other change.
 WH_VARIANTS = {"c12w": ("WH12-CA", "12 territories, 6 of them seats with no name yet, one of those for California; western PA goes to {R37}; some are very large (one runs from Michigan to Washington state)", 1),
                "compact": ("WH11-COMPACT", "11 territories, 5 of them seats with no name yet, each within about 300 miles of its centre and designed on Dec 9 to hold $0.85B to $1.15B "
-                           "(the $ on this page can differ, mostly because Hawaii, Puerto Rico and ZIPs with no state on record are in no one's $ here); wirehouse $ outside them goes to the regional person, or is open. "
+                           "(the $ on this page can differ, mostly because Hawaii and Puerto Rico are in no one's $ here); wirehouse $ outside them goes to the regional person, or is open. "
                            "Of the shapes tried, no set of 12 reached $0.85B each", 2)}
 # "How dollars are assigned" as this page works: dash.RULE (#155, by state, shared with dashboard.html) with the two statements that are not so here.  WH is by ZIP (owner, 2026-12-09, #155: "To regional"; tools/channel_rule.csv,
 # whose WH column is "the ZIP is inside a WH territory"); the others are the same in the table.
@@ -300,14 +301,33 @@ def core(folder, state_ids, shaped=None, results=None, sales=None):
     zips = drawn + sorted(mapped - set(drawn))
     zix = {z: i for i, z in enumerate(zips)}
     zst = [-1] * len(zips)                                # a ZIP's state: its cells' (none: off the map), else a territory's, a WH plan's ledger, its shape's
-    ust = [-1] * len(zips)                                # the state of its $: the cells' only (a cell with no state is in the estimate and on no map; 07 and the tie do the same)
+    ust = [-1] * len(zips)                                # the state of its $: its cells', else the one state the run's territories record for the ZIP; none, or two, is no state (07 leaves all of these with no state)
+    recorded = collections.defaultdict(set)
+    for r in rows_of(os.path.join(folder, "territory_today.csv")):
+        recorded[r["ZIP_CODE"]].update({r["STATE"]} - {""})
     for z, s in cstate.items():
-        zst[zix[z]] = ust[zix[z]] = six.get(s, -1)
+        zst[zix[z]] = ust[zix[z]] = six.get(s or (min(recorded[z]) if len(recorded[z]) == 1 else ""), -1)
     fallback = ([(r[4], r[5]) for r in today] + [(z, st) for rows in ledgers.values() for z, _, _, st in rows or ()] + list(shaped.items())
                 + [(z, LEDGER_STATES[gid][0]) for (gid, _), rows in ledgers.items() if gid == "ca" for z, *_ in rows or ()])
     for z, s in fallback:
         if zst[zix[z]] < 0 and s in six:
             zst[zix[z]] = six[s]
+    # A ZIP with no shape (a building, a PO box) that a California or NY/NJ/PA ledger does not hold goes to the owner (a person or OPEN) of the most ZIPs of its 3-digit prefix in that ledger and channel; a tie, or a
+    # prefix that is not there: not held, so open.  Not in a WH ledger: a ZIP it does not hold is outside the WH territories.
+    bare = collections.defaultdict(list)
+    for z in zips[len(drawn):]:
+        s = (ust if z in cstate else zst)[zix[z]]
+        if s >= 0:
+            bare[z[:3]].append((z, state_ids[s]))
+    for (gid, _), rows in ledgers.items():
+        if rows and gid in LEDGER_STATES:
+            has, owners = {(z, c) for z, c, *_ in rows}, collections.defaultdict(collections.Counter)
+            for z, c, who, _ in rows:
+                owners[c, z[:3]][who] += 1
+            for (c, p3), n in owners.items():
+                (who, a), (_, b) = (n.most_common(2) + [("", 0)])[:2]
+                if a > b:
+                    rows += [(z, c, who, "") for z, s in bare[p3] if (z, c) not in has and s in LEDGER_STATES[gid]]
     sales = [(str(k), str(z), dash.num(v)) for k, z, v in sales or () if v]
     off_sales = collections.Counter()                     # the off-map ZIPs' sales, on their own line like their $ (a sale with no seller key has no ZIP: page_data gives them any)
     for k, z, v in sales:
