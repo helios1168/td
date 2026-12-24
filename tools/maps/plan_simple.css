@@ -5,7 +5,6 @@ body.simple #labseg,
 body.simple #c-filter,
 body.simple .bar .ctl:has(#c-filter),
 body.simple #chips,
-body.simple .choices,
 body.simple #howto,
 body.simple #impact,
 body.simple #side-body,
@@ -14,7 +13,10 @@ body.simple .holders.by,
 body.simple .foot,
 body.simple #rule { display: none !important; }
 body.simple .bar input { width: 190px; }
-body.simple .left { grid-template-rows: minmax(0, 1fr) auto; }
+body.simple .choices { align-items: flex-end; gap: 6px 8px; padding: 6px 16px 8px; border-bottom-color: var(--line); }
+body.simple .choices label.ctl { max-width: 220px; }
+body.simple .choices label.ctl select { font-size: 12px; padding: 0 8px; }
+body.simple .choices [data-reset] { height: 30px; margin: 0; }
 body.simple main { grid-template-columns: minmax(0, 1fr) 340px; }
 body.simple .side { padding: 14px 16px; }
 body.simple .decide { border: 0; padding: 0; margin: 0; }
@@ -61,5 +63,17 @@ body.simple #notes table.pdf thead th { position: static; }
 body.simple .notes { padding: 0 0 8px; margin-top: 6px; font-size: 12px; color: var(--ink-2); }
 body.simple .small { margin-top: 6px; font-size: 12px; color: var(--ink-2); }
 body.simple .proto { background: #FA9454; color: #20113E; border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 700; }
-/* a narrow window (plan_dashboard.css stacks the page there): the bottom line goes after the page, not over it */
-@media (max-width: 1100px) { body.simple { display: block; } }
+/* a tablet on its side: the table is as wide as the page, under the map and the questions */
+@media (min-width: 1101px) and (max-width: 1300px) {
+  body.simple .left { display: contents; }
+  body.simple main { grid-template-rows: auto minmax(0, 1fr) auto; }
+  body.simple .choices, body.simple .cmp { grid-column: 1 / -1; }
+  body.simple .side { grid-area: 2 / 2; }
+}
+/* a narrow window (plan_dashboard.css stacks the page there): the bottom line goes after the page, not over it, and stays in view */
+@media (max-width: 1100px) {
+  body.simple { display: block; }
+  body.simple { height: auto; }
+  body.simple .map-wrap { height: 48vh; }
+  body.simple .legend { position: sticky; bottom: 0; z-index: 5; background: #fff; }
+}

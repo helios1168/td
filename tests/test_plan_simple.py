@@ -606,6 +606,32 @@ def test_all_colours_each_zip_by_its_class_in_new_and_in_current():
     assert keys(ca) == [k for t in tabs for k in keys(t)] and len(keys(ca)) > 5 and ca["by"].count("subtotal") == 3, (keys(ca), [keys(t) for t in tabs])
 
 
+def test_the_filter_row_and_the_decisions_panel_are_the_same_choices():
+    """The detailed page's row over the map: Area, a list for each open question, Reset; labels and lists, no line of words under them, each list with the options, the names and the words of the panel.  A choice in the row is pressed and "Now" in the
+    panel, and the panel's is chosen in the row; it keeps the tab, the area and the person; made in Current it goes to New.  Area takes a state, a region and several states, its cross is the whole map again; Reset is every suggested choice."""
+    got = pages()
+    if got is None:
+        return
+    _, path, names, _ = got
+    P = page_.page_data(path)
+    d = ("--dump=({v: %s, lab: [...document.querySelectorAll('#choices .lab')].map((e) => e.textContent), more: document.querySelectorAll('#choices .desc, #choices .small').length, off: [...document.querySelectorAll('#choices :disabled')].map((e) => e.dataset.reset !== undefined ? 'reset' : e.dataset.whole !== undefined ? 'x' : e.outerHTML),"
+         " row: Object.fromEntries([...document.querySelectorAll('#choices [data-choice]')].map((e) => [e.dataset.choice, e.value])), area: document.querySelector('#c-area').value, now: Object.fromEntries([...document.querySelectorAll('#decide .dec[data-group]:not([data-group=\"\"])')].map((e) => [e.dataset.group, e.querySelector('.now').textContent]))})" % VIEW)
+    options = "--dump=({row: Object.fromEntries([...document.querySelectorAll('#choices [data-choice]')].map((e) => [e.dataset.choice, [...e.options].map((o) => [o.value, o.textContent])])), areas: [...document.querySelectorAll('#c-area > *')].map((e) => e.label || e.textContent), n: document.querySelector('#c-area').options.length})"
+    area = lambda v: "--eval=(() => { const s = document.querySelector('#c-area'); s.value = '%s'; s.dispatchEvent(new Event('change', {bubbles: true})); })()" % v
+    first, opts, tx, person, panel, ca, west, three, cross, reset = page_.in_chromium(path, d, options, "--hash=tab=REGIONAL&mode=today", page_.choose("tx", "national"), d, "--hash=mode=today&sel=R95&area=PA", page_.choose("n", "N1"), d,
+        "--hash=tab=WH&ca=A", page_.CLICK("#decide [data-opt=compact]"), d, area("CA"), d, area("West"), d, area("NY NJ PA"), d, page_.CLICK("#choices [data-whole]"), d, page_.CLICK("#choices [data-reset]"), d)
+    default = {g["id"]: g["default"] for g in P["groups"]}
+    assert first["lab"] == ["Area", "California", "Texas", "WH", "NJ national", "NJ regional"] and first["more"] == 0 and first["row"] == default and first["off"] == ["x", "reset"], first
+    fill = lambda t: re.sub(r"\{(R\d+)\}", lambda m: names[m.group(1)].replace("Ann ", ""), t)
+    assert opts["row"] == {g["id"]: [[o["id"], fill(f"{o['name']} · {o['short']}") + (" (suggested)" if o["id"] == g["default"] else "")] for o in g["options"]] for g in P["groups"]}, opts["row"]
+    assert opts["areas"] == ["48 states and DC", "Regions", "States"] and opts["n"] == 1 + len(P["areas"]) + 1 + len(P["states"]), opts
+    for v, want in ((tx, {"tx": "national"}), (person, {"n": "N1"}), (panel, {"ca": "A", "wh": "compact"}), (ca, {"ca": "A", "wh": "compact"}), (reset, {})):
+        assert v["row"] == dict(v["v"]["on"]) == {**default, **want} and all(v["now"][g["id"]].startswith("Now: " + fill(next(o["name"] for o in g["options"] if o["id"] == v["row"][g["id"]]))) for g in P["groups"]), v
+    assert (tx["v"]["hash"], person["v"]["hash"], person["v"]["head"]) == ("#tab=REGIONAL&tx=national", "#sel=R95&area=PA&n=N1", "Qr95z"), (tx, person)
+    assert (ca["area"], ca["v"]["head"], west["v"]["head"], three["v"]["head"]) == ("CA", "California: Wirehouse (WH) wholesalers", "West: Wirehouse (WH) wholesalers", "New York, New Jersey and Pennsylvania: Wirehouse (WH) wholesalers"), (ca, west, three)
+    assert (cross["v"]["hash"], reset["v"]["hash"]) == ("#tab=WH&ca=A&wh=compact", "#tab=WH") and reset["off"] == ["x", "reset"], (cross, reset)
+
+
 def held_by(P, names, z, ch):
     """Who holds the page's ZIP in the channel today, as the hover text names them, from the page's data."""
     k = sorted({k for f in P["firms"] for h in [P["today"][f][ch][z]] if h >= 0 for k in P["sets"][h]})
@@ -719,13 +745,13 @@ def test_a_person_whose_channel_changes_has_a_line_to_what_they_hold_today():
 
 
 def test_what_the_page_does_not_have_and_a_hash_that_asks_for_it_falls_back():
-    """No menus over the map, Compare, Changes only, Labels, Colour by, filter, impact, side list, footer or old codes on screen; a hash for one is the default, a WH plan that is not there is said, a state is an area.  CRBG | EQH is on the
+    """No Compare, Changes only, Labels, Colour by, filter, impact, side list, footer or old codes on screen; a hash for one is the default, a WH plan that is not there is said, a state is an area.  CRBG | EQH is on the
     Current map only and opens on CRBG; there is no Both.  Current shows people of the plan only: whoever else holds ZIPs is a count, never a name."""
     got = pages()
     if got is None:
         return
     P = page_.page_data(got[1])
-    shown = ("--dump=({view: %s, ids: ['choices', 'chgseg', 'labseg', 'by', 'c-filter', 'chips', 'impact', 'howto', 'side-body', 'names-note', 'rule', 'foot', 'w2'].filter((i) => { const e = document.getElementById(i); return e && e.getClientRects().length > 0; }),"
+    shown = ("--dump=({view: %s, ids: ['chgseg', 'labseg', 'by', 'c-filter', 'chips', 'impact', 'howto', 'side-body', 'names-note', 'rule', 'foot', 'w2'].filter((i) => { const e = document.getElementById(i); return e && e.getClientRects().length > 0; }),"
              " text: document.body.innerText, tabs: [...document.querySelectorAll('#tabs button')].map((b) => b.textContent), modes: [...document.querySelectorAll('#mode button')].map((b) => b.textContent)})" % VIEW)
     fresh, asked, state, today, eqh, both = page_.in_chromium(got[1], shown, "--hash=mode=compare&chg=1&by=sales&who=R47&lab=0&wh=b12w", shown, "--hash=sel=st:TX", shown, "--hash=mode=today&tab=REGIONAL", shown, "--hash=mode=today&tab=REGIONAL&firm=EQH", shown, "--hash=mode=today&firm=both", shown)
     for v in (fresh, asked, state, today, eqh, both):
@@ -780,22 +806,30 @@ def test_clicks_and_find_go_to_a_state_a_person_and_back():
     assert "Hawaii, Alaska and Puerto Rico: $400.0MM, not on the map" in hawaii["legend"], hawaii["legend"]
 
 
-def test_nothing_is_cut_off_at_three_sizes():
-    """1366x768, 1440x900 and 1366x950, on every tab, New and Current, and a person: no sideways scrolling of the page or the tables, the bottom line is one line, whole and in the window, the seven questions are on screen, the total row is
-    in view and at 1440x900 at least six people with it, and every person with ZIPs of an area as big as Texas has one name on the map at most."""
+def test_nothing_is_cut_off_at_any_size():
+    """1366x768, 1440x900, 1366x950 and 1366x1024, on every tab, New and Current, and a person: no sideways scrolling of the page or the tables, the bottom line is one line (on All two at most), whole and in the window, the seven questions are on
+    screen, the total row is in view and at 1440x900 at least six people with it, and every person with ZIPs of an area as big as Texas has one name on the map at most.  The filter row is one line, every list shows the whole name of its choice, and
+    the map is 260 px high at least.  1210x834: the same, but the questions scroll beside the map; the table is as wide as the page.  834x1210: the page scrolls down, never sideways, the row wraps, the legend stays in view."""
     got = pages()
     if got is None:
         return
     d = ("--dump=(() => { const box = (e) => e.getBoundingClientRect(), t = document.querySelector('.tscroll'), b = box(t), tot = document.querySelector('.cmp tr.t'), low = tot ? box(tot.cells[0]).top : b.bottom, l = document.querySelector('#legend'), s = box(document.querySelector('#side'));"
          " return {page: document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight, table: t.scrollWidth <= t.clientWidth, line: [...l.children].every((e) => Math.abs(box(e).top + box(e).bottom - box(l).top - box(l).bottom) < 6 && box(e).right <= innerWidth && box(e).bottom <= innerHeight),"
          " side: [...document.querySelectorAll('.dec > summary')].every((e) => box(e).bottom <= s.bottom && e.scrollWidth <= e.clientWidth), rows: [...document.querySelectorAll('.cmp tr[data-go]')].filter((r) => box(r).top >= b.top && box(r).bottom <= low + 1).length, all: document.querySelectorAll('.cmp tr[data-go]').length,"
-         " total: !tot || low < b.bottom, cmp: box(document.querySelector('#cmp')).bottom <= box(l).top + 1, bar: [...document.querySelectorAll('.bar > *')].filter((e) => e.offsetParent && e.textContent).every((e) => box(e).right <= innerWidth && box(e).bottom <= box(document.querySelector('.bar')).bottom), who: window.planTest.labels()[0].map((x) => x.who)}; })()")
-    views = [f"tab={t}&mode={m}" for t in ("NATIONAL", "WH", "REGIONAL") for m in ("plan", "today")] + ["sel=R47", "tab=WH&sel=R131&wh=compact", "tab=REGIONAL&sel=R108", "sel=R86&tx=national", "sel=R105&tx=national"]       # (the last two: the longest line, some of what they lost being shared; two lines under the impact table)
-    for size in ("1366x768", "1440x900", "1366x950"):
+         " total: !tot || low < b.bottom, cmp: box(document.querySelector('#cmp')).bottom <= box(l).top + 1, bar: [...document.querySelectorAll('.bar > *')].filter((e) => e.offsetParent && e.textContent).every((e) => box(e).right <= innerWidth && box(e).bottom <= box(document.querySelector('.bar')).bottom), who: window.planTest.labels()[0].map((x) => x.who),"
+         " inside: [...l.children].every((e) => box(e).left >= 0 && box(e).right <= innerWidth && box(e).bottom <= innerHeight) && box(l).height < (innerWidth < 1100 ? 80 : 60), map: box(document.querySelector('#map')).height, wide: document.documentElement.scrollWidth <= innerWidth, cmpw: t.clientWidth,"
+         " lists: [...document.querySelectorAll('#choices > *')].map((e) => [box(e).left >= 0 && box(e).right <= innerWidth, Math.round(box(e).bottom)]), names: [...document.querySelectorAll('#choices [data-choice]')].every((e) => { const c = document.createElement('canvas').getContext('2d'), s = getComputedStyle(e); c.font = s.font;"
+         " return c.measureText(e.selectedOptions[0].textContent.split(' · ')[0] + '…').width + 2 * parseFloat(s.paddingLeft) + 18 <= e.clientWidth; })}; })()")
+    views = [f"tab={t}&mode={m}" for t in ("NATIONAL", "WH", "REGIONAL", "ALL") for m in ("plan", "today")] + ["sel=R47", "tab=WH&sel=R131&wh=compact", "tab=REGIONAL&sel=R108", "sel=R86&tx=national", "sel=R105&tx=national"]       # (the last two: the longest line, some of what they lost being shared; two lines under the impact table)
+    row = lambda r, lines: all(ok for ok, _ in r["lists"]) and len({b for _, b in r["lists"]}) == lines and r["names"]
+    for size in ("1366x768", "1440x900", "1366x950", "1366x1024", "1210x834"):
         for v, r in zip(views, page_.in_chromium(got[1], *[s for v in views for s in (f"--hash={v}", d)], size=size)):
-            assert all(r[k] for k in ("page", "table", "line", "side", "total", "cmp", "bar")), (size, v, r)
-            assert "sel=" in v or r["rows"] >= min(r["all"], 6 if size != "1366x768" else 5), (size, v, r["rows"], r["all"])
-            assert len(r["who"]) == len(set(r["who"])) and None not in r["who"] and ("sel=" in v or len(r["who"]) >= 4), (size, v, r["who"])
+            all_, small = "tab=ALL" in v, size in ("1366x768", "1210x834")
+            assert all(r[k] for k in ("page", "table", "inside" if all_ else "line", *(["side"] if size != "1210x834" else []), "total", "cmp", "bar")) and row(r, 1) and r["map"] >= 260, (size, v, r)
+            assert "sel=" in v or r["rows"] >= min(r["all"], 5 if small else 6), (size, v, r["rows"], r["all"])
+            assert len(r["who"]) == len(set(r["who"])) and None not in r["who"] and ("sel=" in v or (len(r["who"]) == 0 if all_ else len(r["who"]) >= 4)), (size, v, r["who"])
+    for v, r in zip(views, page_.in_chromium(got[1], *[s for v in views for s in (f"--hash={v}", d)], size="834x1210")):
+        assert r["wide"] and r["inside"] and r["bar"] and row(r, 2) and r["map"] >= 400 and r["cmpw"] > 780, (v, r)
 
 
 def test_about_the_numbers_has_every_dollar_and_the_caveats():
