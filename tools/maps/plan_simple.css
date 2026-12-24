@@ -43,7 +43,9 @@ body.simple table.pdf thead tr.h th { top: 28px; }
 body.simple table.pdf tbody tr:nth-child(even) td { background: #F5F5F5; }
 body.simple table.pdf tbody tr:hover td { background: var(--wash-2); }
 body.simple table.pdf .net,
+body.simple table.pdf tr.s td,
 body.simple table.pdf tr.t td { font-weight: 700; }
+body.simple table.pdf tr.s td { background: var(--wash-2) !important; border-top: 1px solid var(--ink) !important; color: var(--violet); }
 body.simple table.pdf tr.t td { border-top: 1px solid var(--ink) !important; background: #fff !important; }
 body.simple .cmp table.pdf tr.t td { position: sticky; bottom: 0; }
 body.simple .pp { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr) minmax(0, 1fr); gap: 26px; align-items: start; }
