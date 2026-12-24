@@ -922,6 +922,28 @@ def test_the_sales_switch_and_what_the_hover_text_says_in_sales_and_in_current()
         assert says not in b and ") $" not in b, b
 
 
+def test_with_a_person_selected_the_hover_text_and_a_click_are_the_territorys_with_sales_on_too():
+    """The map then has the person's Kept, Gained and Lost colours, so the hover text of every ZIP with one is what it is by Territory, and a click goes where it goes there, `by=sales` staying in the link; "Back to everyone" is the Sales map, its texts and its
+    clicks again.  91732, which R47 keeps, on National in Current: R47 with their own sales, and not R27, who sold the most there and has its colour by Sales."""
+    got = pages()
+    if got is None:
+        return
+    _, path, names, _ = got
+    P = page_.page_data(path)
+    z, own = P["zips"].index("91732"), own_sales(P)
+    click, link = f"--eval=window.planTest.goZip({z})", "--dump=location.hash"
+    tips = "--dump=(() => { const col = window.planTest.col()[0]; return [col, col.map((c, z) => c && window.planTest.tip(z))]; })()"
+    views = [(t, m, k) for t, k in (("NATIONAL", "R47"), ("REGIONAL", "R108")) for m in ("today", "plan")]
+    seen = page_.in_chromium(path, *[s for t, m, k in views for by in ("", "&by=sales") for s in (f"--hash=tab={t}&mode={m}&sel={k}{by}", tips, click, link)])
+    for i, (t, m, k) in enumerate(views):
+        (plain, to), (sales, there) = (seen[4 * i + j:4 * i + j + 2] for j in (0, 2))
+        assert sales == plain and there == to + "&by=sales" and sum(map(bool, plain[1])) > 100, (t, m, k, to, there, sum(map(bool, plain[1])), next(((a, b) for a, b in zip(plain[1], sales[1]) if a != b), None))
+    hover = seen[2][1][z]
+    assert seen[2][0][z] == "#4F00CA" and f"<p>Current: {held_by(P, names, z, 'NATIONAL', own)}</p>" in hover and "Qr47z (CRBG) $" in hover and "Qr27z" not in hover and seen[3] == "#mode=today&sel=R47&by=sales", (hover, seen[3])
+    back, tip, to = page_.in_chromium(path, "--hash=mode=today&by=sales&sel=R47", page_.CLICK(".back"), link, f"--dump=window.planTest.tip({z})", click, link)
+    assert back == "#mode=today&by=sales" and "<p>Qr27z $" in tip and "Current:" not in tip and to == "#mode=today&sel=R27&by=sales", (back, tip, to)
+
+
 def hand_pages(d, run, res, sales):
     """[(page, its data)] of the two pages built from a run made by hand in `d`, on the real shapes: wifi_scenarios.html, plan.html."""
     plan = pdash.build(page_.geo_(), run, os.path.join(d, "plan.html"), None, "by hand", res, None, "", ["2025 sales"], sales)

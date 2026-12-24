@@ -672,7 +672,7 @@ const todayHolders = (z) => todayAt(z, S.tab);
 function pick(z, v) {                           // what a click on a ZIP selects: its owner (plan) or its one holder (today), else its state; on All its state
   const st = P.zst[z] >= 0 ? 'st:' + ST[P.zst[z]].id : '';
   if (S.tab === 'ALL') return st;
-  if (SIMPLE && S.by) { const k = topSeller(z); return k < 0 ? st : P.keys[k]; }       // (by Sales: the person whose colour it has)
+  if (salesOn()) { const k = topSeller(z); return k < 0 ? st : P.keys[k]; }       // (by Sales: the person whose colour it has)
   if (kindOf(v) === 'plan') { const o = NOW.own[CI()][z]; return o >= 0 ? P.keys[o] : st; }
   const h = todayHolders(z);
   return h.length === 1 ? P.keys[h[0]] : st;
@@ -689,6 +689,7 @@ function oneColour(k) {
 }
 // The simple page's Colour by Sales (owner, 2026-12-24: "the maps should always be colored by person - not company"): the one of the tab's people with the most own 2025 sales in the ZIP.  The same in Current and New: only the company buttons,
 // which are Current's, leave people out; on All it is everybody, in the colour of their own tab (their role under the choices, else what they hold today)
+const salesOn = () => SIMPLE && S.by && !ONE;       // is that the map on screen?  Not with a person selected: their Kept, Gained and Lost are Territory's, and so are the hover text and a click
 const onTab = (k) => S.tab === 'ALL' || present(k) && (S.mode !== 'today' || S.firm === 'both' || P.firm[P.keys[k]] === S.firm);
 const soldBy = (z) => E.sellersAt(z).filter(([k]) => onTab(k));
 const topSeller = (z) => { const [t] = soldBy(z); return t ? t[0] : NONE; };
@@ -710,7 +711,7 @@ function whoColour(z, kind) {                   // the same with Colour by Peopl
   if (o === SHARED) return DARK;
   return NOW.openNat[ci][z] > 0 || o === OPEN && NOW.usd[ci][z] > 0 ? ORANGE : null;       // open $ of this channel, or $ a ledger leaves with no one
 }
-const zipTip = (z, kind, v) => S.by && SIMPLE ? salesTip(z) : S.by ? tipOf(z, kind, v).replace('</h3>', `</h3><p>2025 sales: <b>${esc(SOLD[E.soldClass(z)][0])}</b>${E.soldClass(z) < 3 && P.sold[z] & 4 ? ', and a seller whose company is not known' : ''}</p>`) : tipOf(z, kind, v);       // Colour by Sales adds the ZIP's class
+const zipTip = (z, kind, v) => salesOn() ? salesTip(z) : S.by && !SIMPLE ? tipOf(z, kind, v).replace('</h3>', `</h3><p>2025 sales: <b>${esc(SOLD[E.soldClass(z)][0])}</b>${E.soldClass(z) < 3 && P.sold[z] & 4 ? ', and a seller whose company is not known' : ''}</p>`) : tipOf(z, kind, v);       // Colour by Sales adds the ZIP's class
 function salesTip(z) {
   const who = soldBy(z), more = who.length - 3;
   return `<h3>ZIP ${P.zips[z]}${P.zst[z] >= 0 ? ', ' + esc(ST[P.zst[z]].name) : ''}</h3>${who.slice(0, 3).map(([k, v]) => `<p>${esc(label(k))} ${money(v)}</p>`).join('') || '<p>None of them sold there</p>'}${more > 0 ? `<p>and ${more} more</p>` : ''}`;
