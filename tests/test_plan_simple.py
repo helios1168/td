@@ -409,7 +409,7 @@ const rowsOf = (html) => [...html.matchAll(/<tr(?: class="([a-z]+)")?(?: data-go
 
 
 def test_all_is_the_three_tabs_rows_and_subtotals_and_their_total():
-    """The owner's run, every choice (192 of them) for the country, and four sets of them for California, Texas and NY NJ PA too and in Current: the All table is, channel by channel, the tab's own Total as the subtotal and the tab's own
+    """The owner's run, every choice (192 of them) for the country, and four sets of them for California, Texas, NY NJ PA and Nebraska too and in Current: the All table is, channel by channel, the tab's own Total as the subtotal, a channel with nobody there (Nebraska's) too, and the tab's own
     rows, cell for cell, a row going to the person on that channel's tab.  Its Total's $ are the sum of the three tabs' (from the steps, not from the text) and its ZIP cells are blank.  With what is in no one's New it is all the
     opportunity there is in the area (`u` itself, no channel rule), to the cent."""
     if not have_run():
@@ -417,23 +417,22 @@ def test_all_is_the_three_tabs_rows_and_subtotals_and_their_total():
     P = pdash.for_sharing(pdash.core(RUN, STATES, sales=pdash.dev_sales(RUN), zip_sales=pdash.dev_zip_sales(RUN, pdash.dev_sales(RUN))))
     body = "(() => {" + ALL_ROWS + r"""
   const E = makeEngine(P), S = makeSimple(P, E, {label: (k) => P.keys[k], dot: () => '', channel: (ci) => ['National', 'WH', 'Regional'][ci], esc: String}), base = E.run(E.defaults(), true), bad = [];
-  let sets = [{}], checked = 0, most = 0;
+  let sets = [{}], checked = 0, most = 0, bare = 0;
   for (const g of P.groups) sets = sets.flatMap((c) => g.options.filter((o) => !o.off).map((o) => ({...c, [g.id]: o.id})));
   const alls = P.zst.map((s, z) => P.ust[z] < 0 ? 0 : P.u.reduce((a, u) => a + u[z], 0));
   sets.forEach((choices, i) => {
     const now = E.run(choices);
-    for (const area of i % 48 ? [null] : [null, ['CA'], ['TX'], ['NY', 'NJ', 'PA']]) for (const mode of i % 48 ? ['plan'] : ['plan', 'today']) {
+    for (const area of i % 48 ? [null] : [null, ['CA'], ['TX'], ['NY', 'NJ', 'PA'], ['NE']]) for (const mode of i % 48 ? ['plan'] : ['plan', 'today']) {
       const at = area && ((z) => P.zst[z] >= 0 && area.includes(P.states[P.zst[z]].id)), where = JSON.stringify([choices, area, mode]);
-      const all = rowsOf(S.everyone(now, base, -1, at, mode)), want = [], T = [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0], [0, 0]];
+      const all = rowsOf(S.everyone(now, base, -1, at, mode)), want = [], T = [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0], [0, 0]]; let named = false;       // named: a row of somebody, not only of seats with no name yet
       P.channels.forEach((c, ci) => {
         const tab = rowsOf(S.everyone(now, base, ci, at, mode)), total = tab.pop();
         if (total.cls !== 't') bad.push('no total ' + where);
-        if (!tab.length) return;
         want.push({cls: 's', go: '', cells: [{NATIONAL: 'National', WH: 'WH', REGIONAL: 'Regional'}[c] + ' subtotal', ...total.cells.slice(1)]}, ...tab.map((r) => ({...r, go: `tab=${c}&${r.go}`})));
-        for (const r of tab) { const t = S.steps(now, base, P.keys.indexOf(r.go.slice(4)), ci, at); [t.opp, t.sal, t.own ? [t.own[0], t.own[4]] : []].forEach((v, j) => v.forEach((x, n) => { T[j][n] += x; })); }
+        for (const r of tab) { const t = S.steps(now, base, P.keys.indexOf(r.go.slice(4)), ci, at); named ||= t.own !== null; [t.opp, t.sal, t.own ? [t.own[0], t.own[4]] : []].forEach((v, j) => v.forEach((x, n) => { T[j][n] += x; })); }
       });
-      want.push({cls: 't', go: '', cells: ['Total', '', '', ...T.flat().map(S.acct)]});
-      checked++; most = Math.max(most, all.length);
+      want.push({cls: 't', go: '', cells: ['Total', '', '', ...T.flat().map((v, i) => i < 12 || named ? S.acct(v) : '–')]});
+      checked++; most = Math.max(most, all.length); bare += all.filter((r, n) => r.cls === 's' && all[n + 1].cls).length;
       if (JSON.stringify(all) !== JSON.stringify(want)) bad.push(where + ': ' + JSON.stringify(all.find((r, n) => JSON.stringify(r) !== JSON.stringify(want[n]))) + ' of ' + all.length + ', ' + want.length);
       const left = P.channels.reduce((a, c, ci) => { const r = E.table(now, base, [ci], at, 'plan').rest.plan; return [a[0] + r.shared, a[1] + r.open]; }, [0, 0]), sum = alls.reduce((a, v, z) => P.zst[z] >= 0 && (!at || at(z)) ? a + v : a, 0);
       if (Math.abs(T[0][4] + left[0] + left[1] - sum) > 0.005) bad.push(`${where}: ${T[0][4]} + ${left} is not ${sum}`);
@@ -441,12 +440,12 @@ def test_all_is_the_three_tabs_rows_and_subtotals_and_their_total():
       if ((said.split || '$0.00') !== S.acct(left[0]) || (said.open || '$0.00') !== S.acct(left[1])) bad.push(`${where}: said ${JSON.stringify(said)}, is ${left}`);
     }
   });
-  return {sets: sets.length, checked, most, bad: bad.slice(0, 5), nbad: bad.length};
+  return {sets: sets.length, checked, most, bare, bad: bad.slice(0, 5), nbad: bad.length};
 })()"""
     got = node_simple(body, P)
     if got is None:
         return
-    assert got["bad"] == [] and got["sets"] == 192 and got["checked"] == 188 + 4 * 4 * 2 and got["most"] > 40, got
+    assert got["bad"] == [] and got["sets"] == 192 and got["checked"] == 188 + 4 * 5 * 2 and got["bare"] > 0 and got["most"] > 40, got
 
 
 def all_fixture():

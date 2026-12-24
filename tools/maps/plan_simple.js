@@ -84,7 +84,7 @@ function makeSimple(P, E, ui) {
 
   // The everyone table: every person with a role in the plan (now.per[ci]) who has $ or ZIPs there, sorted by New (mode 'plan')
   // or Current (mode 'today'), and a Total row.
-  // ci -1 is All: each channel's rows under their subtotal, then the $ of the three; a ZIP can be in several channels, so no ZIP total.
+  // ci -1 is All: each channel's rows under their subtotal (there with no row too), then the $ of the three; a ZIP can be in several channels, so no ZIP total.
   function everyone(now, base, ci, inArea, mode) {
     const hasSal = salOk(now, base), all = ci < 0, col = mode === 'today' ? 0 : 4;
     const zero = () => ({opp: [0, 0, 0, 0, 0, 0], sal: hasSal ? [0, 0, 0, 0, 0, 0] : null, own: null, zip: [0, 0, 0, 0, 0, 0]});       // own: null until a row has some (a group of seats with no name yet has none)
@@ -111,7 +111,7 @@ function makeSimple(P, E, ui) {
       rows.sort((a, b) => b.t.opp[col] - a.t.opp[col] || a.k - b.k);
       for (const r of rows) add(S, r.t);
       add(T, S);
-      body += (all && rows.length ? sum('s', `${ui.channel(c)} subtotal`, S, zipCells(S)) : '') + rows.map((r) => row(c, r)).join('');
+      body += (all ? sum('s', `${ui.channel(c)} subtotal`, S, zipCells(S)) : '') + rows.map((r) => row(c, r)).join('');
       for (let z = 0; z < NZ; z++) {
         if (P.zst[z] < 0 || inArea && !inArea(z)) continue;
         if (now.own[c][z] === -3) shared += now.usd[c][z]; else if (now.own[c][z] < 0) open += now.usd[c][z];
