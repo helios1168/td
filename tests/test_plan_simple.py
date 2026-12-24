@@ -829,7 +829,7 @@ def test_a_click_on_all_goes_to_the_person_on_their_tab_or_to_the_state():
 
 
 def test_current_shows_both_companies_on_one_map_or_one_of_them():
-    """Current opens on Both: a ZIP one person holds today has their colour, one held by two or more is dark, white no one, worked out here from the page's data on each tab; CRBG and EQH show that company's people.  The hover text names the
+    """Current opens on Both: a ZIP one person holds today has their colour, one held by two or more is dark, white no one (of that company, and the key says so), worked out here from the page's data on each tab; CRBG and EQH show that company's people.  The hover text names the
     holders of both, with their company, whichever is on the map; so does the table: it is the same under the three buttons.  Only the people of the plan (`inPlan`) are on any of these maps: a ZIP held by others only is white, and its text says "no one in the plan"."""
     got = pages()
     if got is None:
@@ -843,7 +843,9 @@ def test_current_shows_both_companies_on_one_map_or_one_of_them():
     for (t, f), v in zip(views, seen):
         held = [at(t, f, z) for z in range(P["nShape"])]
         assert v["col"] == [None if not h else P["colour"][t][h[0]] if len(h) == 1 else "#20113E" for h in held] and v["on"] == {"both": "Both"}.get(f, f), (t, f, collections.Counter(map(len, held)))
-        assert v["legend"] == ["One colour per person", "Held by two or more", "No one in the plan holds it, or no ZIP"], v["legend"]
+        assert v["legend"] == ["One colour per person", "Held by two or more", "No one in the plan holds it, or no ZIP" if f == "both" else f"No one of {f} in the plan holds it, or no ZIP"], v["legend"]
+    z = P["zips"].index("07701")                                # white with CRBG alone, and yet one of the plan holds it, at EQH
+    assert seen[views.index(("REGIONAL", "CRBG"))]["col"][z] is None and [P["keys"][k] for k in at("REGIONAL", "both", z)] == ["R107"] and P["firm"]["R107"] == "EQH", at("REGIONAL", "both", z)
     assert all(v["cmp"] == seen[3 * (i // 3)]["cmp"] for i, v in enumerate(seen)) and len({v["cmp"] for v in seen}) == 3
     zs = [next(z for z in range(P["nShape"]) if len(at("REGIONAL", "both", z)) == n and held_by(P, names, z, "REGIONAL")) for n in (1, 2, 3, 0)]
     for own, tips in zip((own_sales(P), own_sales(P), None), page_.in_chromium(path, *[s for h in ("mode=today", "mode=today&firm=EQH", "") for s in (f"--hash=tab=REGIONAL&{h}", "--dump=%s.map((z) => window.planTest.tip(z))" % json.dumps(zs))])):
@@ -1114,7 +1116,7 @@ def test_nothing_is_cut_off_at_any_size():
          " inside: [...l.children].every((e) => box(e).left >= 0 && box(e).right <= innerWidth && box(e).bottom <= innerHeight) && box(l).height < (innerWidth < 1100 ? 80 : 60), map: box(document.querySelector('#map')).height, wide: document.documentElement.scrollWidth <= innerWidth, cmpw: t.clientWidth,"
          " lists: [...document.querySelectorAll('#choices > *')].map((e) => [box(e).left >= 0 && box(e).right <= innerWidth, Math.round(box(e).bottom)]), names: [...document.querySelectorAll('#choices [data-choice]')].every((e) => { const c = document.createElement('canvas').getContext('2d'), s = getComputedStyle(e); c.font = s.font;"
          " return c.measureText(e.selectedOptions[0].textContent.split(' · ')[0] + '…').width + 2 * parseFloat(s.paddingLeft) + 18 <= e.clientWidth; })}; })()")
-    views = [f"tab={t}&mode={m}" for t in ("NATIONAL", "WH", "REGIONAL", "ALL") for m in ("plan", "today")] + ["tab=REGIONAL&mode=today&by=sales", "tab=ALL&by=sales", "sel=R47", "tab=WH&sel=R131&wh=compact", "tab=REGIONAL&sel=R108", "sel=R86&tx=national", "sel=R105&tx=national"]       # (the last two: the longest line, some of what they lost being shared; two lines under the impact table)
+    views = [f"tab={t}&mode={m}" for t in ("NATIONAL", "WH", "REGIONAL", "ALL") for m in ("plan", "today")] + ["tab=REGIONAL&mode=today&firm=CRBG", "tab=REGIONAL&mode=today&by=sales", "tab=ALL&by=sales", "sel=R47", "tab=WH&sel=R131&wh=compact", "tab=REGIONAL&sel=R108", "sel=R86&tx=national", "sel=R105&tx=national"]       # (the last two: the longest line, some of what they lost being shared; two lines under the impact table)
     row = lambda r, lines: all(ok for ok, _ in r["lists"]) and len({b for _, b in r["lists"]}) == lines and r["names"]
     for size in ("1366x768", "1440x900", "1366x950", "1366x1024", "1210x834"):
         for v, r in zip(views, page_.in_chromium(got[1], *[s for v in views for s in (f"--hash={v}", d)], size=size)):
@@ -1141,7 +1143,7 @@ def test_about_the_numbers_has_every_dollar_and_the_caveats():
         assert v["open"] and round(v["opp"] * 100) == round(total * 100) == 4822609817041 and round(v["sal"] * 100) == round(sum(x for *_, x in got[3]) * 100), (v["opp"], v["sal"])
         for w in ("Sales with no known firm type: in no channel$0.00$1.00", "ZIPs with no state on record: in no channel$0.00$2.00", "Hawaii: not on the map, in no other number$369.81$50.80", "a wirehouse dollar goes to WH only if its ZIP is inside a WH territory", "New less Current",
                   "all 2025 sales in the ZIPs, whoever sold them, put in this channel by the same rule, so two people who share a ZIP both have them. Own sales are the person's own 2025 sales there, of every firm type", "MADE UP, not real sales, excluding FIXED", "National and regional: $1.25B of opportunity each", "within 15% of the target", "CRBG estimate", "run_2026-12-08", "plans of 2026-12-08", "A ZIP held by two people counts in full for each",
-                  "share it inside the company only", "Only the people in the plan, under any option on this page, are on the map and in the tables; other people hold ZIPs today too", "Gained fromOnly people in the plan are named; a line under the list says how many of the ZIPs they hold are also held today by people not in the plan.", "Colour by Sales shows, ZIP by ZIP, which of the people on the tab sold the most there in 2025", "These sales have no channel, so it is the same map in Current and in New", "open in any channel, else shared, else transition, else contested, else uncontested", "A ZIP can be in several channels, so the Total has no ZIP count", "no set of 12 reached $0.85B each", "Map library licence", "Hawaii and Puerto Rico are in no one's $ here"):
+                  "share it inside the company only", "Only the people in the plan, under any option on this page, are on the map and in the tables; other people hold ZIPs today too", "Gained fromOnly people in the plan are named; a line under the list says how many of the ZIPs they hold are also held today by people not in the plan.", "and in Current when no one in the plan holds it, or, with one company chosen, no one of that company in the plan.", "Colour by Sales shows, ZIP by ZIP, which of the people on the tab sold the most there in 2025", "These sales have no channel, so it is the same map in Current and in New", "open in any channel, else shared, else transition, else contested, else uncontested", "A ZIP can be in several channels, so the Total has no ZIP count", "no set of 12 reached $0.85B each", "Map library licence", "Hawaii and Puerto Rico are in no one's $ here"):
             assert w in v["text"], w
     assert "is outside the WH territories: it is with regional, or open" in compact["text"] and shut == {"open": False, "hash": "#tab=WH&tx=national&wh=compact"}, shut
     with tempfile.TemporaryDirectory() as tmp:
