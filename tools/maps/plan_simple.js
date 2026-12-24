@@ -21,12 +21,13 @@ function makeSimple(P, E, ui) {
   // included), b = the plan's channel $ there.  Current = sum a, New = sum b, Kept = sum min(a, b) on ZIPs both, Gained = b -
   // kept, Lost = a - kept.  ZIP counts count every ZIP held or owned, with or without $.  from/to list where gained/lost $ came
   // from / went to; $ moving between channels on a kept ZIP is 'Another channel' with n = 0, so from sums to Gained and to sums
-  // to Lost exactly.  shared = $ in ZIPs shared, not yet split, among the people assigned to their state.
+  // to Lost exactly.  shared = $ in ZIPs shared, not yet split, among the people assigned to their state; sharedN = those ZIPs, with or
+  // without $; sharedHeld = the ones k holds today, which are in Lost.
   function steps(now, base, k, ci, inArea) {
     const H = E.holdersOf('both', ci);
     const o = [0, 0, 0, 0, 0], s = [0, 0, 0, 0, 0], n = [0, 0, 0, 0, 0];
     const from = new Map(), to = new Map();
-    let shared = 0;
+    let shared = 0, sharedN = 0, sharedHeld = 0;
     const hasSal = salOk(now, base);
     const put = (m, who, usd, zips) => {
       let r = m.get(who);
@@ -36,7 +37,7 @@ function makeSimple(P, E, ui) {
     for (let z = 0; z < NZ; z++) {
       if (P.zst[z] < 0 || inArea && !inArea(z)) continue;
       const h = H[z] || [], had = h.includes(k), own = now.own[ci][z], has = own === k;
-      if (own === -3 && (now.asg[ci][P.zst[z]] || []).includes(k)) shared += now.usd[ci][z];
+      if (own === -3 && (now.asg[ci][P.zst[z]] || []).includes(k)) { shared += now.usd[ci][z]; sharedN++; sharedHeld += had ? 1 : 0; }
       if (!had && !has) continue;
       const a = had ? base.usd[ci][z] + base.openNat[ci][z] : 0;
       const b = has ? now.usd[ci][z] : 0;
@@ -67,7 +68,7 @@ function makeSimple(P, E, ui) {
     }
     const net = (v) => [...v, v[4] - v[0]];
     const rows = (m) => [...m.values()].sort((a, b) => b.usd - a.usd || b.n - a.n || String(a.who).localeCompare(String(b.who)));
-    return {opp: net(o), sal: hasSal ? net(s) : null, zip: net(n), from: rows(from), to: rows(to), shared};
+    return {opp: net(o), sal: hasSal ? net(s) : null, zip: net(n), from: rows(from), to: rows(to), shared, sharedN, sharedHeld};
   }
 
   // The everyone table: every person with a role in the plan (now.per[ci]) who has $ or ZIPs there, sorted by New (mode 'plan')
@@ -116,7 +117,7 @@ function makeSimple(P, E, ui) {
     const cells = (v, f) => HDR.map((_, i) => `<td class="${i === 5 ? 'b net' : ''}">${v && f ? f(v[i]) : 'n/a'}</td>`).join('');
     const tr = (name, v, f) => `<tr><td class="l">${name}</td>${cells(v, f)}</tr>`;
     const head = `<thead><tr class="h"><th class="l">$MM</th>${HDR.map((h, i) => `<th class="${i === 5 ? 'b' : ''}">${h}</th>`).join('')}</tr></thead>`;
-    const shared = t.shared !== 0 ? `<p class="notes">Shared, not yet split: ${acct(t.shared)}</p>` : '';
+    const shared = t.shared !== 0 ? `<p class="notes">${acct(t.shared)}MM of opportunity in ${cnt(t.sharedN)} ${t.sharedN === 1 ? 'ZIP' : 'ZIPs'} is shared with others and not yet split, so it is not in New</p>` : '';
     const sales = t.sal === null ? `<p class="notes">Sales by channel are not in this file yet: run scenario_maps.ps1 -All</p>` : '';
     const list = (title, arr) => {
       const top = arr.slice(0, 6), rest = arr.slice(6);

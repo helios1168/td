@@ -234,7 +234,7 @@ return {
     arr(t["opp"], [18e6, 9e6, 9e6, 9e6, 18e6, 0])
     arr(t["sal"], [5e6, 1.5e6, 3.25e6, 3.5e6, 4.75e6, -0.25e6])
     arr(t["zip"], [5, 2, 2, 3, 4, -1])
-    assert near(t["shared"], 4e6), t["shared"]
+    assert near(t["shared"], 4e6) and (t["sharedN"], t["sharedHeld"]) == (1, 1), t
     assert [(r["who"], r["n"]) for r in t["from"]] == [("Bea <x> & Y / Cyrus Offplan", 1), ("Another channel", 0), ("No one today", 1)], t["from"]
     assert all(near(r["usd"], u) for r, u in zip(t["from"], [5e6, 3e6, 1e6])), t["from"]
     assert [(r["who"], r["n"]) for r in t["to"]] == [("Shared, not yet split", 1), ("Another channel", 0), ("Open", 1), ("Dee <z> & Co", 1)], t["to"]
@@ -292,7 +292,7 @@ return {
     assert row_cells(pA, "Opportunity") == oppA, row_cells(pA, "Opportunity")
     assert row_cells(pA, "Sales") == salA, row_cells(pA, "Sales")
     assert row_cells(pA, "ZIPs") == ["5", "2", "2", "3", "4", "(1)"], row_cells(pA, "ZIPs")
-    assert "Shared, not yet split: $4.00" in pA and "Shared, not yet split" not in got["pD"]
+    assert ">$4.00MM of opportunity in 1 ZIP is shared with others and not yet split, so it is not in New</p>" in pA and "shared with others" not in got["pD"]
     assert "Bea &lt;x&gt; &amp; Y / Cyrus Offplan" in pA and "<x>" not in pA and "Dee &lt;z&gt; &amp; Co" in pA and "<z>" not in pA
 
     def list_rows(section):
