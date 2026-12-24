@@ -371,6 +371,35 @@ def test_a_sales_zips_state_is_its_cells_else_the_one_recorded_anywhere_else_its
         "10003": ("R113", -3), "90002": (-2, "R38"), "10998": (-2, -2), "00802": (-1, -1)}, own
 
 
+def with_no_role(d):
+    """hand_made_run with two national ledger ZIPs whose owner has no national role: (run, results, shapes).  10060 (no $; New York recorded in another scenario only) is R901's only ZIP; 75056 (Chase $ in Texas, a state the ledger does not split) is R902's."""
+    run, res, shapes = hand_made_run(d)
+    for path, row in ((os.path.join(res, "ny", pdash.DATE, "N2_ledger.csv"), ["10060", "NATIONAL", "R901"]), (os.path.join(res, "ny", pdash.DATE, "N2_ledger.csv"), ["75056", "NATIONAL", "R902"]),
+                      (os.path.join(run, "territory_today.csv"), ["OTHER", "CRBG", "R1", "Y", "WIFI", "10060", "NY", "FI"]), (os.path.join(run, "gap_cell.csv"), [pdash.BASE_SCENARIO, pdash.EST, "75056", "TX", "NATIONAL (CHASE)", 2 ** 22])):
+        with open(path, "a", newline="") as f:
+            csv.writer(f).writerow(row)
+    return run, res, shapes
+
+
+def test_a_ledgers_zip_is_open_when_its_owner_has_no_role_in_the_channel_under_the_choices():
+    """BY HAND (with_no_role): the engine runs, both ZIPs are open and in nobody's $, and every $ is somewhere: 75056's Chase $ is R105's while Texas has a regional, and open when R105 is its national and the ledger names R902.  10060's
+    Chase sale is national's by the rule and open.  A person with a role keeps the border ZIPs the ledger gives them (06901, Connecticut: R11's)."""
+    with tempfile.TemporaryDirectory() as d:
+        run, res, shapes = with_no_role(d)
+        with open(os.path.join(res, "ny", pdash.DATE, "N2_ledger.csv"), "a", newline="") as f:
+            csv.writer(f).writerow(["06901", "NATIONAL", "R11"])
+        p = pdash.core(run, STATES, {**shapes, "06901": "CT"}, res, zip_sales=[("10060", "NATIONAL (CHASE)", 4), ("75056", "NATIONAL (CHASE)", 8)])
+    got = node_engine(f"""[{{}}, {{tx: 'national'}}].map((c) => {{ const r = E.run({{...{DEFAULTS}, ...c}}), at = (a, z) => a[P.zips.indexOf(z)]; return {{own: ['10060', '75056', '06901'].map((z) => {{ const o = at(r.own[0], z); return o >= 0 ? P.keys[o] : o; }}),
+      sal: ['10060', '75056'].map((z) => r.sal.map((a) => at(a, z))), usd: r.usd.map((a) => at(a, '75056')), r105: r.per.map((m) => (m.get(P.keys.indexOf('R105')) || {{usd: null}}).usd), all: r.per.reduce((a, m) => a + [...m.values()].reduce((x, y) => x + y.usd, 0), 0) + r.shared + r.open + r.noState, open: r.open}}; }})""", page=p)
+    if got is None:
+        return
+    reg, nat = got
+    assert reg["own"] == nat["own"] == [-2, -2, "R11"], (reg["own"], nat["own"])
+    assert reg["sal"] == [[4, 0, 0, 0], [0, 0, 8, 0]] and nat["sal"] == [[4, 0, 0, 0], [8, 0, 0, 0]], (reg["sal"], nat["sal"])
+    assert reg["usd"] == [0, 0, 2 ** 22, 0] and reg["r105"] == [None, None, 2 ** 22 + 16384] and nat["usd"] == [2 ** 22, 0, 0, 0] and nat["r105"] == [0, None, None] and nat["open"] == reg["open"] + 2 ** 22 + 16384, (reg, nat)
+    assert reg["all"] == nat["all"] == 2 ** 17 - 1 + 2 ** 22, "no $ made or lost"
+
+
 def test_sales_by_channel_are_the_csvs_ledgers_and_rule_tables_zip_by_zip_to_the_cent():
     """On the owner's run with MADE-UP sales, a blank and an unknown firm type and a ZIP of no state put in: WH12-CA and WH11-COMPACT, R105 regional and national in Texas.  The test's own sum, from gap_cell.csv, gap_person.csv,
     territory_today.csv, the ledgers and channel_rule.csv, is the page's for every ZIP and taker and every WH, California and New Jersey owner, to the cent; what is in no channel is named, and all of it is zipSales.  And with the

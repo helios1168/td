@@ -54,7 +54,7 @@ function makeSimple(P, E, ui) {
       } else {
         o[3] += a; n[3]++;
         const who = own >= 0 ? label(own) : own === -3 ? 'Shared, not yet split'
-          : now.usd[ci][z] > 0 || now.openNat[ci][z] > 0 ? 'Open' : 'Another channel';
+          : E.isOpen(now, ci, z) ? 'Open' : 'Another channel';
         put(to, who, a, 1);
       }
       if (hasSal) {

@@ -186,7 +186,7 @@ def _mk_node_objects():
 const mk = (o) => ({...o, per: (o.per || []).map((m) => new Map(Object.entries(m).map(([k, v]) => [+k, v])))});
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const ui = {label: (k) => P.__names[k] || P.keys[k], dot: (k) => '<i class="dot"></i>', esc};
-const E = {holdersOf: (firm, ci) => P.__H[ci]};
+const E = {holdersOf: (firm, ci) => P.__H[ci], isOpen: (r, ci, z) => r.usd[ci][z] > 0 || r.openNat[ci][z] > 0};
 const S = makeSimple(P, E, ui);
 const now = mk(P.__now), base = mk(P.__base);
 """
@@ -509,6 +509,34 @@ def test_a_zips_hover_text_has_todays_figures_in_current_and_the_plans_in_new_an
     assert want[0][0] > want[1][0] + 1e8 and want[0][1] > want[1][1] + 1e6, want
     for (tab, mode), text, (usd, sal) in zip(views, seen, want):
         assert "ZIP 60606" in text and text.endswith(f'<p class="sub">In {"Current" if mode == "today" else "New"}: {"Regional" if tab == "REGIONAL" else "WH"} opportunity {word(usd)}, sales {word(sal)}</p>'), (tab, mode, text, usd, sal)
+
+
+def hand_pages(d, run, res, sales):
+    """[(page, its data)] of the two pages built from a run made by hand in `d`, on the real shapes: wifi_scenarios.html, plan.html."""
+    plan = pdash.build(page_.geo_(), run, os.path.join(d, "plan.html"), None, "by hand", res, None, "", ["2025 sales"], sales)
+    return [(p, page_.page_data(p)) for p in (os.path.join(d, "wifi_scenarios.html"), plan)]
+
+
+TIPS = lambda P, *zips: "--dump=[%s].map((z) => [window.planTest.tip(z).replace(/<[^>]*>/g, '|'), window.planTest.col()[0][z] || null])" % ", ".join(str(P["zips"].index(z)) for z in zips)
+SAID = "--dump=({hash: decodeURIComponent(location.hash), said: document.querySelector('#found').textContent, card: document.querySelector('#cmp').innerText})"
+OPEN_ROWS = "--dump=Object.fromEntries([...document.querySelectorAll('#notes table tr')].map((r) => [...r.cells].map((c) => c.textContent)).filter(([t]) => /open$/.test(t)).map(([t, ...v]) => [t.split(':')[0], v]))"
+
+
+def test_a_ledgers_zip_whose_owner_has_no_role_is_open_everywhere_on_both_pages():
+    """BY HAND (page_.with_no_role, Texas national): neither page stops.  75056 (opportunity, on the map) is orange and open in its text; 10060 (sales only, no area on the map) is open in its text and in Find, which goes to its state and to
+    nobody's card; both their sales are open in "About the numbers"."""
+    if not page_.have_geo() or page_.chromium() is None:
+        return
+    with tempfile.TemporaryDirectory() as d:
+        run, res, _ = page_.with_no_role(d)
+        (simple, P), (plan, Q) = hand_pages(d, run, res, [("10060", "NATIONAL (CHASE)", 4e6), ("75056", "NATIONAL (CHASE)", 8e6)])
+        texts, found, open_ = page_.in_chromium(simple, "--hash=tx=national", TIPS(P, "10060", "75056"), page_.FIND("10060"), SAID, page_.CLICK("[data-notes]"), OPEN_ROWS)
+        detail, there = page_.in_chromium(plan, "--hash=tx=national", TIPS(Q, "10060", "75056"), page_.FIND("10060"), SAID)
+    assert [c for _, c in texts] == [c for _, c in detail] == [None, "#EC602F"], (texts, detail)
+    assert "|New: open|" in texts[0][0] and "sales $4.0MM" in texts[0][0] and "|New: open|" in texts[1][0] and "opportunity $4.2MM, sales $8.0MM" in texts[1][0], texts
+    assert all("|Open: nobody can cover it|" in t for t, _ in detail), detail
+    assert found["hash"] == "#area=NY&tx=national" and " · New: open · " in found["said"] and there["hash"] == "#sel=st:NY&tx=national" and " · Open: nobody can cover it · " in there["said"], (found, there)
+    assert open_ == {"National": ["$4.20", "$12.00"], "Regional": ["$0.02", "$0.00"]}, open_
 
 
 def test_what_the_page_does_not_have_and_a_hash_that_asks_for_it_falls_back():

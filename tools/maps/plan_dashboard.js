@@ -96,7 +96,7 @@ function makeEngine(P) {
       for (let ci = 0; ci < CHS.length; ci++) {
         const a = asg[ci][s];
         const o = ledOf[ci].find((o) => ledger(o, CHS[ci])[z] !== NONE || o.dom.includes(s));       // a ledger's ZIP is its owner's; a ZIP of its states it does not hold is open
-        if (o) { const v = ledger(o, CHS[ci])[z]; own[ci][z] = v === NONE ? OPEN : v; }
+        if (o) { const v = ledger(o, CHS[ci])[z]; own[ci][z] = R[CHS[ci]].has(v) ? v : OPEN; }       // (open too when its owner has no role in the channel under the choices)
         else if (a.length === 1) own[ci][z] = a[0];
         else if (a.length > 1) {                 // several assigned, no ledger: the one who holds the ZIP today when exactly one does
           const h = P.held[z] >= 0 ? P.sets[P.held[z]].filter((k) => a.includes(k)) : [];
@@ -213,6 +213,8 @@ function makeEngine(P) {
     }
     return todayLists.get(id);
   }
+  // Is a ZIP with no owner in the channel open: the channel has opportunity there, or, when no channel has any, sales?  If not it is no one's, or another channel's.  (The map's Open is opportunity only.)
+  const isOpen = (res, ci, z) => res.usd[ci][z] > 0 || res.openNat[ci][z] > 0 || !!res.sal && P.u.every((u) => !u[z]) && (res.sal[ci][z] !== 0 || res.salOpen[ci][z] !== 0);
   function book(res, firm, ci, inArea) {         // per person who holds ZIPs today in the channel's role: the channel's $ in them under `res`, open seats' included (held), the part in those they own under `res` (kept), their ZIPs (n)
     const out = new Map();
     for (const [k, zs] of todayBy(firm, ci)) {
@@ -455,7 +457,7 @@ function makeEngine(P) {
     }
     return out;
   }
-  return {run, roles, kept, heldZ, zipsOf, short, shortKey, fill, todayBy, book, owned, sharedOf, table, changes, changeSums, holdersOf, classUsd, soldClass, soldSums, HAS_SALES, ANY_SALES, salesToday, salesPlan, whTotals, gap, needText,
+  return {run, roles, isOpen, kept, heldZ, zipsOf, short, shortKey, fill, todayBy, book, owned, sharedOf, table, changes, changeSums, holdersOf, classUsd, soldClass, soldSums, HAS_SALES, ANY_SALES, salesToday, salesPlan, whTotals, gap, needText,
           defaults, impact, movers, clusters, anchor, areas, areaLines, areaText, areaTip, territories, gapLabels};
 }
 // </engine>
@@ -693,8 +695,8 @@ const zipTip = (z, kind, v) => S.by ? tipOf(z, kind, v).replace('</h3>', `</h3><
 function tipOf(z, kind, v) {
   const ci = CI(), s = P.zst[z], where = s >= 0 ? ', ' + ST[s].name : '';
   if (SIMPLE) {
-    const h = E.holdersOf('both', ci)[z] || [], o = NOW.own[ci][z], open = o < 0 && NOW.usd[ci][z] + NOW.openNat[ci][z] > 0, [word, r] = kind === 'today' ? ['Current', BASE] : ['New', NOW];       // the figures of the view on screen
-    return `<h3>ZIP ${P.zips[z]}${esc(where)}</h3><p>Current: ${h.length ? h.map((k) => esc(label(k))).join(' and ') : 'no one'}</p><p>New: ${o >= 0 ? esc(label(o)) : o === SHARED ? 'shared, not yet split' : open ? 'open' : 'no one'}</p><p class="sub">In ${word}: ${CH_TAB[S.tab]} opportunity ${money(r.usd[ci][z] + r.openNat[ci][z])}${r.sal ? `, sales ${money(r.sal[ci][z] + r.salOpen[ci][z])}` : ''}</p>`;
+    const h = E.holdersOf('both', ci)[z] || [], o = NOW.own[ci][z], [word, r] = kind === 'today' ? ['Current', BASE] : ['New', NOW];       // the figures of the view on screen
+    return `<h3>ZIP ${P.zips[z]}${esc(where)}</h3><p>Current: ${h.length ? h.map((k) => esc(label(k))).join(' and ') : 'no one'}</p><p>New: ${o >= 0 ? esc(label(o)) : o === SHARED ? 'shared, not yet split' : E.isOpen(NOW, ci, z) ? 'open' : 'no one'}</p><p class="sub">In ${word}: ${CH_TAB[S.tab]} opportunity ${money(r.usd[ci][z] + r.openNat[ci][z])}${r.sal ? `, sales ${money(r.sal[ci][z] + r.salOpen[ci][z])}` : ''}</p>`;
   }
   const r = kind === 'today' ? BASE : NOW;
   if (chgOn()) {                                 // Changes only: what happens to the ZIP in each channel
@@ -711,7 +713,7 @@ function tipOf(z, kind, v) {
     return `<h3>ZIP ${P.zips[z]}${esc(where)}</h3>${lines}${r.usd[3][z] ? `<p>Nobody assigned: <b>Open</b> ${money(r.usd[3][z])}</p>` : ''}${lines || r.usd[3][z] ? '' : '<p class="sub">No opportunity here</p>'}`;
   }
   if (kind === 'today') { const h = todayHolders(z); return `<h3>ZIP ${P.zips[z]}${esc(where)}</h3><p>${h.length ? 'Held today by ' + h.map((k) => esc(label(k))).join(' and ') : `No ${CH_WORD[S.tab]} wholesaler holds it today`}</p>${areaBlock(v, z)}`; }
-  const o = NOW.own[ci][z], vv = [0, 1, 2].map((c) => NOW.usd[c][z]), shown = o >= 0 ? esc(label(o)) : o === SHARED ? 'Shared, not yet split: ' + NOW.asg[ci][s].map((k) => esc(label(k))).join(', ') : NOW.openNat[ci][z] > 0 ? 'Open: nobody can cover it' : `No ${CH_WORD[S.tab]} owner; another channel covers it`;
+  const o = NOW.own[ci][z], vv = [0, 1, 2].map((c) => NOW.usd[c][z]), shown = o >= 0 ? esc(label(o)) : o === SHARED ? 'Shared, not yet split: ' + NOW.asg[ci][s].map((k) => esc(label(k))).join(', ') : E.isOpen(NOW, ci, z) ? 'Open: nobody can cover it' : `No ${CH_WORD[S.tab]} owner; another channel covers it`;
   return `<h3>ZIP ${P.zips[z]}${esc(where)}</h3><p>${shown}</p><p class="sub">${CHS.map((c, i) => `${CH_WORD[c]} ${money(vv[i])}`).join(' · ')}${NOW.usd[3][z] ? ` · open ${money(NOW.usd[3][z])}` : ''}</p>${areaBlock(v, z)}`;
 }
 const areaBlock = (v, z) => { const c = v && v.areaAt && v.areaAt.get(z); return c ? `<div class="areatip">${E.areaTip(c)}</div>` : ''; };       // the area the ZIP is in (contested today, or shared): the text of its floating label
@@ -1238,7 +1240,7 @@ function renderNotes() {
       <dt>Gained, Lost</dt><dd>New less Kept; Current less Kept.</dd><dt>Net</dt><dd>New less Current.</dd>
       <dt>Another channel</dt><dd>Under “Gained from” and “Lost to”: $ that change channel under the choices, not hands: mostly wirehouse $, which a WH territory takes from regional and a ZIP outside every WH territory leaves to regional. With 0 ZIPs, the person keeps the ZIPs and only those $ move.</dd>
       <dt>ZIPs</dt><dd>Every ZIP held or given, with $ or not, also the buildings and PO boxes that have no area of their own on the map.</dd></dl>
-    <h3>The map</h3><p>Current shows the wholesalers of one company at a time; the table and a person's numbers have both. A ZIP is white when another channel covers it (New) or no one of the company holds it (Current). Land with no ZIP takes the colour of the ZIP beside it, to look at only: it is in no number. Lakes and the largest empty areas stay white.</p>
+    <h3>The map</h3><p>Current shows the wholesalers of one company at a time; the table and a person's numbers have both. A ZIP is white when another channel covers it (New) or no one of the company holds it (Current). Land with no ZIP takes the colour of the ZIP beside it, to look at only: it is in no number. Lakes and the largest empty areas stay white, and so does a ZIP with open sales and no open opportunity.</p>
     <h3>Which channel a $ is in</h3>${RULE_HTML}${NOW.wh.outside > 0.5 ? `<p>Under these choices ${money(NOW.wh.outside)} of wirehouse $ is outside the WH territories: it is with regional, or open.</p>` : ''}
     <h3>Opportunity and sales</h3><p>Opportunity is the ${esc(P.est)} estimate. Sales are all 2025 sales in the ZIPs, whoever sold them, put in a channel by the same rule: they are not the person's own sales. ${sal ? `They are ${MADE_UP ? '<b>MADE UP, not real sales</b>' : 'actual sales'}, ${esc(P.products || 'products not recorded')}.` : 'This file has no sales by channel: n/a is not 0.'}</p>
     <h3>Targets</h3><p>National and regional: ${money(P.target)} of opportunity each. WH: the $ in the WH territories shared evenly, ${money(NOW.target[1])} each for now (${money(NOW.tot[1])} / ${NOW.counts[1]}); the agreed figure is ${money(P.whSettled)}. In band is within ${Math.round(100 * P.band)}% of the target: national ${band(0)}, WH ${band(1)}, regional ${band(2)}. The plan has ${NOW.counts[0]} nationals of ${P.nationalTarget} wanted.</p>
