@@ -549,7 +549,16 @@ const kindOf = (v) => S.mode === 'compare' ? (v.i ? 'plan' : 'today') : S.mode;
 const active = (v) => v.i === 0 || S.mode === 'compare';
 const ring = (a) => { const r = []; let x = 0, y = 0; for (let i = 0; i < a.length; i += 2) { x += a[i]; y += a[i + 1]; r.push([x / P.q, y / P.q]); } r.push(r[0]); return r; };
 const shape = (g) => ({type: 'MultiPolygon', coordinates: g.map((poly) => poly.map(ring))});
-const ZBOX = [];
+const ZBOX = [], ZMID = [];                     // a ZIP's box, and a point inside it: the middle of the widest stretch of its tallest piece's middle line (a box's middle can be in the water)
+const inPoint = (geometry) => {
+  const ys = (poly) => poly[0].map((p) => p[1]), top = (poly) => Math.max(...ys(poly)), low = (poly) => Math.min(...ys(poly));
+  const poly = geometry.coordinates.reduce((a, b) => top(b) - low(b) > top(a) - low(a) ? b : a), y = (top(poly) + low(poly)) / 2, xs = [];
+  for (const r of poly) for (let i = 1; i < r.length; i++) { const [a, b] = [r[i - 1], r[i]]; if (a[1] > y !== b[1] > y) xs.push(a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1])); }
+  xs.sort((a, b) => a - b);
+  let k = 0;
+  for (let i = 2; i < xs.length; i += 2) if (xs[i + 1] - xs[i] > xs[k + 1] - xs[k]) k = i;
+  return [(xs[k] + xs[k + 1]) / 2, y];
+};
 const boxOf = (ss) => [...ss].reduce((b, i) => [Math.min(b[0], ST[i].box[0]), Math.min(b[1], ST[i].box[1]), Math.max(b[2], ST[i].box[2]), Math.max(b[3], ST[i].box[3])], [180, 90, -180, -90]);
 const boxOfZips = (zs) => zs.length ? zs.reduce((b, z) => [Math.min(b[0], ZBOX[z][0]), Math.min(b[1], ZBOX[z][1]), Math.max(b[2], ZBOX[z][2]), Math.max(b[3], ZBOX[z][3])], [180, 90, -180, -90]).map((v, i) => v + (i < 2 ? -0.3 : 0.3)) : null;
 let shapes = null;                              // the library and the shapes, read once and shared by both maps
@@ -564,7 +573,7 @@ function loadShapes() {
     const zips = G.zips.map((g, id) => {
       const geometry = shape(g), b = [180, 90, -180, -90];
       for (const poly of geometry.coordinates) for (const [x, y] of poly[0]) { b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y); }
-      ZBOX.push(b);
+      ZBOX.push(b); ZMID.push(inPoint(geometry));
       return {type: 'Feature', id, properties: {}, geometry};
     });
     const fc = (features) => ({type: 'FeatureCollection', features});
@@ -734,7 +743,7 @@ function paint(v, animate) {
   if (changed) { v.busy = true; mapState(); }
   paintLabels(v);
 }
-const centre = (z) => { const b = ZBOX[z]; return b ? [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] : null; };       // a ZIP's middle, for the engine's clusters and labels (null: no shape)
+const centre = (z) => ZMID[z] || null;           // a ZIP's own point, for the engine's clusters and labels (null: no shape)
 function paintLabels(v) {                       // the floating labels of a view: the plan's (contested or shared areas, the option territories) or Today's (people short of target); the area behind a ZIP's tooltip is kept always
   const kind = kindOf(v), ci = CI(), on = ci >= 0 && labelsOn();
   const key = JSON.stringify([kind, S.tab, S.firm, S.mode, S.sel, S.who, S.area, chgOn(), on, choicesOf(), ZBOX.length]);       // everything the dimming reads too: a label is kept only where something is still bright
@@ -782,8 +791,8 @@ function layoutLabels(v) {
     if (area) { [[0, 0], [0, h], [0, -h], [w / 2 + 6, 0], [-w / 2 - 6, 0], [0, 2 * h], [0, -2 * h]].some(([dx, dy]) => put(p.x + dx, p.y + dy)) || round(p); continue; }
     const far = (q) => Math.hypot(q.x - p.x, q.y - p.y), cells = new Set();
     const spots = l.zs.map((z) => m.project(centre(z))).filter((q) => q.x > 0 && q.x < W && q.y > 0 && q.y < H).sort((a, b) => far(a) - far(b))
-      .filter((q) => { const c = Math.floor(q.x / 12) + ',' + Math.floor(q.y / 12); return !cells.has(c) && cells.add(c); });       // the middles of their ZIPs in view, one in 12 px
-    if (spots.length && !spots.some((q) => put(q.x, q.y, inside)) && !spots.some((q) => put(q.x, q.y, (x, y) => mine(zipAt(v, [x, y])) && clear(x, y))) && p.x > 0 && p.x < W && p.y > 0 && p.y < H) round(spots[0]);       // (a line only from the view their centre is in: no label of California's people at the edge of Texas's)
+      .filter((q) => { const c = Math.floor(q.x / 12) + ',' + Math.floor(q.y / 12); return !cells.has(c) && cells.add(c); });       // a point of each of their ZIPs in view, one in 12 px: a label's middle, or where its line starts
+    if (spots.length && !spots.some((q) => put(q.x, q.y, inside)) && !spots.some((q) => put(q.x, q.y, clear)) && p.x > 0 && p.x < W && p.y > 0 && p.y < H) round(spots[0]);       // (a line only from the view their centre is in: no label of California's people at the edge of Texas's)
   }
   lab.out = out;
   const id = out.map((l) => l.text + l.at.map((x) => x.toFixed(3))).join('|') + zoom.toFixed(1);
