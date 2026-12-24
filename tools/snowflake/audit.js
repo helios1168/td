@@ -7,7 +7,7 @@
 //         and every one below it; exactly one of the two), td_repo: "/Users/Shared/sv-ntlee/td" (optional),
 //         extra: ["path", ...] (optional files whose claims are checked too, e.g. a handoff note) }
 // Step 1, reader-sol: numbered claims, one per line.  Step 2, auditor-sol in parallel batches of 60: one row per claim.
-// Both are the reader and auditor agents on openai-codex/gpt-6.1-sol, thinking max (owner, 2026-10-30); their files are
+// Both are the reader and auditor agents on openai-codex/gpt-6.2-sol, thinking max (owner, 2026-12-24); their files are
 // in ~/.pi/agent/agents/ (sv-ntlee, agent/pi/agents/).
 // Returns { claims, batches: [{ first, last, ok, output }] }; the session records the outcome as a log entry.
 if (!args.since === !args.from) throw new Error("audit needs exactly one of args.since and args.from");
