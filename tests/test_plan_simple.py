@@ -464,6 +464,22 @@ def test_the_people_are_everyone_with_a_role_under_an_option_and_the_fixed_set_i
     assert {keys[k] for k in set(P["inPlan"]) - kept if not keys[k].startswith("NEW")} == {"R36"} and not kept - set(P["inPlan"]), "R36 is the only difference"
 
 
+def test_own_sales_by_zip_by_hand_are_the_peoples_only_the_most_first():
+    """Made-up sales by hand.  Only the people's rows are in the page's data: R44's $900 is not, in any form.  A ZIP's sellers are who sold more than $0 there, a person's rows of the ZIP added up, the most first, a tie in key order; $50 and -$80 of one
+    person is no sale; none is none."""
+    if not have_run():
+        return
+    zips = pdash.core(RUN, STATES)["zips"][:5]
+    rows = [("R44", zips[0], 900), ("R85", zips[0], 10), ("R1", zips[0], 10), ("R85", zips[1], 5), ("R1", zips[1], 3), ("R1", zips[1], 3), ("R1", zips[2], 50), ("R1", zips[2], -80), ("R44", zips[3], 7), ("", zips[0], 40), ("R999999", zips[0], 60)]
+    P = pdash.for_sharing(pdash.core(RUN, STATES, sales=rows))
+    ix = P["keys"].index
+    assert sorted((P["keys"][k], P["zips"][z], v) for k, z, v in zip(*P["sales"].values())) == sorted(r for r in rows if r[0] in ("R1", "R85")) and P["sold"] == "", P["sales"]
+    got = node_simple("(() => { const E = makeEngine(P); return [E.HAS_SALES, %s.map((z) => E.sellersAt(P.zips.indexOf(z))), [...E.ownSales(%d)].length]; })()" % (json.dumps(zips), ix("R1")), P)
+    if got is None:
+        return
+    assert got == [True, [[[ix("R1"), 10], [ix("R85"), 10]], [[ix("R1"), 6], [ix("R85"), 5]], [], [], []], 3], got
+
+
 # ---------------------------------------------------------------- CSS
 
 def test_css_is_scoped_under_body_simple_with_12px_type_and_fitting_tables():
@@ -502,7 +518,7 @@ def pages():
 
 def test_one_build_makes_the_two_files_of_the_same_data():
     """plan.html is the owner's page: none of the simple page's code or class; wifi_scenarios.html is the same data (every number, option, name) with the simple flag, the people it shows and the gaps between ZIP shapes filled, and without the
-    sales by seller and the names of everyone else, which it does not show.  The engine and map code is the same text, once in each.  Both are under 15 MB and ask for nothing outside."""
+    names and the own sales of everyone else, which it does not show, and which company's sellers sold in a ZIP, by which nothing is coloured.  The engine and map code is the same text, once in each.  Both are under 15 MB and ask for nothing outside."""
     got = pages()
     if got is None:
         return
@@ -513,9 +529,10 @@ def test_one_build_makes_the_two_files_of_the_same_data():
     assert a.count(js) == b.count(js) == 1 and "function makeSimple" not in a and "body.simple" not in a and '<body class="simple">' not in a
     assert b.count("function makeSimple(") == 1 and b.count(css) == 1 and b.count('<body class="simple">') == 1
     da, db = page_.page_data(plan), page_.page_data(simple)
-    assert "simple" not in da and "inPlan" not in da and db.pop("simple") is True and len(db.pop("inPlan")) == 52 and len(da["sales"]["k"]) > 1000 and da["sold"]
+    assert "simple" not in da and "inPlan" not in da and db.pop("simple") is True and len(ours := db.pop("inPlan")) == 52 and len(da["sales"]["k"]) > 1000 and da["sold"]
     less = ("sales", "sold", "names")
-    assert (db["sales"], db["sold"]) == ({"k": [], "z": [], "v": []}, "") and {k: v for k, v in db.items() if k not in less} == {k: v for k, v in da.items() if k not in less} and db["names"].items() < da["names"].items()
+    mine = [r for r in zip(*da["sales"].values()) if r[0] in ours]
+    assert len(da["sales"]["k"]) > len(mine) > 1000 and list(zip(*db["sales"].values())) == mine and db["sold"] == "" and {k: v for k, v in db.items() if k not in less} == {k: v for k, v in da.items() if k not in less} and db["names"].items() < da["names"].items()
     geom = [re.search(r'id="geom">([^<]*)<', t).group(1) for t in (a, b)]
     assert geom[0] != geom[1] and all(os.path.getsize(p) < dash.MAX_BYTES for p in (plan, simple))
     for t in (a, b):
@@ -665,11 +682,25 @@ def test_the_filter_row_and_the_decisions_panel_are_the_same_choices():
     assert (cross["v"]["hash"], reset["v"]["hash"]) == ("#tab=WH&ca=A&wh=compact", "#tab=WH") and reset["off"] == ["x", "reset"], (cross, reset)
 
 
-def held_by(P, names, z, ch):
-    """Who holds the page's ZIP in the channel today, with their company, as the hover text names them, from the page's data: the people of the plan; "no one in the plan" when only others do, "" when no one does."""
+def own_sales(P):
+    """{ZIP index: {person: their own 2025 $ there}} of the page's data."""
+    out = collections.defaultdict(lambda: collections.defaultdict(float))
+    for k, z, v in zip(*P["sales"].values()):
+        out[z][k] += v
+    return out
+
+
+def money(v):
+    """The page's short $ (`money`), below $1B."""
+    return f"${v / 1e6:.1f}MM" if abs(v) >= 5e4 else f"${v / 1e3:.0f}K" if abs(v) >= 500 else f"${round(v)}"
+
+
+def held_by(P, names, z, ch, own=None):
+    """Who holds the page's ZIP in the channel today, with their company, as the hover text names them, from the page's data: the people of the plan; "no one in the plan" when only others do, "" when no one does.  With `own` (own_sales), as in Current:
+    each with their own sales there, the most first."""
     all_ = {k for f in P["firms"] for h in [P["today"][f][ch][z]] if h >= 0 for k in P["sets"][h]}
-    k = sorted(all_ & set(P["inPlan"]))
-    return "no one in the plan" if all_ and not k else ", ".join(f'{names.get(P["keys"][i], P["keys"][i]).replace("Ann ", "")} ({P["firm"][P["keys"][i]]})' for i in k)
+    k = sorted(all_ & set(P["inPlan"]), key=lambda k: (-own[z][k] if own else 0, k))
+    return "no one in the plan" if all_ and not k else ", ".join(f'{names.get(P["keys"][i], P["keys"][i]).replace("Ann ", "")} ({P["firm"][P["keys"][i]]})' + (" " + money(own[z][i]) if own else "") for i in k)
 
 
 def test_the_hover_text_on_all_is_a_line_a_channel_and_the_dollars_of_all_channels():
@@ -680,15 +711,15 @@ def test_the_hover_text_on_all_is_a_line_a_channel_and_the_dollars_of_all_channe
         return
     _, path, names, _ = got
     P = page_.page_data(path)
+    own_sales_ = own_sales(P)
     own, opens = node_simple("(() => { const E = makeEngine(P), r = E.run(E.defaults()); return [r.own.map((a) => [...a]), r.own.map((a, ci) => [...a].map((o, z) => E.isOpen(r, ci, z)))]; })()", P)
     has = lambda z, ci: names.get(P["keys"][own[ci][z]], P["keys"][own[ci][z]]).replace("Ann ", "") if own[ci][z] >= 0 else "shared, not yet split" if own[ci][z] == -3 else "open" if opens[ci][z] else ""
     word, lines = {"NATIONAL": "National", "WH": "WH", "REGIONAL": "Regional"}, lambda f, z: [f"{word[c]}: {t}" for ci, c in enumerate(P["channels"]) for t in [f(z, ci, c)] if t]
-    kinds, both = {}, (lambda z, ci, c: has(z, ci), lambda z, ci, c: held_by(P, names, z, c).replace("no one in the plan", ""))
+    kinds, both = {}, (lambda z, ci, c: has(z, ci), lambda z, ci, c: held_by(P, names, z, c, own_sales_).replace("no one in the plan", ""))
     for z in range(P["nShape"]):
         kinds.setdefault((len(lines(both[0], z)), len(lines(both[1], z)), -3 in [a[z] for a in own], any(has(z, i) == "open" for i in range(3))), z)
     zs = list(kinds.values())
     seen = page_.in_chromium(path, *[s for m in ("plan", "today") for s in (f"--hash=tab=ALL&mode={m}", "--dump=%s.map((z) => window.planTest.tip(z))" % json.dumps(zs))])
-    money = lambda v: f"${v / 1e9:.2f}B" if v >= 1e9 else f"${v / 1e6:.1f}MM" if v >= 5e4 else f"${v / 1e3:.0f}K" if v >= 500 else f"${v:.0f}"
     assert len(zs) >= 8 and {k[0] for k in kinds} >= {1, 2, 3} and {k[1] for k in kinds} >= {1, 2, 3}, kinds
     for f, mode, tips in zip(both, ("New", "Current"), seen):
         for z, tip in zip(zs, tips):
@@ -731,8 +762,8 @@ def test_current_shows_both_companies_on_one_map_or_one_of_them():
         assert v["legend"] == ["One colour per person", "Held by two or more", "No one in the plan holds it, or no ZIP"], v["legend"]
     assert all(v["cmp"] == seen[3 * (i // 3)]["cmp"] for i, v in enumerate(seen)) and len({v["cmp"] for v in seen}) == 3
     zs = [next(z for z in range(P["nShape"]) if len(at("REGIONAL", "both", z)) == n and held_by(P, names, z, "REGIONAL")) for n in (1, 2, 3, 0)]
-    for tips in page_.in_chromium(path, *[s for h in ("mode=today", "mode=today&firm=EQH", "") for s in (f"--hash=tab=REGIONAL&{h}", "--dump=%s.map((z) => window.planTest.tip(z))" % json.dumps(zs))]):
-        assert [re.search("<p>Current: (.*?)</p>", t).group(1) for t in tips] == [held_by(P, names, z, "REGIONAL") for z in zs] and tips[3].count("no one in the plan") == 1 and "(CRBG)" in tips[2] and "(EQH)" in tips[2], tips
+    for own, tips in zip((own_sales(P), own_sales(P), None), page_.in_chromium(path, *[s for h in ("mode=today", "mode=today&firm=EQH", "") for s in (f"--hash=tab=REGIONAL&{h}", "--dump=%s.map((z) => window.planTest.tip(z))" % json.dumps(zs))])):
+        assert [re.search("<p>Current: (.*?)</p>", t).group(1) for t in tips] == [held_by(P, names, z, "REGIONAL", own) for z in zs] and tips[3].count("no one in the plan") == 1 and "(CRBG)" in tips[2] and "(EQH)" in tips[2], tips
 
 
 def test_the_file_to_share_has_no_one_elses_name_and_no_screen_of_it_names_or_finds_them():
@@ -758,6 +789,79 @@ def test_the_file_to_share_has_no_one_elses_name_and_no_screen_of_it_names_or_fi
         assert f["hash"] == "#tab=REGIONAL&mode=today" and f["said"].startswith("Nothing matches"), f
     assert set(found[0]["list"]) == {f"Q{k.lower()}z" if k in P["names"] else k for k in people} and link["hash"] == "#tab=REGIONAL&mode=today", (found[0], link)
     assert len(seen) > 30 and not [k for k in seen if k.replace("Q", "").replace("z", "").upper() not in people], [(k, v) for k, v in seen.items() if k.replace("Q", "").replace("z", "").upper() not in people]
+
+
+GREY = "#DAD8DF"
+
+
+def test_colour_by_sales_is_the_one_of_the_tabs_people_who_sold_the_most_there():
+    """Owner, 2026-12-24: "the maps should always be colored by person - not company".  Colour by: Territory | Sales.  Sales: each ZIP drawn has the colour of the one of the tab's people (a role there under the choices, or ZIPs held there today) with the
+    most own 2025 sales in it, light grey where none of them sold; worked out here from the page's data, on every tab, under two sets of choices.  Current and New are one map; in Current CRBG and EQH narrow the people; on All it is everybody, each in
+    the colour of their own tab.  The legend's $ are the sum of `sales` over those people and the area's ZIPs, to the cent, and its ZIPs the ones with a colour, the ones with no shape too."""
+    got = pages()
+    if got is None:
+        return
+    P = page_.page_data(got[1])
+    CH, alt = P["channels"], {"ca": "Bprime", "tx": "national", "wh": "compact", "n": "N1", "g": "G2"}
+    roles = node_simple("(() => { const E = makeEngine(P); return [{}, %s].map((c) => Object.values(E.roles({...E.defaults(), ...c})).map((m) => [...m.keys()])); })()" % json.dumps(alt), P)
+    d = ("--dump=({col: window.planTest.col()[0], keys: [...document.querySelectorAll('#legend .key')].map((e) => e.textContent), usd: +document.querySelector('#own-note').dataset.usd, n: +document.querySelector('#own-note').dataset.n, note: document.querySelector('#own-note').textContent,"
+         " who: window.planTest.labels()[0].map((l) => l.who), by: document.querySelector('#by').textContent, on: document.querySelector('#by [aria-pressed=true]').textContent, hash: location.hash})")
+    link = "&".join(f"{g}={o}" for g, o in alt.items())
+    views = [(t, c, m, f, a) for t in (*CH, "ALL") for c in (0, 1) for m in ("plan", "today") for f, a in (("both", ""), *([("EQH", "MI")] if t != "ALL" and m == "today" else []), *([("both", "CA")] if m == "plan" else []))]
+    seen = page_.in_chromium(got[1], *[s for t, c, m, f, a in views for s in ("--hash=" + "&".join([f"tab={t}&by=sales", *(["mode=today"] if m == "today" else []), *([f"firm={f}"] if f != "both" else []), *([f"area={a}"] if a else []), *([link] if c else [])]), d)])
+    own, held = own_sales(P), {c: {k for f in P["firms"] for h in P["today"][f][c] if h >= 0 for k in P["sets"][h]} & set(P["inPlan"]) for c in CH}
+    maps = {}
+    for (t, c, m, f, a), v in zip(views, seen):
+        place = {ch: set(roles[c][ci]) | held[ch] for ci, ch in enumerate(CH)}
+        tab_of = lambda k: next((ch for ci, ch in enumerate(CH) if k in roles[c][ci]), None) or next((ch for ch in CH if k in held[ch]), CH[0])
+        who = set(P["inPlan"]) if t == "ALL" else {k for k in place[t] if f == "both" or P["firm"].get(P["keys"][k]) == f}
+        top = {z: min((-x, k) for k, x in by.items() if k in who and x > 0)[1] for z, by in own.items() if any(k in who and x > 0 for k, x in by.items())}
+        want = [P["colour"][tab_of(top[z]) if t == "ALL" else t][top[z]] if z in top else GREY for z in range(P["nShape"])]
+        assert v["col"] == want, (t, c, m, f, a, sum(x != y for x, y in zip(v["col"], want)))
+        in_ = lambda z: P["zst"][z] >= 0 and (not a or P["states"][P["zst"][z]]["id"] == a)
+        usd = sum(x for k, z, x in zip(*P["sales"].values()) if k in who and in_(z))
+        assert abs(v["usd"] - usd) < 0.005 and v["n"] == sum(map(in_, top)) > 0 and usd > 0, (t, c, m, f, a, v["usd"], usd, v["n"])
+        assert v["keys"] == ["Colour: who sold the most there in 2025", "None of them sold there"] and v["note"] == f"Their own 2025 sales{ {'': '', 'MI': ' in Michigan', 'CA': ' in California'}[a]}: ${usd / 1e6:,.2f}MM, in {v['n']:,} ZIP{'s' if v['n'] > 1 else ''}", (v["keys"], v["note"])
+        assert v["by"] == "Colour by:TerritorySales" and v["on"] == "Sales" and "by=sales" in v["hash"], v["by"]
+        most = collections.Counter((k, P["zst"][z]) for z, k in top.items() if z < P["nShape"] and in_(z))        # the names on the map are of people whose colour is on five ZIPs of a state at least, once each
+        assert len(v["who"]) == len(set(v["who"])) and set(v["who"]) <= {P["keys"][k] for (k, _), n in most.items() if n >= 5} and (not v["who"] if t == "ALL" else a or v["who"]), (t, c, m, f, a, v["who"])
+        maps.setdefault((t, c, f, a), []).append(v["col"])
+    assert all(len({tuple(c) for c in cs}) == 1 for cs in maps.values()) and sum(len(cs) == 2 for cs in maps.values()) == 8, "Current and New are the same map"
+    assert all(maps[t, 0, "both", ""][0] != maps[t, 0, "EQH", "MI"][0] for t in CH) and not {"#EC602F", "#20113E", None} & {c for v in seen for c in v["col"]}
+
+
+def test_the_sales_switch_and_what_the_hover_text_says_in_sales_and_in_current():
+    """The switch is on every tab, in Current and New, and goes with a person selected, whose Kept, Gained and Lost colours win; it is as it was with everyone again.  The hover text in Sales: the ZIP, then the tab's people who sold there, the most
+    first, three at most, then how many more.  In Current each holder has their own sales in the ZIP, $0 too, the most first, and one line says what the $ are; New does not have them.  A decision's button is seen by Territory."""
+    got = pages()
+    if got is None:
+        return
+    _, path, names, _ = got
+    P = page_.page_data(path)
+    d = "--dump=({hidden: document.querySelector('#by').hidden, shown: document.querySelector('#by').getClientRects().length > 0, col: [...new Set(window.planTest.col()[0])], hash: location.hash, legend: document.querySelector('#legend').textContent})"
+    own = own_sales(P)
+    name = lambda k: names.get(P["keys"][k], P["keys"][k]).replace("Ann ", "")
+    sold = {z: sorted((-x, k) for k, x in own[z].items() if x > 0) for z in list(own)}
+    most = max(len(sold.get(z, ())) for z in range(P["nShape"]))
+    assert most > 3, most
+    many = {n: next(z for z in range(P["nShape"]) if len(sold.get(z, ())) == n) for n in (0, 1, 3, most)}
+    holders = lambda z: sorted({k for f in P["firms"] for h in [P["today"][f]["REGIONAL"][z]] if h >= 0 for k in P["sets"][h]} & set(P["inPlan"]), key=lambda k: (-own[z][k], k))
+    who = lambda z: held_by(P, names, z, "REGIONAL", own)
+    two = [z for z in range(P["nShape"]) if len(holders(z)) >= 2]
+    zs = [next(z for z in two if own[z][holders(z)[0]] > 0 and holders(z) != sorted(holders(z))), next(z for z in two if own[z][holders(z)[0]] == 0), next(z for z in range(P["nShape"]) if not holders(z))]
+    tips = lambda zs: "--dump=%s.map((z) => window.planTest.tip(z))" % json.dumps(zs)
+    on, person, back, pressed, sales, now, new, all_ = page_.in_chromium(path, page_.CLICK("#by [data-go^='by=sales']"), d, "--hash=by=sales&sel=R47&mode=today", d, page_.CLICK(".back"), d, page_.CLICK("#decide [data-opt=A]"), d,
+        "--hash=tab=ALL&by=sales", tips(list(many.values())), "--hash=tab=REGIONAL&mode=today", tips(zs), "--hash=tab=REGIONAL", tips(zs), "--hash=tab=ALL&mode=today", tips(zs))
+    assert on["shown"] and on["hash"] == "#by=sales" and GREY in on["col"], on
+    assert person["hidden"] and not person["shown"] and set(person["col"]) == {None, "#4F00CA", "#42ACF6", "#EC602F"} and "Kept:" in person["legend"] and "by=sales" in person["hash"], person
+    assert back["shown"] and GREY in back["col"] and pressed["hash"] == "#area=CA&ca=A" and GREY not in pressed["col"], (back, pressed)
+    for (n, z), tip in zip(many.items(), sales):
+        lines = [f"{name(k)} {money(-x)}" for x, k in sold.get(z, ())]
+        assert re.findall(r"<p[^>]*>(.*?)</p>", tip) == (lines[:3] + ([f"and {n - 3} more"] if n > 3 else []) or ["None of them sold there"]) and tip.startswith(f"<h3>ZIP {P['zips'][z]}, "), (n, tip)
+    says = '<p class="sub">$ by a name: their own 2025 sales here</p>'
+    for z, a, b, c in zip(zs, now, new, all_):
+        assert (f"<p>Current: {who(z)}</p>" in a and f"<p>Regional: {who(z)}</p>" in c and says in a and says in c) if holders(z) else (says not in a and "<p>Current: no one" in a), (a, c)
+        assert says not in b and ") $" not in b, b
 
 
 def hand_pages(d, run, res, sales):
@@ -826,18 +930,18 @@ def test_a_person_whose_channel_changes_has_a_line_to_what_they_hold_today():
 
 
 def test_what_the_page_does_not_have_and_a_hash_that_asks_for_it_falls_back():
-    """No Compare, Changes only, Labels, Colour by, filter, impact, side list, footer or old codes on screen; a hash for one is the default, a WH plan that is not there is said, a state is an area.  Both | CRBG | EQH is on the
+    """No Compare, Changes only, Labels, filter, impact, side list, footer or old codes on screen; a hash for one is the default, a WH plan that is not there is said, a state is an area.  Both | CRBG | EQH is on the
     Current map only and opens on Both (owner, 2026-12-24: "the combined crbg and eqh view on one map"); an old link to one company still opens it.  Current shows people of the plan only: whoever else holds ZIPs is not on it."""
     got = pages()
     if got is None:
         return
     P = page_.page_data(got[1])
-    shown = ("--dump=({view: %s, ids: ['chgseg', 'labseg', 'by', 'c-filter', 'chips', 'impact', 'howto', 'side-body', 'names-note', 'rule', 'foot', 'w2'].filter((i) => { const e = document.getElementById(i); return e && e.getClientRects().length > 0; }),"
+    shown = ("--dump=({view: %s, ids: ['chgseg', 'labseg', 'c-filter', 'chips', 'impact', 'howto', 'side-body', 'names-note', 'rule', 'foot', 'w2'].filter((i) => { const e = document.getElementById(i); return e && e.getClientRects().length > 0; }),"
              " text: document.body.innerText, tabs: [...document.querySelectorAll('#tabs button')].map((b) => b.textContent), modes: [...document.querySelectorAll('#mode button')].map((b) => b.textContent)})" % VIEW)
-    fresh, asked, state, today, eqh, both, neither, crbg = page_.in_chromium(got[1], shown, "--hash=mode=compare&chg=1&by=sales&who=R47&lab=0&wh=b12w", shown, "--hash=sel=st:TX", shown, "--hash=mode=today&tab=REGIONAL", shown, "--hash=mode=today&tab=REGIONAL&firm=EQH", shown, "--hash=mode=today&firm=both", shown, "--hash=mode=today&firm=neither", shown, "--hash=mode=today&firm=CRBG", shown)
+    fresh, asked, state, today, eqh, both, neither, crbg = page_.in_chromium(got[1], shown, "--hash=mode=compare&chg=1&by=company&who=R47&lab=0&wh=b12w", shown, "--hash=sel=st:TX", shown, "--hash=mode=today&tab=REGIONAL", shown, "--hash=mode=today&tab=REGIONAL&firm=EQH", shown, "--hash=mode=today&firm=both", shown, "--hash=mode=today&firm=neither", shown, "--hash=mode=today&firm=CRBG", shown)
     for v in (fresh, asked, state, today, eqh, both, neither, crbg):
         assert v["ids"] == [] and v["tabs"] == ["National", "WH", "Regional", "All"] and v["modes"] == ["Current", "New"], v["ids"]
-        assert not [w for w in ("Compare", "Changes only", "Labels", "Colour by", "Impact", "CA1_R105R", "b12w", "In band") if w in v["text"]]
+        assert not [w for w in ("Compare", "Changes only", "Labels", "Impact", "CA1_R105R", "b12w", "In band") if w in v["text"]]
     assert (fresh["view"]["tab"], fresh["view"]["mode"], fresh["view"]["hash"], fresh["view"]["title"]) == ("National", "New", "", "WIFI Scenarios: National, new") and fresh["view"]["firm"] is None, fresh["view"]
     assert asked["view"] == {**fresh["view"], "said": "The linked WH plan is no longer on this page; showing WH12-CA"}, asked["view"]
     assert state["view"]["hash"] == "#area=TX" and state["view"]["head"] == "Texas: National wholesalers", state["view"]
@@ -919,6 +1023,7 @@ def test_about_the_numbers_has_every_dollar_and_the_caveats():
     got = pages()
     if got is None:
         return
+    by = "--dump=[document.querySelector('#by').getClientRects().length, location.hash, document.querySelector('#legend').textContent.includes('sold the most')]"
     d = "--dump=({open: document.querySelector('#notes').open, text: document.querySelector('#notes').textContent.replace(/\\s+/g, ' '), opp: +document.querySelector('#notes tr.t').dataset.opp, sal: +document.querySelector('#notes tr.t').dataset.sal, hash: location.hash})"
     about = [page_.CLICK("[data-notes]"), d]
     plan, compact, shut = page_.in_chromium(got[1], *about, "--key=Escape", "--hash=tab=WH&wh=compact&tx=national", *about, "--key=Escape", "--dump=({open: document.querySelector('#notes').open, hash: location.hash})")
@@ -927,12 +1032,13 @@ def test_about_the_numbers_has_every_dollar_and_the_caveats():
         assert v["open"] and round(v["opp"] * 100) == round(total * 100) == 4822609817041 and round(v["sal"] * 100) == round(sum(x for *_, x in got[3]) * 100), (v["opp"], v["sal"])
         for w in ("Sales with no known firm type: in no channel$0.00$1.00", "ZIPs with no state on record: in no channel$0.00$2.00", "Hawaii: not on the map, in no other number$369.81$50.80", "a wirehouse dollar goes to WH only if its ZIP is inside a WH territory", "New less Current",
                   "all 2025 sales in the ZIPs, whoever sold them", "MADE UP, not real sales, excluding FIXED", "National and regional: $1.25B of opportunity each", "within 15% of the target", "CRBG estimate", "run_2026-12-08", "plans of 2026-12-08", "A ZIP held by two people counts in full for each",
-                  "share it inside the company only", "Only the people in the plan, under any option on this page, are on the map and in the tables; other people hold ZIPs today too", "open in any channel, else shared, else transition, else contested, else uncontested", "A ZIP can be in several channels, so the Total has no ZIP count", "no set of 12 reached $0.85B each", "Map library licence", "Hawaii and Puerto Rico are in no one's $ here"):
+                  "share it inside the company only", "Only the people in the plan, under any option on this page, are on the map and in the tables; other people hold ZIPs today too", "Colour by Sales shows, ZIP by ZIP, which of the people on the tab sold the most there in 2025", "These sales have no channel, so it is the same map in Current and in New", "open in any channel, else shared, else transition, else contested, else uncontested", "A ZIP can be in several channels, so the Total has no ZIP count", "no set of 12 reached $0.85B each", "Map library licence", "Hawaii and Puerto Rico are in no one's $ here"):
             assert w in v["text"], w
     assert "is outside the WH territories: it is with regional, or open" in compact["text"] and shut == {"open": False, "hash": "#tab=WH&tx=national&wh=compact"}, shut
     with tempfile.TemporaryDirectory() as tmp:
         pdash.build(page_.geo_(), RUN, os.path.join(tmp, "plan.html"), got[2])
-        none, cells = page_.in_chromium(os.path.join(tmp, "wifi_scenarios.html"), *about, "--dump=[...document.querySelectorAll('#cmp tr.t td')].slice(-6).map((c) => c.textContent)")
+        none, cells, switch = page_.in_chromium(os.path.join(tmp, "wifi_scenarios.html"), *about, "--dump=[...document.querySelectorAll('#cmp tr.t td')].slice(-6).map((c) => c.textContent)", "--key=Escape", "--hash=by=sales&tab=WH", by)
+    assert switch == [0, "#tab=WH", False], "no sales by seller in the file: no switch, and a link that asks for it is Territory"
     assert "This file has no sales by channel: n/a is not 0." in none["text"] and "All$48,226.10n/a" in none["text"] and cells == ["n/a"] * 6, (none["text"][-300:], cells)
 
 
