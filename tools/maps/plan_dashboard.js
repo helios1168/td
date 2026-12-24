@@ -672,6 +672,7 @@ const todayHolders = (z) => todayAt(z, S.tab);
 function pick(z, v) {                           // what a click on a ZIP selects: its owner (plan) or its one holder (today), else its state; on All its state
   const st = P.zst[z] >= 0 ? 'st:' + ST[P.zst[z]].id : '';
   if (S.tab === 'ALL') return st;
+  if (SIMPLE && S.by) { const k = topSeller(z); return k < 0 ? st : P.keys[k]; }       // (by Sales: the person whose colour it has)
   if (kindOf(v) === 'plan') { const o = NOW.own[CI()][z]; return o >= 0 ? P.keys[o] : st; }
   const h = todayHolders(z);
   return h.length === 1 ? P.keys[h[0]] : st;
@@ -1224,7 +1225,7 @@ function renderDecide() {
 // ---- the simple page: under the map everyone on the tab, or the person selected (plan_simple.js); one line at the bottom; all that must be known to read the numbers is in "About the numbers"
 const RULE_HTML = (() => { const bold = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>'); return `<ol>${P.rule5.map((st) => `<li>${st.map((b) => Array.isArray(b)
   ? `<ul>${b.map((x) => `<li>${bold(x)}</li>`).join('')}</ul>` : `<p>${bold(b)}</p>`).join('')}</li>`).join('')}</ol>`; })();
-const SIM = SIMPLE ? makeSimple(P, E, {label, dot: (k, ci) => dot(k, CHS[ci]), channel: (ci) => CH_TAB[CHS[ci]], esc}) : null, MADE_UP = P.madeUp.some((t) => /sales/i.test(t));
+const SIM = SIMPLE ? makeSimple(P, E, {label, dot: (k, ci) => dot(k, CHS[ci]), channel: (ci) => CH_TAB[CHS[ci]], money, esc}) : null, MADE_UP = P.madeUp.some((t) => /sales/i.test(t));
 if (SIMPLE) {
   $('decide').firstElementChild.textContent = 'What do we need to decide?';
   $('decide').firstElementChild.tabIndex = -1;                     // (the panel stays open)
@@ -1280,7 +1281,7 @@ function renderNotes() {
     <p><b>All</b> puts the three channels together. A ZIP has the colour of its biggest change: open in any channel, else shared, else transition, else contested, else uncontested; New is under the choices on this page, Current is the starting list of people and their states, before any choice. A ZIP can be in several channels, so the Total has no ZIP count; a $ is in one channel only, so the $ add up.</p>
     ${E.HAS_SALES ? '<p><b>Colour by Sales</b> shows, ZIP by ZIP, which of the people on the tab sold the most there in 2025: their own sales. These sales have no channel, so it is the same map in Current and in New.</p>' : ''}
     <h3>Which channel a $ is in</h3>${RULE_HTML}${NOW.wh.outside > 0.5 ? `<p>Under these choices ${money(NOW.wh.outside)} of wirehouse $ is outside the WH territories: it is with regional, or open.</p>` : ''}
-    <h3>Opportunity and sales</h3><p>Opportunity is the ${esc(P.est)} estimate. Sales are all 2025 sales in the ZIPs, whoever sold them, put in a channel by the same rule: they are not the person's own sales. ${sal ? `They are ${MADE_UP ? '<b>MADE UP, not real sales</b>' : 'actual sales'}, ${esc(P.products || 'products not recorded')}.` : 'This file has no sales by channel: n/a is not 0.'}</p>
+    <h3>Opportunity and sales</h3><p>Opportunity is the ${esc(P.est)} estimate. Sales in their ZIPs are all 2025 sales in the ZIPs, whoever sold them, put in this channel by the same rule, so two people who share a ZIP both have them. Own sales are the person's own 2025 sales there, of every firm type. ${sal ? `They are ${MADE_UP ? '<b>MADE UP, not real sales</b>' : 'actual sales'}, ${esc(P.products || 'products not recorded')}.` : 'This file has no sales by channel: n/a is not 0.'}</p>
     <h3>Targets</h3><p>National and regional: ${money(P.target)} of opportunity each. WH: the $ in the WH territories shared evenly, ${money(NOW.target[1])} each for now (${money(NOW.tot[1])} / ${NOW.counts[1]}); the agreed figure is ${money(P.whSettled)}. In band is within ${Math.round(100 * P.band)}% of the target: national ${band(0)}, WH ${band(1)}, regional ${band(2)}. The plan has ${NOW.counts[0]} nationals of ${P.nationalTarget} wanted.</p>
     <h3>Where all the $ are, whole country, these choices</h3><table class="pdf"><thead><tr class="h"><th class="l">$MM</th><th>Opportunity</th><th>Sales</th></tr></thead><tbody>${shown.map(([t, u, s]) => `<tr><td class="l">${esc(t)}</td><td>${SIM.acct(u)}</td><td>${num(s)}</td></tr>`).join('')}<tr class="t" data-opp="${all[0]}" data-sal="${sal ? all[1] : ''}"><td class="l">All</td><td>${SIM.acct(all[0])}</td><td>${num(all[1])}</td></tr></tbody></table>
     <h3>The choices in full</h3>${options.join('')}

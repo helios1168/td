@@ -16,7 +16,7 @@ body.simple .choices { align-items: flex-end; gap: 6px 8px; padding: 6px 16px 8p
 body.simple .choices label.ctl { max-width: 220px; }
 body.simple .choices label.ctl select { font-size: 12px; padding: 0 8px; }
 body.simple .choices [data-reset] { height: 30px; margin: 0; }
-body.simple main { grid-template-columns: minmax(0, 1fr) 340px; }
+body.simple main { grid-template-columns: minmax(0, 1fr) 300px; }
 body.simple .side { padding: 14px 16px; }
 body.simple .decide { border: 0; padding: 0; margin: 0; }
 body.simple .decide > summary { font-size: 17px; list-style: none; pointer-events: none; margin-bottom: 6px; }
@@ -27,13 +27,13 @@ body.simple .opt { font-size: 13px; padding: 7px 11px; margin-top: 6px; }
 body.simple .legend { border-top: 1px solid var(--line); padding: 7px 16px; color: var(--ink-2); }
 body.simple #offmap { margin-left: auto; }
 body.simple .legend .link { margin-left: 0; }
-body.simple .cmp { height: 41vh; padding-top: 8px; }
+body.simple .cmp { height: auto; max-height: 41vh; padding: 8px 8px 0 16px; }
 body.simple .cmp h2 { font-size: 17px; color: var(--violet); }
 body.simple .cmp .tscroll { flex: 0 1 auto; padding-bottom: 0; }
-body.simple .cmp:has(.pp) { height: auto; padding-bottom: 12px; }
+body.simple .cmp:has(.pp) { max-height: none; padding-bottom: 12px; }
 body.simple table.pdf { font-size: 12px; margin: 6px 0 0; width: 100%; }
 body.simple table.pdf th,
-body.simple table.pdf td { padding: 4px 3px !important; border: 0; white-space: nowrap; }
+body.simple table.pdf td { padding: 4px 2px !important; border: 0; white-space: nowrap; letter-spacing: -0.2px; }
 body.simple table.pdf th:first-child,
 body.simple table.pdf td:first-child { padding-left: 0 !important; }
 body.simple table.pdf .b { border-left: 1.5px solid #8a84a0 !important; padding-left: 6px !important; }
@@ -63,7 +63,8 @@ body.simple .notes { padding: 0 0 8px; margin-top: 6px; font-size: 12px; color: 
 body.simple .small { margin-top: 6px; font-size: 12px; color: var(--ink-2); }
 body.simple .proto { background: #FA9454; color: #20113E; border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 700; }
 /* a tablet on its side: the table is as wide as the page, under the map and the questions */
-@media (min-width: 1101px) and (max-width: 1300px) {
+@media (min-width: 1101px) and (max-width: 1365px) {
+  body.simple main { grid-template-columns: minmax(0, 1fr) 340px; }
   body.simple .left { display: contents; }
   body.simple main { grid-template-rows: auto minmax(0, 1fr) auto; }
   body.simple .choices, body.simple .cmp { grid-column: 1 / -1; }
