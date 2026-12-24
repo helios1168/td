@@ -1206,11 +1206,15 @@ if (SIMPLE) {
   if (MADE_UP) document.querySelector('.brand').insertAdjacentHTML('beforeend', '<span class="proto">Made-up sales</span>');
   document.body.insertAdjacentHTML('beforeend', '<dialog id="notes" aria-label="About the numbers"></dialog>');
 }
+function todayElsewhere(k, ci, at) {            // a person of the plan's channel ci who holds ZIPs with $ today in a channel where the plan has no role for them: a line for each, a button to it
+  return !NOW.per[ci].has(k) ? '' : CHS.map((c, i) => { const t = NOW.per[i].has(k) ? null : SIM.steps(NOW, BASE, k, i, at);
+    return t && t.opp[0] > 0 ? `<p class="notes"><button type="button" class="link" data-go="tab=${c}&mode=today&sel=${esc(P.keys[k])}">Today ${esc(label(k))} is ${CH_WORD[c]}: ${money(t.opp[0])} in ${int(t.zip[0])} ${t.zip[0] === 1 ? 'ZIP' : 'ZIPs'}. See ${CH_TAB[c]}, Current.</button></p>` : ''; }).join('');
+}
 function renderSimple() {
   const {key} = sel(), ci = CI(), at = inArea(), name = P.keys[key], key_ = (c, t) => `<span class="key">${sw(c)}${t}</span>`, where = S.area ? esc(areaName()) : '';
   $('cmp').innerHTML = key === undefined
     ? `<header><h2>${where && where + ': '}${S.tab === 'WH' ? 'Wirehouse (WH)' : CH_TAB[S.tab]} wholesalers</h2><span class="sub">${isPlan() ? '' : 'Both companies. '}Click a name to see what they keep, gain and lose</span></header>${SIM.everyone(NOW, BASE, ci, at, S.mode)}`
-    : `<header><h2>${esc(label(key))}</h2><span class="sub">${[CH_TAB[S.tab], esc(P.firm[name] || (/^NEW/.test(name) ? 'a seat with no name yet' : '')), where && where + ' only', NOW.per[ci].has(key) ? '' : 'no place in the plan'].filter(Boolean).join(' · ')}</span><button type="button" class="back" data-go="sel=">Back to everyone</button></header>${SIM.person(NOW, BASE, key, ci, at)}`;
+    : `<header><h2>${esc(label(key))}</h2><span class="sub">${[CH_TAB[S.tab], esc(P.firm[name] || (/^NEW/.test(name) ? 'a seat with no name yet' : '')), where && where + ' only', NOW.per[ci].has(key) ? '' : 'no place in the plan'].filter(Boolean).join(' · ')}</span><button type="button" class="back" data-go="sel=">Back to everyone</button></header>${SIM.person(NOW, BASE, key, ci, at, todayElsewhere(key, ci, at))}`;
   const t = key === undefined ? null : SIM.steps(NOW, BASE, key, ci, at), zips = (v) => `${int(v)} ${v === 1 ? 'ZIP' : 'ZIPs'}`;
   $('legend').innerHTML = (t ? key_(KEPT, `Kept: ${zips(t.zip[1])}`) + key_(GAINED, `Gained: ${zips(t.zip[2])}`) + key_(LOST, `Lost: ${zips(t.zip[3])}${t.sharedHeld ? `, of which ${int(t.sharedHeld)} now shared` : ''}`) + (t.sharedN ? key_(DARK, `Shared, not yet split: ${zips(t.sharedN)}`) : '')
     : key_('linear-gradient(90deg,#4F00CA,#42ACF6,#008368)', 'One colour per person') + (isPlan() ? key_(DARK, 'Shared, not yet split') + key_(ORANGE, 'Open') + key_('#fff', 'Another channel covers it, or no ZIP') : key_(DARK, 'Held by two or more') + key_('#fff', 'No one holds it, or no ZIP')))

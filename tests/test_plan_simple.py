@@ -559,6 +559,23 @@ def test_who_has_a_zip_with_sales_only_is_the_same_in_its_text_in_find_in_the_ta
     assert about["Regional"][1] == "$5.00" and "New York" in card and "Pennsylvania" not in card, (about, card)
 
 
+def test_a_person_whose_channel_changes_has_a_line_to_what_they_hold_today():
+    """R105, Texas national: one line under the impact table, what they hold today as a regional (the engine's opportunity, every ZIP), a button to it: Regional, Current, R105 selected, the same numbers there.  In an area, the area's; in one where
+    they hold nothing today, no line.  None for R105 as a Texas regional or on Regional (that is their Current there), and none for R47, national today and in the plan."""
+    got = pages()
+    if got is None:
+        return
+    line = "--dump=[...document.querySelectorAll('.pp > div:first-child .link')].map((b) => b.textContent)"
+    card = "--dump=({hash: location.hash, head: document.querySelector('#cmp h2').textContent, current: [...document.querySelectorAll('.pp > div:first-child tbody tr')].map((r) => r.cells[1].textContent)})"
+    lines = page_.in_chromium(got[1], *[s for h in ("tx=national&sel=R105", "tx=national&sel=R105&area=TX", "tx=national&sel=R105&area=NY", "tx=national&sel=R105&tab=REGIONAL", "tab=REGIONAL&sel=R105", "tx=national&sel=R47") for s in (f"--hash={h}", line)])
+    there, = page_.in_chromium(got[1], "--hash=tx=national&sel=R105&area=TX", page_.CLICK(".pp > div:first-child .link"), card)
+    (usd, n), (tx, tn) = node_simple("""(() => { const E = makeEngine(P), b = E.run(E.defaults(), true), k = P.keys.indexOf('R105'), zs = E.todayBy('both', 2).get(k).filter((z) => P.zst[z] >= 0);
+      return [zs, zs.filter((z) => P.states[P.zst[z]].id === 'TX')].map((a) => [a.reduce((u, z) => u + b.usd[2][z] + b.openNat[2][z], 0), a.length]); })()""", page_.page_data(got[1]))
+    say = lambda u, z: [f"Today Qr105z is regional: ${u / 1e6:.1f}MM in {z:,} ZIPs. See Regional, Current."]
+    assert lines == [say(usd, n), say(tx, tn), [], [], [], []] and usd > 2e8, lines
+    assert there["hash"] == "#tab=REGIONAL&mode=today&sel=R105&area=TX&tx=national" and there["head"] == "Qr105z" and (there["current"][0], there["current"][2]) == (f"${tx / 1e6:,.2f}", f"{tn:,}"), there
+
+
 def test_what_the_page_does_not_have_and_a_hash_that_asks_for_it_falls_back():
     """No menus over the map, Compare, All, Changes only, Labels, Colour by, filter, impact, side list, footer or old codes on screen; a hash for one is the default, a WH plan that is not there is said, a state is an area.  CRBG | EQH is on the
     Current map only and opens on CRBG; there is no Both.  Current shows people of the plan only: whoever else holds ZIPs is a count, never a name."""
@@ -631,7 +648,7 @@ def test_nothing_is_cut_off_at_three_sizes():
          " return {page: document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight, table: t.scrollWidth <= t.clientWidth, line: [...l.children].every((e) => Math.abs(box(e).top + box(e).bottom - box(l).top - box(l).bottom) < 6 && box(e).right <= innerWidth && box(e).bottom <= innerHeight),"
          " side: [...document.querySelectorAll('.dec > summary')].every((e) => box(e).bottom <= s.bottom && e.scrollWidth <= e.clientWidth), rows: [...document.querySelectorAll('.cmp tr[data-go]')].filter((r) => box(r).top >= b.top && box(r).bottom <= low + 1).length, all: document.querySelectorAll('.cmp tr[data-go]').length,"
          " total: !tot || low < b.bottom, cmp: box(document.querySelector('#cmp')).bottom <= box(l).top + 1, bar: [...document.querySelectorAll('.bar > *')].filter((e) => e.offsetParent && e.textContent).every((e) => box(e).right <= innerWidth && box(e).bottom <= box(document.querySelector('.bar')).bottom), who: window.planTest.labels()[0].map((x) => x.who)}; })()")
-    views = [f"tab={t}&mode={m}" for t in ("NATIONAL", "WH", "REGIONAL") for m in ("plan", "today")] + ["sel=R47", "tab=WH&sel=R131&wh=compact", "tab=REGIONAL&sel=R108", "sel=R86&tx=national"]       # (the last: the longest line, some of what they lost being shared)
+    views = [f"tab={t}&mode={m}" for t in ("NATIONAL", "WH", "REGIONAL") for m in ("plan", "today")] + ["sel=R47", "tab=WH&sel=R131&wh=compact", "tab=REGIONAL&sel=R108", "sel=R86&tx=national", "sel=R105&tx=national"]       # (the last two: the longest line, some of what they lost being shared; two lines under the impact table)
     for size in ("1366x768", "1440x900", "1366x950"):
         for v, r in zip(views, page_.in_chromium(got[1], *[s for v in views for s in (f"--hash={v}", d)], size=size)):
             assert all(r[k] for k in ("page", "table", "line", "side", "total", "cmp", "bar")), (size, v, r)

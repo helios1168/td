@@ -111,8 +111,8 @@ function makeSimple(P, E, ui) {
   }
 
   // The person card: Opportunity and Sales Impact (Opportunity, Sales, ZIPs), Gained from and Lost to (top 6, then "and N more: $X"),
-  // and the shared dollars when they are not 0.
-  function person(now, base, k, ci, inArea) {
+  // and under the impact table `more` (the page's line, ready-made HTML) and the shared dollars when they are not 0.
+  function person(now, base, k, ci, inArea, more = '') {
     const t = steps(now, base, k, ci, inArea);
     const cells = (v, f) => HDR.map((_, i) => `<td class="${i === 5 ? 'b net' : ''}">${v && f ? f(v[i]) : 'n/a'}</td>`).join('');
     const tr = (name, v, f) => `<tr><td class="l">${name}</td>${cells(v, f)}</tr>`;
@@ -126,7 +126,7 @@ function makeSimple(P, E, ui) {
         : '<tr><td class="l">None</td><td></td><td></td></tr>';
       return `<div><h3>${title}</h3><table class="pdf"><thead><tr class="h"><th class="l">Person</th><th>ZIPs</th><th>Opp $MM</th></tr></thead><tbody>${body}</tbody></table>${more}</div>`;
     };
-    return `<div class="tscroll"><div class="pp"><div><h3>Opportunity and Sales Impact</h3><table class="pdf">${head}<tbody>${tr('Opportunity', t.opp, acct)}${tr('Sales', t.sal, acct)}${tr('ZIPs', t.zip, cnt)}</tbody></table>${shared}${sales}</div>${list('Gained from', t.from)}${list('Lost to', t.to)}</div></div>`;
+    return `<div class="tscroll"><div class="pp"><div><h3>Opportunity and Sales Impact</h3><table class="pdf">${head}<tbody>${tr('Opportunity', t.opp, acct)}${tr('Sales', t.sal, acct)}${tr('ZIPs', t.zip, cnt)}</tbody></table>${more}${shared}${sales}</div>${list('Gained from', t.from)}${list('Lost to', t.to)}</div></div>`;
   }
 
   return {steps, everyone, person, acct, cnt};
