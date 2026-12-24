@@ -344,6 +344,33 @@ def test_sales_by_channel_by_hand():
     assert none["sal"] is None and none["open"] is None and none["usd"] == reg["usd"], "no sales by ZIP and firm type: null, and the opportunity is the same"
 
 
+def test_a_sales_zips_state_is_its_cells_else_the_one_recorded_anywhere_else_its_shapes_and_no_opportunity_moves():
+    """BY HAND, on hand_made_run with more rows in territory_today.csv, a different power of 2 for each sale.  A ZIP on no other list is on the page, in the one state recorded for it in another scenario (10057) or with no role (10058),
+    with its prefix's owner; one state recorded comes before the shape's (10003: Connecticut's two regionals share it); two are none, so the shape's (90002, 10998), else no state (10059); nothing recorded is no state (00802).  10998's
+    opportunity stays in no state.  10056 is Pennsylvania's, where nobody is assigned: its prefix's owners get the ZIP and no role in the state, so Pennsylvania's Chase $ stays open.  The sales by seller in a ZIP of no state are in no row and are said."""
+    rows = [("10057", "FI", 1), ("10058", "NATIONAL (CHASE)", 2), ("10056", "FI", 4), ("10059", "FI", 8), ("10003", "FI", 16), ("90002", "FI", 32), ("10998", "FI", 64), ("00802", "FI", 128)]
+    with tempfile.TemporaryDirectory() as d:
+        run, res, shapes = hand_made_run(d)
+        with open(os.path.join(run, "gap_cell.csv"), "a", newline="") as f:
+            csv.writer(f).writerow([pdash.BASE_SCENARIO, pdash.EST, "15001", "PA", "NATIONAL (CHASE)", 2 ** 20])
+        with open(os.path.join(run, "territory_today.csv"), "a", newline="") as f:
+            csv.writer(f).writerows([[pdash.BASE_SCENARIO, "CRBG", "R9", "Y", "INVALID", "10058", "NY", "FI"],
+                                     *(["OTHER", "CRBG", "R1", "Y", "WIFI", z, st, "FI"] for z, st in (("10057", "NY"), ("10056", "PA"), ("10059", "NY"), ("10059", "NJ"), ("10003", "CT"), ("90002", "CA"), ("90002", "AZ")))])
+        shapes["10998"] = "NY"
+        p, bare = pdash.core(run, STATES, shapes, res, [("R161", "10057", 5), ("R161", "10059", 7)], rows), pdash.core(run, STATES, shapes, res)
+    assert {z for z, *_ in rows} <= set(p["zips"]) and named(p) == {"HI": 0, "AK": 0, "PR": 0, "noDist": 0, "noState": 100 * (8 + 128)}, (named(p), p["zips"])
+    assert (p["sales"]["v"], p["salesOff"]) == ([5], 7), (p["sales"], p["salesOff"])
+    look = "(() => { const r = E.run(%s); return {opp: [r.tot, r.noState, r.open, r.shared, r.unowned, r.wh, r.asg, r.per.map((m) => [...m.values()].map((x) => [P.keys[x.k], x.usd, x.shared]))], sales: %s({})}; })()" % (DEFAULTS, SAL)
+    got, before = node_engine(look, page=p), node_engine(look, page=bare)
+    if got is None:
+        return
+    assert got["opp"] == before["opp"] and got["opp"][1] == 8 + 16 + 32 and got["opp"][2] >= 2 ** 20, (got["opp"], before["opp"])
+    s, own = got["sales"], got["sales"]["own"]
+    assert s["sal"] == [{"10058": 2}, {}, {"10057": 1, "10003": 16, "90002": 32, "10998": 64}, {"10056": 4}] and s["open"] == [{}, {}, {"10056": 4}], (s["sal"], s["open"])
+    assert {z: (own[0][z], own[2][z]) for z in ("10057", "10058", "10056", "10059", "10003", "90002", "10998", "00802")} == {"10057": ("R11", "R161"), "10058": ("R11", "R161"), "10056": ("R11", "R161"), "10059": (-1, -1),
+        "10003": ("R113", -3), "90002": (-2, "R38"), "10998": (-2, -2), "00802": (-1, -1)}, own
+
+
 def test_sales_by_channel_are_the_csvs_ledgers_and_rule_tables_zip_by_zip_to_the_cent():
     """On the owner's run with MADE-UP sales, a blank and an unknown firm type and a ZIP of no state put in: WH12-CA and WH11-COMPACT, R105 regional and national in Texas.  The test's own sum, from gap_cell.csv, gap_person.csv,
     territory_today.csv, the ledgers and channel_rule.csv, is the page's for every ZIP and taker and every WH, California and New Jersey owner, to the cent; what is in no channel is named, and all of it is zipSales.  And with the

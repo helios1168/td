@@ -120,13 +120,13 @@ function makeEngine(P) {
       for (let z = 0; z < NZ; z++) {
         const v = u[z], x = sold ? sold[z] : 0;
         if (!v && !x) continue;
+        if (x) { const t = rule[(code[P.zst[z]] & 5) | (inWh[z] ? 2 : 0)]; sal[t][z] += x; if (t === 3) salOpen[nat][z] += x; }       // the state of a sale is the ZIP's own: with none it is in `zsal.noState`, not here
         const s = P.ust[z];                      // the state of the $: its cells', or its territories' where they name none (a ZIP's shape can lie in another)
         if (s < 0) { noState += v; if (WHD[d]) whNoState += v; continue; }
         const t = rule[(code[s] & 5) | (inWh[z] ? 2 : 0)];                      // the state's national and regional presence, the ZIP's own WH territory
         usd[t][z] += v; byState[s][t] += v;
         if (WHD[d] && t !== 0 && t !== 1) { whOutZ[z] += v; whOutS[s] += v; }
         if (t === 3) openNat[nat][z] += v;
-        if (x) { sal[t][z] += x; if (t === 3) salOpen[nat][z] += x; }
       }
     }
     const classAt = CHS.map(() => new Int8Array(NZ).fill(-1));                // 07's class of a ZIP's $ in a channel, under the plan's owner for the assignee

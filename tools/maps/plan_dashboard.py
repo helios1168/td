@@ -286,16 +286,16 @@ def dev_zip_sales(folder, sales):
     return dash.made_up_zip_sales(dev_runs(folder), sales)
 
 
-def zip_channel_sales(zip_sales, zix, ust):
+def zip_channel_sales(zip_sales, zix, sst):
     """All 2025 sales [(ZIP, NEW_DIST, $)], whoever sold them, for the page's engine (`sal`): `u` the $ per firm type of DISTS and page ZIP, as the opportunity's; and by name what is in no channel, each $ in the first that holds:
-    `off` Hawaii's, Alaska's and Puerto Rico's, `noDist` a blank or unknown firm type, `noState` a ZIP with no state (`ust` -1, or not on the page).  All of it adds up to zip_sales."""
+    `off` Hawaii's, Alaska's and Puerto Rico's, `noDist` a blank or unknown firm type, `noState` a ZIP with no state for its sales (`sst` -1).  All of it adds up to zip_sales."""
     u, off, left = [[0] * len(zix) for _ in DISTS], dict.fromkeys(OFF_NAME, 0), {"noDist": 0, "noState": 0}
     for z, d, v in zip_sales:
         if off_map(z):
             off[off_map(z)] += v
         elif d not in DISTS:
             left["noDist"] += v
-        elif z not in zix or ust[zix[z]] < 0:
+        elif sst[zix[z]] < 0:
             left["noState"] += v
         else:
             u[DISTS.index(d)][zix[z]] += v
@@ -330,7 +330,8 @@ def core(folder, state_ids, shaped=None, results=None, sales=None, zip_sales=Non
             if kind:
                 ledgers[gid, oid] = read_ledger(path_of(oid, kind), kind) if os.path.exists(path_of(oid, kind)) else None
     shaped = {z: s for z, s in (shaped or {}).items() if not off_map(z)}
-    mapped = set(usd) | {r[4] for r in today} | {z for rows in ledgers.values() for z, *_ in rows or ()} | set(shaped)      # every shape is drawn, with data or not
+    sold_in = {z for z, *_ in zip_sales or () if not off_map(z)}                 # a ZIP with sales is on the page, whatever else is known of it
+    mapped = sold_in | set(usd) | {r[4] for r in today} | {z for rows in ledgers.values() for z, *_ in rows or ()} | set(shaped)      # every shape is drawn, with data or not
     drawn = sorted(mapped & set(shaped))
     zips = drawn + sorted(mapped - set(drawn))
     zix = {z: i for i, z in enumerate(zips)}
@@ -346,15 +347,15 @@ def core(folder, state_ids, shaped=None, results=None, sales=None, zip_sales=Non
     for z, s in fallback:
         if zst[zix[z]] < 0 and s in six:
             zst[zix[z]] = six[s]
-    for z, i in zix.items():                              # a ZIP with no opportunity has sales too: they are in its state, unless two are recorded for it (no state, as above)
-        if z not in cstate and len(recorded[z]) < 2:
-            ust[i] = zst[i]
+    # The state of a ZIP's SALES (2026-12-23): its cells', else the one state the run's territories record for it, in any scenario and role, else its shape's.  The page has the ZIP there (`state`): the channel rule and the owner both follow.
+    # `zst` stays what it is without the sales, for the people an option ledger assigns (below): a ZIP that only its sales bring gives no one a role in a state, so it moves no opportunity.
+    sst = [six.get(cstate.get(z) or (min(recorded[z]) if len(recorded[z]) == 1 else "") or shaped.get(z), -1) for z in zips]
+    state = [s if s >= 0 else t for s, t in zip(sst, zst)]
     # A ZIP with no shape (a building, a PO box) that a California or NY/NJ/PA ledger does not hold goes to the owner (a person or OPEN) of the most ZIPs of its 3-digit prefix in that ledger and channel; a tie, or a
     # prefix that is not there: not held, so open.  Not in a WH ledger: a ZIP it does not hold is outside the WH territories.
     bare = collections.defaultdict(list)
     for z in zips[len(drawn):]:
-        s = (ust if z in cstate else zst)[zix[z]]
-        if s >= 0:
+        for s in {(ust if z in cstate else zst)[zix[z]], sst[zix[z]]} - {-1}:
             bare[z[:3]].append((z, state_ids[s]))
     for (gid, _), rows in ledgers.items():
         if rows and gid in LEDGER_STATES:
@@ -383,7 +384,7 @@ def core(folder, state_ids, shaped=None, results=None, sales=None, zip_sales=Non
             sold[zix[z]] |= 1 << FIRMS.index(company[k]) if company.get(k) in FIRMS else 4
     keys = sorted({k for k, *_ in base} | {r[0] for r in today} | {p for rows in ledgers.values() for _, _, p, _ in rows or () if p != "OPEN"} | {TX_PERSON}, key=keynum)
     kix = {k: i for i, k in enumerate(keys)}
-    on_page = [(k, z, v) for k, z, v in sales if k in kix and z in zix]       # a seller the page has no place for, or a ZIP it does not have: counted in salesOff
+    on_page = [(k, z, v) for k, z, v in sales if k in kix and z in zix and state[zix[z]] >= 0]       # a seller the page has no place for, or a ZIP it does not have or has in no state: counted in salesOff
     for r in today:                                       # a person the run's gap_person does not have: the firm of their territory
         firm.setdefault(r[0], r[1])
     sets = {}
@@ -439,7 +440,7 @@ def core(folder, state_ids, shaped=None, results=None, sales=None, zip_sales=Non
         "scenario": BASE_SCENARIO, "est": EST, "date": DATE, "channels": list(CHANNELS), "takers": list(TAKERS), "dists": list(DISTS), "distWords": [DIST_WORD[d] for d in DISTS], "natural": [CHANNELS.index(NATURAL[d]) for d in DISTS],
         "rule": [rules[d] for d in DISTS], "target": TARGET, "band": BAND, "whSettled": WH_SETTLED, "nationalTarget": NATIONAL_TARGET,
         "states": [{"id": s, "name": dash.STATE_NAME.get(s, s)} for s in state_ids], "keys": keys, "firm": {k: firm[k] for k in keys if k in firm},
-        "zips": zips, "nShape": len(drawn), "zst": zst, "ust": ust, "u": [u[d] for d in DISTS],
+        "zips": zips, "nShape": len(drawn), "zst": state, "ust": ust, "u": [u[d] for d in DISTS],
         "base": [[kix[k], role, [six[s] for s in sts if s in six]] for k, role, sts in base],
         "held": [intern(tuple(sorted(held[i]))) if i in held else -1 for i in range(len(zips))],
         "firms": list(FIRMS), "today": {f: {c: [intern(tuple(sorted(hold_ch[f][c][i]))) if i in hold_ch[f][c] else -1 for i in range(len(zips))] for c in CHANNELS} for f in FIRMS},
@@ -447,7 +448,7 @@ def core(folder, state_ids, shaped=None, results=None, sales=None, zip_sales=Non
         "oldCodes": [[c, next(o[1] for g in GROUPS if g[0] == "ca" for o in g[3] if o[0] == ca) + " + " + next(o[1] for g in GROUPS if g[0] == "tx" for o in g[3] if o[0] == tx)] for c, ca, tx in SCENARIO_CODES],
         "whHome": six.get(WH_HOME, -1), "optStates": sorted({six[x] for g in LEDGER_STATES.values() for x in g if x in six}),
         "sales": {"k": [kix[k] for k, _, _ in on_page], "z": [zix[z] for _, z, _ in on_page], "v": [v for _, _, v in on_page]},
-        "zsal": None if zip_sales is None else zip_channel_sales(zip_sales, zix, ust),
+        "zsal": None if zip_sales is None else zip_channel_sales(zip_sales, zix, sst),
         "sold": "".join(map(str, sold)) if any(k for k, _, _ in sales) else "",
         "salesOff": sum(v for k, _, v in sales if k) - sum(v for _, _, v in on_page),
         "salesNoKey": sum(v for k, _, v in sales if not k),
