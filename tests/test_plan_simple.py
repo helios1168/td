@@ -461,30 +461,35 @@ def test_every_decision_button_lands_on_its_tab_new_area_and_option():
 
 def test_a_persons_colours_are_the_steps_counts():
     """KEPT, GAINED, LOST by ownership, with or without $: for people of each tab, with and without an area, under two sets of choices, and in Current as in New, every ZIP on the map has the colour the page's data gives it (held today
-    at either company; owned under the choices), the legend's counts are plan_simple.js's steps (all their ZIPs, the ones with no shape too), and nobody else is coloured or labelled."""
+    at either company; owned under the choices; dark when it is shared, not yet split, and they are one of the people assigned in its state, held today or not), the legend's counts are plan_simple.js's steps (all their ZIPs, the ones
+    with no shape too), Lost being the table's and saying how many of them are now shared, and nobody else is coloured or labelled."""
     got = pages()
     if got is None:
         return
     P = page_.page_data(got[1])
     alt = {"ca": "A", "tx": "national", "wh": "compact", "n": "N1", "g": "G3"}
-    cases = [("NATIONAL", "R47", "", {}), ("NATIONAL", "R11", "", {}), ("NATIONAL", "R11", "NJ", {}), ("WH", "R131", "", {}), ("WH", "R131", "", alt), ("WH", "NEW-CA", "", {}), ("REGIONAL", "R108", "", {}), ("REGIONAL", "R105", "", {}), ("NATIONAL", "R105", "", alt), ("NATIONAL", "NEW-N", "CA", alt)]
+    cases = [("NATIONAL", "R47", "", {}), ("NATIONAL", "R11", "", {}), ("NATIONAL", "R11", "NJ", {}), ("WH", "R131", "", {}), ("WH", "R131", "", alt), ("WH", "NEW-CA", "", {}), ("REGIONAL", "R108", "", {}), ("REGIONAL", "R105", "", {}), ("NATIONAL", "R105", "", alt), ("NATIONAL", "NEW-N", "CA", alt), ("REGIONAL", "R58", "", {}), ("NATIONAL", "R95", "", {})]
     steps = []
     for i, (tab, key, area, ch) in enumerate(cases):
         h = "&".join([f"tab={tab}", f"sel={key}", *([f"area={area}"] if area else []), *(f"{g}={o}" for g, o in ch.items()), *(["mode=today"] if i % 2 else [])])
-        steps += [f"--hash={h}", "--dump=({col: window.planTest.col()[0].map((c) => ({'#4F00CA': 'K', '#42ACF6': 'G', '#EC602F': 'L'})[c] || (c ? '?' : '-')).join(''), legend: [...document.querySelectorAll('#legend .key')].map((e) => e.textContent), labels: window.planTest.labels()[0].length, hash: location.hash, dim: +document.body.dataset.dim, card: [...document.querySelectorAll('.pp > div:first-child tbody tr:last-child td')].map((c) => c.textContent)})"]
+        steps += [f"--hash={h}", "--dump=({col: window.planTest.col()[0].map((c) => ({'#4F00CA': 'K', '#42ACF6': 'G', '#EC602F': 'L', '#20113E': 'S'})[c] || (c ? '?' : '-')).join(''), legend: [...document.querySelectorAll('#legend .key')].map((e) => e.textContent), labels: window.planTest.labels()[0].length, hash: location.hash, dim: +document.body.dataset.dim, card: [...document.querySelectorAll('.pp > div:first-child tbody tr:last-child td')].map((c) => c.textContent)})"]
     seen = page_.in_chromium(got[1], *steps)
     ask = json.dumps([[P["channels"].index(t), P["keys"].index(k), a, c] for t, k, a, c in cases])
     eng = node_simple(f"""(() => {{ const E = makeEngine(P), S = makeSimple(P, E, {{label: String, dot: () => '', esc: String}}), base = E.run(E.defaults(), true);
-      return {ask}.map(([ci, k, a, c]) => {{ const now = E.run({{...E.defaults(), ...c}}), at = a ? (z) => P.zst[z] >= 0 && P.states[P.zst[z]].id === a : null; return {{own: [...now.own[ci]].map((o) => +(o === k)).join(''), zip: S.steps(now, base, k, ci, at).zip}}; }}); }})()""", P)
+      return {ask}.map(([ci, k, a, c]) => {{ const now = E.run({{...E.defaults(), ...c}}), at = a ? (z) => P.zst[z] >= 0 && P.states[P.zst[z]].id === a : null; return {{own: [...now.own[ci]].map((o, z) => o === k ? 1 : o === -3 && now.asg[ci][P.zst[z]].includes(k) ? 's' : 0).join(''), zip: S.steps(now, base, k, ci, at).zip}}; }}); }})()""", P)
+    split = []
     for (tab, key, area, _), page, e in zip(cases, seen, eng):
         k = P["keys"].index(key)
         held = [any(h >= 0 and k in P["sets"][h] for f in P["firms"] for h in [P["today"][f][tab][z]]) for z in range(len(P["zips"]))]
         inside = [s >= 0 and (not area or P["states"][s]["id"] == area) for s in P["zst"]]
-        want = "".join("-" if not i or not (h or o == "1") else "K" if h and o == "1" else "L" if h else "G" for i, h, o in zip(inside, held, e["own"]))
-        n = collections.Counter(want)
+        want = "".join("-" if not i or not h and o == "0" else "S" if o == "s" else "K" if h and o == "1" else "L" if h else "G" for i, h, o in zip(inside, held, e["own"]))
+        n, now_shared = collections.Counter(want), sum(h and w == "S" for h, w in zip(held, want))
+        split += [now_shared]
         assert f"sel={key}" in page["hash"] and page["col"] == want[:P["nShape"]] and page["dim"] == 0 and page["labels"] == 0, (tab, key, area, collections.Counter(page["col"]), n)
-        assert e["zip"][:5] == [n["K"] + n["L"], n["K"], n["G"], n["L"], n["K"] + n["G"]] and (sum(n[c] for c in "KGL") > 0) == (key != "R105" or tab != "NATIONAL"), (tab, key, area, n, e["zip"])       # (as a Texas national R105 has only ZIPs shared, not yet split: in no count)
-        assert page["legend"] == [f"{w}: {n[c]:,} {'ZIP' if n[c] == 1 else 'ZIPs'}" for w, c in (("Kept", "K"), ("Gained", "G"), ("Lost", "L"))], (page["legend"], n)
+        lost, zips = n["L"] + now_shared, lambda v: f"{v:,} {'ZIP' if v == 1 else 'ZIPs'}"
+        assert e["zip"][:5] == [n["K"] + lost, n["K"], n["G"], lost, n["K"] + n["G"]] and sum(n[c] for c in "KGLS") > 0, (tab, key, area, n, e["zip"])
+        assert (key, tab) != ("R105", "NATIONAL") or n["S"] > 1000 and n["K"] + n["G"] + lost == 0, n       # as a Texas national R105 has only ZIPs shared, not yet split: in no column, and on the map
+        assert page["legend"] == [f"Kept: {zips(n['K'])}", f"Gained: {zips(n['G'])}", f"Lost: {zips(lost)}" + (f", of which {now_shared:,} now shared" if now_shared else ""), *([f"Shared, not yet split: {zips(n['S'])}"] if n["S"] else [])], (page["legend"], n)
         assert page["card"][1:5] == [f"{v:,}" for v in e["zip"][:4]], (page["card"], e["zip"])
     assert 0 in split and max(split) > 0, split
 
@@ -578,7 +583,7 @@ def test_nothing_is_cut_off_at_three_sizes():
          " return {page: document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight, table: t.scrollWidth <= t.clientWidth, line: [...l.children].every((e) => Math.abs(box(e).top + box(e).bottom - box(l).top - box(l).bottom) < 6 && box(e).right <= innerWidth && box(e).bottom <= innerHeight),"
          " side: [...document.querySelectorAll('.dec > summary')].every((e) => box(e).bottom <= s.bottom && e.scrollWidth <= e.clientWidth), rows: [...document.querySelectorAll('.cmp tr[data-go]')].filter((r) => box(r).top >= b.top && box(r).bottom <= low + 1).length, all: document.querySelectorAll('.cmp tr[data-go]').length,"
          " total: !tot || low < b.bottom, cmp: box(document.querySelector('#cmp')).bottom <= box(l).top + 1, bar: [...document.querySelectorAll('.bar > *')].filter((e) => e.offsetParent && e.textContent).every((e) => box(e).right <= innerWidth && box(e).bottom <= box(document.querySelector('.bar')).bottom), who: window.planTest.labels()[0].map((x) => x.who)}; })()")
-    views = [f"tab={t}&mode={m}" for t in ("NATIONAL", "WH", "REGIONAL") for m in ("plan", "today")] + ["sel=R47", "tab=WH&sel=R131&wh=compact", "tab=REGIONAL&sel=R108"]
+    views = [f"tab={t}&mode={m}" for t in ("NATIONAL", "WH", "REGIONAL") for m in ("plan", "today")] + ["sel=R47", "tab=WH&sel=R131&wh=compact", "tab=REGIONAL&sel=R108", "sel=R86&tx=national"]       # (the last: the longest line, some of what they lost being shared)
     for size in ("1366x768", "1440x900", "1366x950"):
         for v, r in zip(views, page_.in_chromium(got[1], *[s for v in views for s in (f"--hash={v}", d)], size=size)):
             assert all(r[k] for k in ("page", "table", "line", "side", "total", "cmp", "bar")), (size, v, r)

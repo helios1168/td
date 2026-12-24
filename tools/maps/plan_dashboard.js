@@ -668,10 +668,10 @@ function goZip(z) {                             // the simple page: a ZIP's owne
   go(!who || who.startsWith('st:') || !S.area || inArea()(z) ? {sel: who} : {sel: who, area: ''});
 }
 const KEPT = '#4F00CA', GAINED = '#42ACF6', LOST = '#EC602F';
-let ONE = null;                                 // the simple page with a person selected: what they keep, gain or lose, ZIP by ZIP, with or without $ (as plan_simple.js's steps count them); else null
+let ONE = null;                                 // the simple page with a person selected: what they keep, gain or lose, or share with others, not yet split, ZIP by ZIP, with or without $ (as plan_simple.js's steps count them); else null
 function oneColour(k) {
   const ci = CI(), H = E.holdersOf('both', ci), own = NOW.own[ci], at = inArea();
-  return (z) => P.zst[z] < 0 || at && !at(z) ? null : (H[z] || []).includes(k) ? (own[z] === k ? KEPT : LOST) : own[z] === k ? GAINED : null;
+  return (z) => P.zst[z] < 0 || at && !at(z) ? null : own[z] === SHARED && ownsOrShares(z, ci, (x) => x === k) ? DARK : (H[z] || []).includes(k) ? (own[z] === k ? KEPT : LOST) : own[z] === k ? GAINED : null;
 }
 function zipColour(z, kind) {                   // the colour of a ZIP on the tab, or null (white: another channel covers it, or nothing to say)
   if (ONE) return ONE(z);
@@ -1209,8 +1209,8 @@ function renderSimple() {
   $('cmp').innerHTML = key === undefined
     ? `<header><h2>${where && where + ': '}${S.tab === 'WH' ? 'Wirehouse (WH)' : CH_TAB[S.tab]} wholesalers</h2><span class="sub">${isPlan() ? '' : 'Both companies. '}Click a name to see what they keep, gain and lose</span></header>${SIM.everyone(NOW, BASE, ci, at, S.mode)}`
     : `<header><h2>${esc(label(key))}</h2><span class="sub">${[CH_TAB[S.tab], esc(P.firm[name] || (/^NEW/.test(name) ? 'a seat with no name yet' : '')), where && where + ' only', NOW.per[ci].has(key) ? '' : 'no place in the plan'].filter(Boolean).join(' · ')}</span><button type="button" class="back" data-go="sel=">Back to everyone</button></header>${SIM.person(NOW, BASE, key, ci, at)}`;
-  const n = key === undefined ? null : SIM.steps(NOW, BASE, key, ci, at).zip, zips = (v) => `${int(v)} ${v === 1 ? 'ZIP' : 'ZIPs'}`;
-  $('legend').innerHTML = (n ? key_(KEPT, `Kept: ${zips(n[1])}`) + key_(GAINED, `Gained: ${zips(n[2])}`) + key_(LOST, `Lost: ${zips(n[3])}`)
+  const t = key === undefined ? null : SIM.steps(NOW, BASE, key, ci, at), zips = (v) => `${int(v)} ${v === 1 ? 'ZIP' : 'ZIPs'}`;
+  $('legend').innerHTML = (t ? key_(KEPT, `Kept: ${zips(t.zip[1])}`) + key_(GAINED, `Gained: ${zips(t.zip[2])}`) + key_(LOST, `Lost: ${zips(t.zip[3])}${t.sharedHeld ? `, of which ${int(t.sharedHeld)} now shared` : ''}`) + (t.sharedN ? key_(DARK, `Shared, not yet split: ${zips(t.sharedN)}`) : '')
     : key_('linear-gradient(90deg,#4F00CA,#42ACF6,#008368)', 'One colour per person') + (isPlan() ? key_(DARK, 'Shared, not yet split') + key_(ORANGE, 'Open') + key_('#fff', 'Another channel covers it, or no ZIP') : key_(DARK, 'Held by two or more') + key_('#fff', 'No one holds it, or no ZIP')))
     + `<span id="offmap">${OFF_NAMES}: ${money(P.offMap.reduce((a, o) => a + OFF_USD(o), 0))}, not on the map</span><button type="button" class="link" data-notes>About the numbers</button>`;
 }
