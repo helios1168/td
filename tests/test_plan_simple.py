@@ -954,7 +954,7 @@ def test_colour_by_sales_is_the_one_of_the_tabs_people_who_sold_the_most_there()
 def test_by_sales_the_overlaps_of_the_territory_view_are_hatched_and_the_legend_has_the_hatch():
     """Owner, 2026-12-28: "we also need to include the overlap color for the sales view and whatever color that ends up being or if it's hatched needs to be called out in a legend".  By Sales every ZIP keeps its colour and the ones the Territory view of the same
     tab and mode has dark are hatched on top: in Current held today by two or more of the people (CRBG or EQH alone narrows them as it does the territory, not on All), in New shared, not yet split; on All, in at least one channel.  Worked out here from the
-    page's data and against the Territory map's own colours, under two sets of choices.  The legend's key is drawn as the hatch and has the area's number of them (all its ZIPs, as the figure beside it), and there is no key with none.  Nothing is
+    page's data and against the Territory map's own colours, under two sets of choices.  The legend's key is drawn as the hatch and has the number of them drawn in the area (a building or a PO box has no shape, so no hatch: not counted), and there is no key with none.  Nothing is
     hatched by Territory or with a person selected.  The hover text of a hatched ZIP says who holds or shares it before who sold there."""
     got = pages()
     if got is None:
@@ -988,11 +988,12 @@ def test_by_sales_the_overlaps_of_the_territory_view_are_hatched_and_the_legend_
         assert sales["hatch"] == want and not any(terr["hatch"]), (v, sum(want), sum(sales["hatch"]), sum(terr["hatch"]))
         assert t == "ALL" or [int(x == "#20113E") for x in terr["col"]] == want, v
         assert "#20113E" not in sales["col"] and None not in sales["col"], v
-        n = counts[v] = sum((v, z) in who and P["zst"][z] >= 0 and (not a or P["states"][P["zst"][z]]["id"] == a) for z in range(len(P["zips"])))
-        key = "Hatched: " + ("shared, not yet split" if m == "plan" else "held by two or more" + (" in one channel" if t == "ALL" else "")) + f", {n:,} ZIPs"
+        n = counts[v] = sum((v, z) in who and P["zst"][z] >= 0 and (not a or P["states"][P["zst"][z]]["id"] == a) for z in range(P["nShape"]))
+        assert a or n == sum(sales["hatch"]), (v, n, sum(sales["hatch"]))
+        key = "Hatched: " + ("shared, not yet split" if m == "plan" else "held by two or more" + (" in one channel" if t == "ALL" else "")) + f", {n:,} ZIPs on the map"
         assert sales["keys"] == [["Colour: who sold the most there in 2025", False], ["None of them sold there", False], *([[key, True]] if n else [])], (v, n, sales["keys"])
     at = lambda t, f: counts[t, 0, "today", f, ""]
-    assert (at("NATIONAL", "both"), at("WH", "both"), at("REGIONAL", "both")) == (398, 0, 4823) and 0 < at("REGIONAL", "CRBG") < 4823 < at("ALL", "both") == at("ALL", "CRBG") <= 4823 + 398, counts
+    assert (at("NATIONAL", "both"), at("WH", "both"), at("REGIONAL", "both")) == (310, 0, 3923) and counts["REGIONAL", 1, "today", "both", "MI"] == 311 and 0 < at("REGIONAL", "CRBG") < 3923 < at("ALL", "both") == at("ALL", "CRBG") <= 3923 + 310, counts
     person, = page_.in_chromium(path, "--hash=tab=REGIONAL&mode=today&by=sales&sel=R108", d)
     assert not any(person["hatch"]) and not [k for k, _ in person["keys"] if "Hatched" in k], person["keys"]
     say = lambda ks: re.sub(", ([^,]*)$", r" and \1", ", ".join(names.get(P["keys"][k], P["keys"][k]).replace("Ann ", "") for k in ks))

@@ -1264,9 +1264,9 @@ function renderSimple() {
   const sold = () => {                           // Sales: the own $ of the tab's people in the area, and the ZIPs where one of them sold
     let usd = 0, n = 0, over = 0;
     for (const k of PLAN) if (onTab(k)) usd += E.salesToday(k, at);
-    for (let z = 0; z < NZ; z++) if (P.zst[z] >= 0 && (!at || at(z))) { n += topSeller(z) >= 0; over += overlaps(z, S.mode).length > 0; }
+    for (let z = 0; z < NZ; z++) if (P.zst[z] >= 0 && (!at || at(z))) { n += topSeller(z) >= 0; over += z < NSHAPE && overlaps(z, S.mode).length > 0; }       // (over: the hatched ZIPs, so only those with a shape)
     return key_('linear-gradient(90deg,#4F00CA,#42ACF6,#008368)', 'Colour: who sold the most there in 2025') + key_(SOLD[4][1], 'None of them sold there')
-      + (over ? key_(`url(${HATCH.toDataURL()}) 0 0/8px`, `Hatched: ${isPlan() ? 'shared, not yet split' : `held by two or more${ci < 0 ? ' in one channel' : ''}`}, ${zips(over)}`) : '') + `<span id="own-note" data-usd="${usd}" data-n="${n}">Their own 2025 sales${where && ' in ' + where}: ${SIM.acct(usd)}MM, in ${zips(n)}</span>`;
+      + (over ? key_(`url(${HATCH.toDataURL()}) 0 0/8px`, `Hatched: ${isPlan() ? 'shared, not yet split' : `held by two or more${ci < 0 ? ' in one channel' : ''}`}, ${zips(over)} on the map`) : '') + `<span id="own-note" data-usd="${usd}" data-n="${n}">Their own 2025 sales${where && ' in ' + where}: ${SIM.acct(usd)}MM, in ${zips(n)}</span>`;
   };
   $('legend').innerHTML = (S.by && !t ? sold() : ci < 0 ? CLASSES.map(([n, c, w]) => key_(c, `${n}: ${w}`)).join('') + key_(DARK, 'Shared, not yet split') + key_('#fff', 'No opportunity, or no ZIP') : t ? key_(KEPT, `Kept: ${zips(t.zip[1])}`) + key_(GAINED, `Gained: ${zips(t.zip[2])}`) + key_(LOST, `Lost: ${zips(t.zip[3])}${t.sharedHeld ? `, of which ${int(t.sharedHeld)} now shared` : ''}`) + (t.sharedN ? key_(DARK, `Shared, not yet split: ${zips(t.sharedN)}`) : '')
     : key_('linear-gradient(90deg,#4F00CA,#42ACF6,#008368)', 'One colour per person') + (isPlan() ? key_(DARK, 'Shared, not yet split') + key_(ORANGE, 'Open') + key_('#fff', 'No opportunity in this channel, or no ZIP') : key_(DARK, 'Held by two or more') + key_('#fff', `No one ${S.firm === 'both' ? '' : `of ${S.firm} `}in the plan holds it, or no ZIP`)))
