@@ -11,11 +11,18 @@ body.simple #side-body,
 body.simple #names-note,
 body.simple .foot,
 body.simple #rule { display: none !important; }
-body.simple .bar input { width: 190px; }
-body.simple .choices { align-items: flex-end; gap: 6px 8px; padding: 6px 16px 8px; border-bottom-color: var(--line); }
-body.simple .choices label.ctl { max-width: 220px; }
-body.simple .choices label.ctl select { font-size: 12px; padding: 0 8px; }
-body.simple .choices [data-reset] { height: 30px; margin: 0; }
+/* the bar: every control of the view, each 30 px high under its label; no button is bold when lit, so nothing moves */
+body.simple .bar { gap: 6px 14px; }
+body.simple .bar .choices { padding: 0; border: 0; background: none; color: var(--ink); }
+body.simple .bar input { width: 170px; }
+body.simple .bar .seg button { font-size: 13px; font-weight: 400; padding: 3px 10px; }
+body.simple .bar .seg button:disabled { background: none; cursor: default; }
+body.simple .bar .ctl:has(.seg :disabled) { opacity: .4; }
+body.simple .bar .ctl[hidden] { display: none; }
+body.simple #mode { margin-left: 0; }
+body.simple .bar .find { margin-left: auto; }
+body.simple .left { grid-template-rows: minmax(0, 1fr) auto; }
+body.simple [data-reset] { font-size: 12px; margin-bottom: 8px; }
 body.simple main { grid-template-columns: minmax(0, 1fr) 300px; }
 body.simple .side { padding: 14px 16px; }
 body.simple .decide { border: 0; padding: 0; margin: 0; }
@@ -25,7 +32,7 @@ body.simple .dec > summary { font-size: 14px; }
 body.simple .dec .now { margin-top: 2px; white-space: normal; }
 body.simple .opt { font-size: 13px; padding: 7px 11px; margin-top: 6px; }
 body.simple .legend { border-top: 1px solid var(--line); padding: 7px 16px; color: var(--ink-2); }
-body.simple #offmap { margin-left: auto; }
+body.simple .legend .end { margin-left: auto; display: inline-flex; gap: 20px; }
 body.simple .legend .link { margin-left: 0; }
 body.simple .cmp { height: auto; max-height: 41vh; padding: 8px 8px 0 16px; }
 body.simple .cmp h2 { font-size: 17px; color: var(--violet); }
@@ -66,9 +73,11 @@ body.simple .proto { background: #FA9454; color: #20113E; border-radius: 999px; 
 @media (min-width: 1101px) and (max-width: 1365px) {
   body.simple main { grid-template-columns: minmax(0, 1fr) 340px; }
   body.simple .left { display: contents; }
-  body.simple main { grid-template-rows: auto minmax(0, 1fr) auto; }
-  body.simple .choices, body.simple .cmp { grid-column: 1 / -1; }
-  body.simple .side { grid-area: 2 / 2; }
+  body.simple main { grid-template-rows: minmax(0, 1fr) auto; }
+  body.simple .bar { gap: 6px 10px; }
+  body.simple .bar .seg button { padding: 3px 8px; }
+  body.simple .cmp { grid-column: 1 / -1; }
+  body.simple .side { grid-area: 1 / 2; }
 }
 /* a narrow window (plan_dashboard.css stacks the page there): the bottom line goes after the page, not over it, and stays in view */
 @media (max-width: 1100px) {
