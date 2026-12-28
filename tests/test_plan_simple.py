@@ -929,7 +929,7 @@ GREY = "#DAD8DF"
 
 def test_colour_by_sales_is_the_one_of_the_tabs_people_who_sold_the_most_there():
     """Owner, 2026-12-24: "the maps should always be colored by person - not company".  Colour by: Territory | Sales.  Sales: each ZIP drawn has the colour of the one of the tab's people (a role there under the choices, or ZIPs held there today) with the
-    most own 2025 sales in it, light grey where none of them sold; worked out here from the page's data, on every tab, under two sets of choices.  Current and New are one map; in Current CRBG and EQH narrow the people; on All it is everybody, each in
+    most own 2025 sales in it, light grey where none of them sold; worked out here from the page's data, on every tab, under two sets of choices.  Current and New have the same colours; in Current CRBG and EQH narrow the people; on All it is everybody, each in
     the colour of their own tab.  The legend's $ are the sum of `sales` over those people and the area's ZIPs, to the cent, and its ZIPs the ones with a colour, the ones with no shape too."""
     got = pages()
     if got is None:
@@ -954,13 +954,92 @@ def test_colour_by_sales_is_the_one_of_the_tabs_people_who_sold_the_most_there()
         in_ = lambda z: P["zst"][z] >= 0 and (not a or P["states"][P["zst"][z]]["id"] == a)
         usd = sum(x for k, z, x in zip(*P["sales"].values()) if k in who and in_(z))
         assert abs(v["usd"] - usd) < 0.005 and v["n"] == sum(map(in_, top)) > 0 and usd > 0, (t, c, m, f, a, v["usd"], usd, v["n"])
-        assert v["keys"] == ["Colour: who sold the most there in 2025", "None of them sold there"] and v["note"] == f"Their own 2025 sales{ {'': '', 'MI': ' in Michigan', 'CA': ' in California'}[a]}: ${usd / 1e6:,.2f}MM, in {v['n']:,} ZIP{'s' if v['n'] > 1 else ''}", (v["keys"], v["note"])
+        assert v["keys"][:2] == ["Colour: who sold the most there in 2025", "None of them sold there"] and all(k.startswith("Hatched: ") for k in v["keys"][2:]) and v["note"] == f"Their own 2025 sales{ {'': '', 'MI': ' in Michigan', 'CA': ' in California'}[a]}: ${usd / 1e6:,.2f}MM, in {v['n']:,} ZIP{'s' if v['n'] > 1 else ''}", (v["keys"], v["note"])
         assert v["by"] == "Colour byTerritorySales" and v["on"] == "Sales" and "by=sales" in v["hash"], v["by"]
         most = collections.Counter((k, P["zst"][z]) for z, k in top.items() if z < P["nShape"] and in_(z))        # the names on the map are of people whose colour is on five ZIPs of a state at least, once each
         assert len(v["who"]) == len(set(v["who"])) and set(v["who"]) <= {P["keys"][k] for (k, _), n in most.items() if n >= 5} and (not v["who"] if t == "ALL" else a or v["who"]), (t, c, m, f, a, v["who"])
         maps.setdefault((t, c, f, a), []).append(v["col"])
-    assert all(len({tuple(c) for c in cs}) == 1 for cs in maps.values()) and sum(len(cs) == 2 for cs in maps.values()) == 8, "Current and New are the same map"
+    assert all(len({tuple(c) for c in cs}) == 1 for cs in maps.values()) and sum(len(cs) == 2 for cs in maps.values()) == 8, "Current and New have the same colours"
     assert all(maps[t, 0, "both", ""][0] != maps[t, 0, "EQH", "MI"][0] for t in CH) and not {"#EC602F", "#20113E", None} & {c for v in seen for c in v["col"]}
+
+
+def test_by_sales_the_overlaps_of_the_territory_view_are_hatched_and_the_legend_has_the_hatch():
+    """Owner, 2026-12-28: "we also need to include the overlap color for the sales view and whatever color that ends up being or if it's hatched needs to be called out in a legend".  By Sales every ZIP keeps its colour and the ones the Territory view of the same
+    tab and mode has dark are hatched on top: in Current held today by two or more of the people (CRBG or EQH alone narrows them as it does the territory, not on All), in New shared, not yet split; on All, in at least one channel.  Worked out here from the
+    page's data and against the Territory map's own colours, under two sets of choices.  The legend's key is drawn as the hatch and has the area's number of them (all its ZIPs, as the figure beside it), and there is no key with none.  Nothing is
+    hatched by Territory or with a person selected.  The hover text of a hatched ZIP says who holds or shares it before who sold there."""
+    got = pages()
+    if got is None:
+        return
+    _, path, names, _ = got
+    P = page_.page_data(path)
+    CH, alt = P["channels"], {"ca": "Bprime", "tx": "national", "wh": "compact", "n": "N1", "g": "G2"}
+    own, asg = node_simple("(() => { const E = makeEngine(P), rs = [{}, %s].map((c) => E.run({...E.defaults(), ...c})); return [rs.map((r) => r.own.map((a) => [...a])), rs.map((r) => r.asg)]; })()" % json.dumps(alt), P)
+    d = ("--dump=({col: window.planTest.col()[0], hatch: window.planTest.hatch(), keys: [...document.querySelectorAll('#legend .key')].map((e) => [e.textContent, e.querySelector('.sw').style.background.includes('url(\"data:image/png')])})")
+    link = "&".join(f"{g}={o}" for g, o in alt.items())
+    views = [(t, c, m, f, a) for t in (*CH, "ALL") for c, m, f, a in ((0, "today", "both", ""), (0, "today", "CRBG", ""), (0, "today", "EQH", "MI"), (0, "plan", "both", ""), (0, "plan", "EQH", "TX"), (1, "plan", "both", ""), (1, "today", "both", "MI"))]
+    hash_ = lambda t, c, m, f, a, by: "--hash=" + "&".join([f"tab={t}&mode={m}&firm={f}", *([f"area={a}"] if a else []), *([link] if c else []), *(["by=sales"] if by else [])])
+    seen = page_.in_chromium(path, *[s for v in views for by in (0, 1) for s in (hash_(*v, by), d)])
+    who = {}                                                    # (view, ZIP) -> [(channel, its people)]
+    for v in views:
+        t, c, m, f, a = v
+        for z in range(len(P["zips"])):
+            for ci, ch in enumerate(CH):
+                if t not in (ch, "ALL"):
+                    continue
+                if m == "today":
+                    k = {k for x in P["firms"] if f in ("both", x) or t == "ALL" for h in [P["today"][x][ch][z]] if h >= 0 for k in P["sets"][h]} & set(P["inPlan"])
+                else:
+                    k = set(asg[c][ci][P["zst"][z]]) if own[c][ci][z] == -3 else ()
+                if len(k) > 1:
+                    who.setdefault((v, z), []).append((ch, sorted(k)))
+    counts = {}
+    for i, v in enumerate(views):
+        (t, c, m, f, a), terr, sales = v, seen[2 * i], seen[2 * i + 1]
+        want = [int((v, z) in who) for z in range(P["nShape"])]
+        assert sales["hatch"] == want and not any(terr["hatch"]), (v, sum(want), sum(sales["hatch"]), sum(terr["hatch"]))
+        assert t == "ALL" or [int(x == "#20113E") for x in terr["col"]] == want, v
+        assert "#20113E" not in sales["col"] and None not in sales["col"], v
+        n = counts[v] = sum((v, z) in who and P["zst"][z] >= 0 and (not a or P["states"][P["zst"][z]]["id"] == a) for z in range(len(P["zips"])))
+        key = "Hatched: " + ("shared, not yet split" if m == "plan" else "held by two or more" + (" in one channel" if t == "ALL" else "")) + f", {n:,} ZIPs"
+        assert sales["keys"] == [["Colour: who sold the most there in 2025", False], ["None of them sold there", False], *([[key, True]] if n else [])], (v, n, sales["keys"])
+    at = lambda t, f: counts[t, 0, "today", f, ""]
+    assert (at("NATIONAL", "both"), at("WH", "both"), at("REGIONAL", "both")) == (398, 0, 4823) and 0 < at("REGIONAL", "CRBG") < 4823 < at("ALL", "both") == at("ALL", "CRBG") <= 4823 + 398, counts
+    person, = page_.in_chromium(path, "--hash=tab=REGIONAL&mode=today&by=sales&sel=R108", d)
+    assert not any(person["hatch"]) and not [k for k, _ in person["keys"] if "Hatched" in k], person["keys"]
+    say = lambda ks: re.sub(", ([^,]*)$", r" and \1", ", ".join(names.get(P["keys"][k], P["keys"][k]).replace("Ann ", "") for k in ks))
+    word = {"NATIONAL": "National", "WH": "WH", "REGIONAL": "Regional"}
+    some = {v: sorted({(len(x), *(len(k) for _, k in x)): z for (w, z), x in who.items() if w == v and z < P["nShape"]}.values()) for v in views if v[0] != "WH"}
+    plain = {v: next(z for z in range(P["nShape"]) if (v, z) not in who) for v in some}
+    tips = page_.in_chromium(path, *[s for v, zs in some.items() for s in (hash_(*v, 1), "--dump=%s.map((z) => window.planTest.tip(z))" % json.dumps(zs + [plain[v]]))])
+    most = 0
+    for (v, zs), tip in zip(some.items(), tips):
+        for z, text in zip(zs, tip):
+            most, line = max(most, len(who[v, z])), "; ".join(say(ks) + (f" ({word[ch]})" if v[0] == "ALL" else "") for ch, ks in who[v, z])
+            assert text.split("</h3>")[1].startswith(f"<p>{'Held by ' if v[2] == 'today' else 'Shared, not yet split: '}{line}</p><p>"), (v, P["zips"][z], text, line)
+        assert "Held by" not in tip[-1] and "hared" not in tip[-1], (v, tip[-1])
+    assert sum(map(len, some.values())) > 20, some
+
+
+def test_the_hatch_is_drawn_dark_lines_with_the_zips_colour_between_them():
+    """The picture itself.  Mena, Arkansas (71953), where none of the people sold: by Sales, Regional, Current it is held by two, so 24 x 24 px of it have the hatch's dark and the grey between the lines; in New it is one person's: grey only."""
+    got = pages()
+    if got is None:
+        return
+    from PIL import Image
+    P, pt = page_.page_data(got[1]), [-94.0983, 34.5585]
+    z = P["zips"].index("71953")
+    node, shot = page_.chromium()
+    for mode, dark in (("today", True), ("plan", False)):
+        with tempfile.TemporaryDirectory() as tmp:
+            png = os.path.join(tmp, "map.png")
+            r = subprocess.run([node, shot, f"{got[1]}#tab=REGIONAL&by=sales&area=AR&mode={mode}", png, "--size=1366x950", f"--dump=[window.planTest.at({pt}), window.planTest.hatch()[{z}], window.planTest.col()[0][{z}]]"], capture_output=True, text=True, timeout=300)
+            assert r.returncode == 0, r.stdout + r.stderr
+            (x, y), hatch, col = json.loads(next(line[6:] for line in r.stdout.splitlines() if line.startswith("dump: ")))
+            seen = collections.Counter(Image.open(png).convert("RGB").crop((round(x) - 12, round(y) - 12, round(x) + 12, round(y) + 12)).get_flattened_data())
+        grey = sum(n for c, n in seen.items() if max(abs(a - b) for a, b in zip(c, (0xDA, 0xD8, 0xDF))) < 12)
+        inky = sum(n for c, n in seen.items() if sum(c) < 3 * 110)
+        assert hatch == dark and col == GREY and (60 < inky < 300 and grey > 100 if dark else inky == 0 and grey > 500), (mode, hatch, col, inky, grey, seen.most_common(4))
 
 
 def test_the_sales_switch_and_what_the_hover_text_says_in_sales_and_in_current():
@@ -1150,7 +1229,7 @@ def test_clicks_and_find_go_to_a_state_a_person_and_back():
 
 
 def test_nothing_is_cut_off_at_any_size():
-    """1366x768, 1440x900, 1366x950 and 1366x1024, on every tab, New and Current, and a person: no sideways scrolling of the page or the tables, the bottom line is one line (on All two at most), whole and in the window, the seven questions are on
+    """1366x768, 1440x900, 1366x950 and 1366x1024, on every tab, New and Current, and a person: no sideways scrolling of the page or the tables, the bottom line is one line (on All and by Sales, which has the hatch's key too, two at most), whole and in the window, the seven questions are on
     screen, the total row is in view and at 1440x900 at least six people with it, and every person with ZIPs of an area as big as Texas has one name on the map at most.  The bar, with every control of the view, is one line and never scrolls sideways,
     and the map is 330 px high at least (it was 260 with a row of lists over it).  1210x834: the same, but the questions scroll beside the map; the table is as wide as the page.  834x1210: the page scrolls down, never sideways, the bar wraps, the legend stays in view."""
     got = pages()
@@ -1167,7 +1246,7 @@ def test_nothing_is_cut_off_at_any_size():
     for size in ("1366x768", "1440x900", "1366x950", "1366x1024", "1210x834"):
         for v, r in zip(views, page_.in_chromium(got[1], *[s for v in views for s in (f"--hash={v}", d)], size=size)):
             all_, small = "tab=ALL" in v, size in ("1366x768", "1210x834")
-            assert all(r[k] for k in ("page", "table", "inside" if all_ else "line", *(["side"] if size != "1210x834" else []), "total", "cmp", "bar")) and row(r, 1) and r["map"] >= 330, (size, v, r)
+            assert all(r[k] for k in ("page", "table", "inside" if all_ or "by=sales" in v else "line", *(["side"] if size != "1210x834" else []), "total", "cmp", "bar")) and row(r, 1) and r["map"] >= 330, (size, v, r)
             assert "sel=" in v or r["rows"] >= min(r["all"], 5 if small else 6), (size, v, r["rows"], r["all"])
             assert len(r["who"]) == len(set(r["who"])) and None not in r["who"] and ("sel=" in v or (len(r["who"]) == 0 if all_ else len(r["who"]) >= 4)), (size, v, r["who"])
     for v, r in zip(views, page_.in_chromium(got[1], *[s for v in views for s in (f"--hash={v}", d)], size="834x1210")):
@@ -1189,7 +1268,7 @@ def test_about_the_numbers_has_every_dollar_and_the_caveats():
         assert v["open"] and round(v["opp"] * 100) == round(total * 100) == 4822609817041 and round(v["sal"] * 100) == round(sum(x for *_, x in got[3]) * 100), (v["opp"], v["sal"])
         for w in ("Sales with no known firm type: in no channel$0.00$1.00", "ZIPs with no state on record: in no channel$0.00$2.00", "Hawaii: not on the map, in no other number$369.81$50.80", "a wirehouse dollar goes to WH only if its ZIP is inside a WH territory", "New less Current",
                   "all 2025 sales in the ZIPs, whoever sold them, put in this channel by the same rule, so two people who share a ZIP both have them. Own sales are the person's own 2025 sales there, of every firm type", "MADE UP, not real sales, excluding FIXED", "National and regional: $1.25B of opportunity each", "within 15% of the target", "CRBG estimate", "run_2026-12-08", "plans of 2026-12-08", "A ZIP held by two people counts in full for each",
-                  "share it inside the company only", "Only the people in the plan, under any option on this page, are on the map and in the tables; other people hold ZIPs today too", "Gained fromOnly people in the plan are named; a line under the list says how many of the ZIPs they hold are also held today by people not in the plan.", "and in Current when no one in the plan holds it, or, with one company chosen, no one of that company in the plan.", "Colour by Sales shows, ZIP by ZIP, which of the people on the tab sold the most there in 2025", "These sales have no channel, so it is the same map in Current and in New", "open in any channel, else shared, else transition, else contested, else uncontested", "A ZIP can be in several channels, so the Total has no ZIP count", "no set of 12 reached $0.85B each", "Map library licence", "Hawaii and Puerto Rico are in no one's $ here"):
+                  "share it inside the company only", "Only the people in the plan, under any option on this page, are on the map and in the tables; other people hold ZIPs today too", "Gained fromOnly people in the plan are named; a line under the list says how many of the ZIPs they hold are also held today by people not in the plan.", "and in Current when no one in the plan holds it, or, with one company chosen, no one of that company in the plan.", "Colour by Sales shows, ZIP by ZIP, which of the people on the tab sold the most there in 2025", "These sales have no channel, so the colours are the same in Current and in New. The hatch is not: it marks the overlaps, in Current the ZIPs that two or more of these people hold today, in New the ones shared and not yet split (on All, in at least one channel).", "open in any channel, else shared, else transition, else contested, else uncontested", "A ZIP can be in several channels, so the Total has no ZIP count", "no set of 12 reached $0.85B each", "Map library licence", "Hawaii and Puerto Rico are in no one's $ here"):
             assert w in v["text"], w
     assert "is outside the WH territories: it is with regional, or open" in compact["text"] and shut == {"open": False, "hash": "#tab=WH&tx=national&wh=compact"}, shut
     with tempfile.TemporaryDirectory() as tmp:

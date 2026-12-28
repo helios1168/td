@@ -32,7 +32,7 @@ body.simple .dec > summary { font-size: 14px; }
 body.simple .dec .now { margin-top: 2px; white-space: normal; }
 body.simple .opt { font-size: 13px; padding: 7px 11px; margin-top: 6px; }
 body.simple .legend { border-top: 1px solid var(--line); padding: 7px 16px; color: var(--ink-2); }
-body.simple #offmap { margin-left: auto; }
+body.simple .legend .end { margin-left: auto; display: inline-flex; gap: 20px; }
 body.simple .legend .link { margin-left: 0; }
 body.simple .cmp { height: auto; max-height: 41vh; padding: 8px 8px 0 16px; }
 body.simple .cmp h2 { font-size: 17px; color: var(--violet); }
