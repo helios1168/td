@@ -13,11 +13,9 @@ function makeSimple(P, E, ui) {
   }
   // ZIP counts: thousands separators, a negative in parentheses (the Net column's ZIPs).
   const cnt = (v) => (v < 0 ? `(${Math.round(-v).toLocaleString('en-US')})` : Math.round(v).toLocaleString('en-US'));
-  // Sales exist only when the engine has them: never 0 in place of missing sales.
-  const salOk = (now, base) => !!(now && base && now.sal && base.sal);
-
-  const missing = (hasSal) => hasSal && E.HAS_SALES ? '' : `<p class="notes">${hasSal ? 'Own sales' : 'Sales by channel'} are not in this file yet: run scenario_maps.ps1 -All</p>`;
+  // Sales in the table and the card are the person's own (owner, 2026-12-28: "sales that wholesaler made in that zip, we don't need to see sales made by other wholesalers"); never 0 in place of missing sales
   const NO_OWN = E.HAS_SALES ? '–' : 'n/a';     // own sales of nobody: a seat with no name yet, or a file with no sales by seller
+  const NO_SALES = E.HAS_SALES ? '' : '<p class="notes">This file has no sales by seller: n/a is not 0.</p>';
 
   // What happens to a person's (k) channel (ci) between today (base) and the plan (now), over the area (inArea(z), or null).
   // had: the channel's today holders include k; has: k owns the ZIP under the plan.  a = today's channel $ there (open seats
@@ -30,11 +28,10 @@ function makeSimple(P, E, ui) {
   // have no channel, so a kept ZIP has the same $ in Current and New), null for a seat with no name yet and with no sales by seller.
   function steps(now, base, k, ci, inArea) {
     const H = E.holdersOf('both', ci);
-    const o = [0, 0, 0, 0, 0], s = [0, 0, 0, 0, 0], n = [0, 0, 0, 0, 0], w = [0, 0, 0, 0, 0];
+    const o = [0, 0, 0, 0, 0], n = [0, 0, 0, 0, 0], w = [0, 0, 0, 0, 0];
     const mine = E.HAS_SALES && !/^NEW/.test(P.keys[k]) ? E.ownSales(k) : null;
     const from = new Map(), to = new Map();
     let shared = 0, sharedN = 0, sharedHeld = 0, mixed = 0;
-    const hasSal = salOk(now, base);
     const put = (m, who, usd, zips) => {
       let r = m.get(who);
       if (!r) { r = {who, n: 0, usd: 0}; m.set(who, r); }
@@ -68,45 +65,37 @@ function makeSimple(P, E, ui) {
         const v = mine.get(z) || 0;
         w[0] += had ? v : 0; w[4] += has ? v : 0; w[had && has ? 1 : has ? 2 : 3] += v;
       }
-      if (hasSal) {
-        const sa = had ? base.sal[ci][z] + (base.salOpen ? base.salOpen[ci][z] : 0) : 0;
-        const sb = has ? now.sal[ci][z] : 0;
-        s[0] += sa; s[4] += sb;
-        if (had && has) { const sk = Math.min(sa, sb); s[1] += sk; s[2] += sb - sk; s[3] += sa - sk; }
-        else if (has) s[2] += sb;
-        else s[3] += sa;
-      }
     }
     const net = (v) => [...v, v[4] - v[0]];
     const rows = (m) => [...m.values()].sort((a, b) => b.usd - a.usd || b.n - a.n || String(a.who).localeCompare(String(b.who)));
-    return {opp: net(o), sal: hasSal ? net(s) : null, own: mine ? net(w) : null, zip: net(n), from: rows(from), to: rows(to), shared, sharedN, sharedHeld, mixed};
+    return {opp: net(o), own: mine ? net(w) : null, zip: net(n), from: rows(from), to: rows(to), shared, sharedN, sharedHeld, mixed};
   }
 
   // The everyone table: every person with a role in the plan (now.per[ci]) who has $ or ZIPs there, sorted by New (mode 'plan')
   // or Current (mode 'today'), and a Total row.
   // ci -1 is All: each channel's rows under their subtotal (there with no row too), then the $ of the three; a ZIP can be in several channels, so no ZIP total.
   function everyone(now, base, ci, inArea, mode) {
-    const hasSal = salOk(now, base), all = ci < 0, col = mode === 'today' ? 0 : 4;
-    const zero = () => ({opp: [0, 0, 0, 0, 0, 0], sal: hasSal ? [0, 0, 0, 0, 0, 0] : null, own: null, zip: [0, 0, 0, 0, 0, 0]});       // own: null until a row has some (a group of seats with no name yet has none)
+    const all = ci < 0, col = mode === 'today' ? 0 : 4;
+    const zero = () => ({opp: [0, 0, 0, 0, 0, 0], own: null, zip: [0, 0, 0, 0, 0, 0]});       // own: null until a row has some (a group of seats with no name yet has none)
     const add = (dst, t) => { if (t.own) dst.own ||= [0, 0, 0, 0, 0, 0]; for (const f in dst) if (dst[f] && t[f]) t[f].forEach((v, i) => { dst[f][i] += v; }); };
-    const numCells = (v, f) => HDR.map((_, i) => `<td class="${i === 0 ? 'b' : i === 5 ? 'net' : ''}">${v && f ? f(v[i]) : 'n/a'}</td>`).join('');
+    const numCells = (v) => HDR.map((_, i) => `<td class="${i === 0 ? 'b' : i === 5 ? 'net' : ''}">${v ? acct(v[i]) : NO_OWN}</td>`).join('');
     const zipCells = (v) => `<td class="b">${cnt(v.zip[0])}</td><td>${cnt(v.zip[4])}</td>`;
-    const numbers = (t) => numCells(t.opp, acct) + numCells(t.sal, acct) + [0, 4].map((i) => `<td class="${i ? '' : 'b'}">${t.own ? acct(t.own[i]) : NO_OWN}</td>`).join('');
+    const numbers = (t) => numCells(t.opp) + numCells(t.own);
     const row = (c, {k, t}) => {
       const go = `${all ? `tab=${P.channels[c]}&` : ''}sel=${esc(P.keys[k])}`;
       return `<tr data-go="${go}"><td class="l"><button class="who" data-go="${go}">${dot(k, c)}${esc(label(k))}</button></td>${zipCells(t)}${numbers(t)}</tr>`;
     };
     const sum = (cls, name, t, zips) => `<tr class="${cls}"><td class="l">${name}</td>${zips}${numbers(t)}</tr>`;
     const sixHead = HDR.map((h, i) => `<th class="${i === 0 ? 'b' : ''}">${h}</th>`).join('');
-    const thead = `<tr class="g"><th></th><th class="b" colspan="2">ZIPs</th><th class="b" colspan="6">Opportunity $MM</th><th class="b" colspan="6">Sales in their ZIPs $MM</th><th class="b" colspan="2">Own sales $MM</th></tr>`
-      + `<tr class="h"><th class="l">Person</th><th class="b">Current</th><th>New</th>${sixHead}${sixHead}<th class="b">Current</th><th>New</th></tr>`;
+    const thead = `<tr class="g"><th></th><th class="b" colspan="2">ZIPs</th><th class="b" colspan="6">Opportunity $MM</th><th class="b" colspan="6">Sales $MM</th></tr>`
+      + `<tr class="h"><th class="l">Person</th><th class="b">Current</th><th>New</th>${sixHead}${sixHead}</tr>`;
     const T = zero();
     let body = '', shared = 0, open = 0;       // shared, open: the plan's $ that is in no row's New: with the New total it is all there is here
     for (const c of all ? P.channels.keys() : [ci]) {
       const rows = [], S = zero();
       for (const k of now.per[c].keys()) {
         const t = steps(now, base, k, c, inArea);
-        if (t.zip[0] || t.zip[4] || t.opp[0] || t.opp[4] || t.shared || (t.sal && (t.sal[0] || t.sal[4]))) rows.push({k, t});
+        if (t.zip[0] || t.zip[4] || t.opp[0] || t.opp[4] || t.shared) rows.push({k, t});
       }
       rows.sort((a, b) => b.t.opp[col] - a.t.opp[col] || a.k - b.k);
       for (const r of rows) add(S, r.t);
@@ -119,15 +108,15 @@ function makeSimple(P, E, ui) {
       }
     }
     const note = `Current counts a ZIP held by two people for each.${all ? ' A ZIP can be in several channels, so the Total has no ZIP count.' : ''}${shared || open ? ` In no one's New: ${[shared && `shared, not yet split ${acct(shared)}MM`, open && `open ${acct(open)}MM`].filter(Boolean).join('; ')}.` : ''}`;
-    return `<div class="tscroll"><table class="pdf"><thead>${thead}</thead><tbody>${body}${sum('t', 'Total', T, all ? '<td class="b"></td><td></td>' : zipCells(T))}</tbody></table></div>${missing(hasSal)}<p class="notes">${note}</p>`;
+    return `<div class="tscroll"><table class="pdf"><thead>${thead}</thead><tbody>${body}${sum('t', 'Total', T, all ? '<td class="b"></td><td></td>' : zipCells(T))}</tbody></table></div>${NO_SALES || `<p class="notes" style="padding: 0; margin-bottom: -6px">Sales are each person's own 2025 sales in the ZIPs; sales others made there are not shown.</p>`}<p class="notes">${note}</p>`;
   }
 
-  // The person card: Opportunity and Sales Impact (Opportunity, Sales in their ZIPs, Own sales, ZIPs), Gained from and Lost to (top 6, then "and N more: $X"),
+  // The person card: Opportunity and Sales Impact (Opportunity, Sales, ZIPs), Gained from and Lost to (top 6, then "and N more: $X"),
   // under Gained from how many of its ZIPs people not in the plan hold today too, and under the impact table `more` (the page's line, ready-made HTML) and the shared dollars, and the own sales in ZIPs they do not hold today on the tab, when they are not 0.
   function person(now, base, k, ci, inArea, more = '') {
     const t = steps(now, base, k, ci, inArea);
-    const cells = (v, f, none) => HDR.map((_, i) => `<td class="${i === 5 ? 'b net' : ''}">${v ? f(v[i]) : none}</td>`).join('');
-    const tr = (name, v, f, none = 'n/a') => `<tr><td class="l">${name}</td>${cells(v, f, none)}</tr>`;
+    const cells = (v, f) => HDR.map((_, i) => `<td class="${i === 5 ? 'b net' : ''}">${v ? f(v[i]) : NO_OWN}</td>`).join('');
+    const tr = (name, v, f) => `<tr><td class="l">${name}</td>${cells(v, f)}</tr>`;
     const head = `<thead><tr class="h"><th class="l">$MM</th>${HDR.map((h, i) => `<th class="${i === 5 ? 'b' : ''}">${h}</th>`).join('')}</tr></thead>`;
     const shared = t.shared !== 0 ? `<p class="notes">${acct(t.shared)}MM of opportunity in ${cnt(t.sharedN)} ${t.sharedN === 1 ? 'ZIP' : 'ZIPs'} is shared with others and not yet split, so it is not in New</p>` : '';
     const apart = t.own ? E.salesToday(k, inArea) - t.own[0] : 0;       // their own sales here outside the ZIPs they hold today in the channel
@@ -140,7 +129,7 @@ function makeSimple(P, E, ui) {
         : '<tr><td class="l">None</td><td></td><td></td></tr>';
       return `<div><h3>${title}</h3><table class="pdf"><thead><tr class="h"><th class="l">Person</th><th>ZIPs</th><th>Opp $MM</th></tr></thead><tbody>${body}</tbody></table>${more}${under}</div>`;
     };
-    return `<div class="tscroll"><div class="pp"><div><h3>Opportunity and Sales Impact</h3><table class="pdf">${head}<tbody>${tr('Opportunity', t.opp, acct)}${tr('Sales in their ZIPs', t.sal, acct)}${tr('Own sales', t.own, acct, NO_OWN)}${tr('ZIPs', t.zip, cnt)}</tbody></table>${more}${shared}${elsewhere}${missing(t.sal !== null)}</div>${list('Gained from', t.from, also)}${list('Lost to', t.to)}</div></div>`;
+    return `<div class="tscroll"><div class="pp"><div><h3>Opportunity and Sales Impact</h3><table class="pdf">${head}<tbody>${tr('Opportunity', t.opp, acct)}${tr('Sales', t.own, acct)}${tr('ZIPs', t.zip, cnt)}</tbody></table>${more}${shared}${elsewhere}${NO_SALES}</div>${list('Gained from', t.from, also)}${list('Lost to', t.to)}</div></div>`;
   }
 
   return {steps, everyone, person, acct, cnt};

@@ -724,7 +724,7 @@ function tipOf(z, kind, v) {
     const own = kind === 'today' && E.HAS_SALES, sold = (k) => E.ownSales(k).get(z) || 0;       // in Current each holder has their own sales there: what settles an overlap
     const any = (i) => E.holdersOf('both', i)[z], held = (i) => (any(i) || []).filter(inPlan).sort((a, b) => own && sold(b) - sold(a) || a - b).map((k) => `${esc(label(k))} (${P.firm[P.keys[k]]})${own ? ' ' + money(sold(k)) : ''}`).join(', '), has = (i) => { const o = NOW.own[i][z]; return o >= 0 ? esc(label(o)) : o === SHARED ? 'shared, not yet split' : E.isOpen(NOW, i, z) ? 'open' : ''; };
     const lines = ci >= 0 ? `<p>Current: ${held(ci) || (any(ci) ? 'no one in the plan' : 'no one')}</p><p>New: ${has(ci) || 'no one'}</p>` : CHS.map((c, i) => [c, kind === 'today' ? held(i) : has(i)]).filter(([, t]) => t).map(([c, t]) => `<p>${CH_TAB[c]}: ${t}</p>`).join('') || `<p>No one ${kind !== 'today' ? 'has it' : CHS.some((_, i) => any(i)) ? 'in the plan holds it' : 'holds it'}</p>`;
-    return `<h3>ZIP ${P.zips[z]}${esc(where)}</h3>${lines}${own && (ci < 0 ? [0, 1, 2] : [ci]).some(held) ? '<p class="sub">$ by a name: their own 2025 sales here</p>' : ''}<p class="sub">In ${word}${ci < 0 ? ', all channels: ' : `: ${CH_TAB[S.tab]} `}opportunity ${usd(r.usd, r.openNat)}${r.sal ? `, sales ${usd(r.sal, r.salOpen)}` : ''}</p>`;
+    return `<h3>ZIP ${P.zips[z]}${esc(where)}</h3>${lines}${own && (ci < 0 ? [0, 1, 2] : [ci]).some(held) ? '<p class="sub">$ by a name: their own 2025 sales here</p>' : ''}<p class="sub">In ${word}, ${ci < 0 ? 'all channels' : CH_TAB[S.tab]}: opportunity ${usd(r.usd, r.openNat)}${r.sal ? `, all sellers' 2025 sales here ${usd(r.sal, r.salOpen)}` : ''}</p>`;
   }
   const r = kind === 'today' ? BASE : NOW;
   if (chgOn()) {                                 // Changes only: what happens to the ZIP in each channel
@@ -939,7 +939,7 @@ const OFFMAP = P.offMap.map((o) => `<span data-off="${o.id}" data-usd="${o.u.red
 const OFF_WHOSE = P.offMap.map((o) => o.name + "'s").join(', ').replace(/, ([^,]*)$/, ' and $1');       // Hawaii's, Alaska's and Puerto Rico's
 const NO_SELLER = Math.abs(P.salesNoKey) >= 0.5 ? ` ${OFF_WHOSE} sales are those of known sellers; ${money(P.salesNoKey)} of sales with no known seller has no location in this file, so some of it could be there.` : '';
 const OFF_NAMES = P.offMap.map((o) => o.name).join(', ').replace(/, ([^,]*)$/, ' and $1'), OFF_USD = (o) => o.u.reduce((a, b) => a + b, 0);
-const OFF_SHORT = P.offMap.map((o) => `${o.name} ${money(OFF_USD(o))}${P.zsal ? ` (sales ${money(P.zsal.off[o.id])})` : ''}`).join(', ') + '.';       // the simple page's: all sales there, whoever sold them
+const OFF_SHORT = P.offMap.map((o) => `${o.name} ${money(OFF_USD(o))}${P.zsal ? ` (all sellers' 2025 sales ${money(P.zsal.off[o.id])})` : ''}`).join(', ') + '.';       // the simple page's: all sales there, whoever sold them
 function renderFoot() {
   const r = NOW, c = r.counts, b = r.band, f = (ci) => `${b[ci].inBand} of ${b[ci].settled}` + (b[ci].n > b[ci].settled ? ` <span class="sub">(${b[ci].n - b[ci].settled} wait on the split)</span>` : '');
   $('foot').innerHTML = `<span class="lead">Plan</span>
@@ -1256,23 +1256,19 @@ function renderSimple() {
     + `<span id="offmap">${OFF_NAMES}: ${money(P.offMap.reduce((a, o) => a + OFF_USD(o), 0))}, not on the map</span><button type="button" class="link" data-notes>About the numbers</button>`;
 }
 function renderNotes() {
-  const sal = NOW.sal !== null, rows = [], b = NOW.band;
-  CHS.forEach((c, ci) => {                       // the channel's $ in someone's New, shared and open: with the rows under them it is all the $ there is
-    const v = [0, 1, 2].map(() => [0, 0]), o = NOW.own[ci];
-    for (let z = 0; z < NZ; z++) {
-      const i = o[z] >= 0 ? 0 : o[z] === SHARED ? 1 : 2;
-      v[i][0] += NOW.usd[ci][z]; v[2][0] += NOW.openNat[ci][z];
-      if (sal) { v[i][1] += NOW.sal[ci][z]; v[2][1] += NOW.salOpen[ci][z]; }
-    }
-    ['in someone’s New', 'shared, not yet split', 'open'].forEach((t, i) => rows.push([`${CH_TAB[c]}: ${t}`, ...v[i]]));
+  const rows = [], b = NOW.band;
+  CHS.forEach((c, ci) => {                       // the channel's opportunity in someone's New, shared and open: with the rows under them it is all the opportunity there is
+    const v = [0, 0, 0], o = NOW.own[ci];
+    for (let z = 0; z < NZ; z++) { v[o[z] >= 0 ? 0 : o[z] === SHARED ? 1 : 2] += NOW.usd[ci][z]; v[2] += NOW.openNat[ci][z]; }
+    ['in someone’s New', 'shared, not yet split', 'open'].forEach((t, i) => rows.push([`${CH_TAB[c]}: ${t}`, v[i]]));
   });
-  for (const o of P.offMap) rows.push([`${o.name}: not on the map, in no other number`, OFF_USD(o), sal ? P.zsal.off[o.id] : 0]);
-  rows.push(['ZIPs with no state on record: in no channel', NOW.noState, sal ? P.zsal.noState : 0], ['Sales with no known firm type: in no channel', 0, sal ? P.zsal.noDist : 0]);
-  const shown = rows.filter((r) => Math.abs(r[1]) >= 0.005 || Math.abs(r[2]) >= 0.005), all = [1, 2].map((i) => rows.reduce((a, r) => a + r[i], 0)), num = (v) => sal ? SIM.acct(v) : 'n/a';
+  for (const o of P.offMap) rows.push([`${o.name}: not on the map, in no other number`, OFF_USD(o)]);
+  rows.push(['ZIPs with no state on record: in no channel', NOW.noState]);
+  const all = rows.reduce((a, r) => a + r[1], 0), sold = [...PLAN].reduce((a, k) => a + E.salesToday(k), 0);       // sold: the people's own sales in the ZIPs of the 48 states and DC, the Sales legend's figure for the country on All
   const options = P.decisions.filter((d) => d.group).map((d) => { const g = P.groups.find((g) => g.id === d.group); return `<p><b>${esc(fill(d.q))}</b></p><ul>${d.options.map(({id}) => { const o = g.options.find((o) => o.id === id); return `<li><b>${esc(fill(o.name))}</b>${id === g.default ? ' (suggested)' : ''}: ${esc(fill(o.desc))}${o.off ? ` (${esc(o.off)})` : ''}</li>`; }).join('')}</ul>`; });
   const band = (ci) => `${b[ci].inBand} of ${b[ci].settled}${b[ci].n > b[ci].settled ? ` (${b[ci].n - b[ci].settled} more wait on a split)` : ''}`;
   $('notes').innerHTML = `<form method="dialog"><h2>About the numbers</h2><button class="plain">Close</button></form>
-    <h3>The columns</h3><dl class="defs">
+    <h3>The columns</h3><p>The $ here are opportunity; for Sales, see “Opportunity and sales” below.</p><dl class="defs">
       <dt>Current</dt><dd>The ZIPs a person holds today, at either company, and the channel's $ in them, the $ nobody is assigned to cover included. Which channel a $ is in today comes from the starting list of people and their states: the choices on this page do not change Current. A ZIP held by two people counts in full for each, so the total of Current can be more than the channel has.</dd>
       <dt>New</dt><dd>The ZIPs the person gets under the choices on this page, and the channel's $ in them. ZIPs shared by several people and not yet split, and open $ (nobody can cover them), are in no one's New.</dd>
       <dt>Kept</dt><dd>What is in both, ZIP by ZIP. If a ZIP they keep has different $ in Current and New, the smaller of the two.</dd>
@@ -1284,9 +1280,12 @@ function renderNotes() {
     <p><b>All</b> puts the three channels together. A ZIP has the colour of its biggest change: open in any channel, else shared, else transition, else contested, else uncontested; New is under the choices on this page, Current is the starting list of people and their states, before any choice. A ZIP can be in several channels, so the Total has no ZIP count; a $ is in one channel only, so the $ add up.</p>
     ${E.HAS_SALES ? '<p><b>Colour by Sales</b> shows, ZIP by ZIP, which of the people on the tab sold the most there in 2025: their own sales. These sales have no channel, so it is the same map in Current and in New.</p>' : ''}
     <h3>Which channel a $ is in</h3>${RULE_HTML}${NOW.wh.outside > 0.5 ? `<p>Under these choices ${money(NOW.wh.outside)} of wirehouse $ is outside the WH territories: it is with regional, or open.</p>` : ''}
-    <h3>Opportunity and sales</h3><p>Opportunity is the ${esc(P.est)} estimate. Sales in their ZIPs are all 2025 sales in the ZIPs, whoever sold them, put in this channel by the same rule, so two people who share a ZIP both have them. Own sales are the person's own 2025 sales there, of every firm type. ${sal ? `They are ${MADE_UP ? '<b>MADE UP, not real sales</b>' : 'actual sales'}, ${esc(P.products || 'products not recorded')}.` : 'This file has no sales by channel: n/a is not 0.'}</p>
+    <h3>Opportunity and sales</h3><p>Opportunity is the ${esc(P.est)} estimate. ${!E.HAS_SALES ? 'This file has no sales by seller: n/a is not 0.</p>' : `Sales are each person's own 2025 sales (${MADE_UP ? '<b>MADE UP, not real sales</b>' : 'actual sales'}, ${esc(P.products || 'products not recorded')}), of every firm type: they have no channel. Sales anyone else made in the same ZIPs are not in the tables.</p>
+    <ul><li><b>Current</b>: what they sold in the ZIPs they hold today on the tab.</li><li><b>New</b>: what they sold in the ZIPs they get.</li><li><b>Kept</b>: in the ZIPs that are in both. <b>Gained</b>: in the ones they get and do not hold today. <b>Lost</b>: in the ones they hold today and do not get.</li></ul>
+    <p>In the 48 states and DC the people on this page sold <span id="own-all" data-usd="${sold}">${SIM.acct(sold)}MM</span>. What a person sold in ZIPs they do not hold today on the tab is in a line on their card.</p>`}
+    ${P.zsal ? "<p>The text over a ZIP also has all sellers' 2025 sales there, in the channel the rule above gives them: no one person's.</p>" : ''}
     <h3>Targets</h3><p>National and regional: ${money(P.target)} of opportunity each. WH: the $ in the WH territories shared evenly, ${money(NOW.target[1])} each for now (${money(NOW.tot[1])} / ${NOW.counts[1]}); the agreed figure is ${money(P.whSettled)}. In band is within ${Math.round(100 * P.band)}% of the target: national ${band(0)}, WH ${band(1)}, regional ${band(2)}. The plan has ${NOW.counts[0]} nationals of ${P.nationalTarget} wanted.</p>
-    <h3>Where all the $ are, whole country, these choices</h3><table class="pdf"><thead><tr class="h"><th class="l">$MM</th><th>Opportunity</th><th>Sales</th></tr></thead><tbody>${shown.map(([t, u, s]) => `<tr><td class="l">${esc(t)}</td><td>${SIM.acct(u)}</td><td>${num(s)}</td></tr>`).join('')}<tr class="t" data-opp="${all[0]}" data-sal="${sal ? all[1] : ''}"><td class="l">All</td><td>${SIM.acct(all[0])}</td><td>${num(all[1])}</td></tr></tbody></table>
+    <h3>Where all the $ are, whole country, these choices</h3><table class="pdf"><thead><tr class="h"><th class="l">$MM</th><th>Opportunity</th></tr></thead><tbody>${rows.filter(([, u]) => Math.abs(u) >= 0.005).map(([t, u]) => `<tr><td class="l">${esc(t)}</td><td>${SIM.acct(u)}</td></tr>`).join('')}<tr class="t" data-opp="${all}"><td class="l">All</td><td>${SIM.acct(all)}</td></tr></tbody></table>
     <h3>The choices in full</h3>${options.join('')}
     <h3>This file</h3><p>Data: ${esc(P.run || 'not recorded')}; plans of ${esc(P.date)} and later. ${P.madeUp.length ? `<b>Made up, not real: ${esc(P.madeUp.join(', '))}.</b>` : 'Nothing in it is made up.'} People are last names; R and a number is a person with no name in this file, NEW- a seat with no name yet. It shows names and sales: share it inside the company only.</p>
     <p><button type="button" class="link" id="licence-open">Map library licence</button></p>`;
