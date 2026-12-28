@@ -906,15 +906,14 @@ function renderBar() {
   const auto = S.mode !== 'today', next = !labelsOn();
   $('labseg').hidden = S.tab === 'ALL';
   $('labseg').innerHTML = `<button type="button" data-go="lab=${next === auto ? '' : next ? '1' : '0'}" aria-pressed="${labelsOn()}" title="Floating labels on the map: ${S.mode === 'today' ? 'who is short of target (zoom in)' : 'contested or shared areas, and what each territory adds up to'}">Labels</button>`;
-  const n = pickedStates().length, clear = !S.area && !S.sel, desc = (t, more = '') => SIMPLE ? '' : `<span class="desc"${more}>${t}</span>`;       // (the simple page has the words in its panel)
-  const wide = (g) => SIMPLE ? ` style="flex-basis:${Math.ceil(Math.max(...g.options.map((o) => INK.measureText(fill(o.name)).width))) + 50}px"` : '';       // a list there is never narrower than its options' names
+  const n = pickedStates().length, clear = !S.area && !S.sel, desc = (t, more = '') => SIMPLE ? '' : `<span class="desc"${more}>${t}</span>`;
   const area = `<div class="ctl area"><label class="lab" for="c-area">Area</label><span class="pick"><select id="c-area" data-area><option value=""${S.area ? '' : ' selected'}>${EVERY}</option><optgroup label="Regions">${[...P.areas.map((a) => a.id), ...TOGETHER].map((a) =>
     `<option value="${esc(a)}"${a === S.area ? ' selected' : ''}>${esc(nameOf(a))}</option>`).join('')}</optgroup><optgroup label="States">${ST.map((s) =>
     `<option value="${s.id}"${s.id === S.area ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</optgroup></select><button type="button" class="x" data-whole aria-label="Whole country: clear the area and the selection" title="Whole country: clear the area and the selection (Esc)"${clear ? ' disabled' : ''}>✕</button></span>${desc(S.area ? `${n} state${n === 1 ? '' : 's'}: ${esc(pickedStates().map((s) => ST[s].id).join(' '))}` : 'every state on the map')}</div>`;
-  $('choices').innerHTML = area + P.groups.map((g) => { const cur = g.options.find((o) => o.id === S[g.id]); return `<label class="ctl"${wide(g)}><span class="lab">${esc(fill(g.label))}</span><select data-choice="${g.id}"${S.mode === 'today' && !SIMPLE ? ' disabled' : ''}>${g.options.map((o) =>
+  $('choices').innerHTML = SIMPLE ? area : area + P.groups.map((g) => { const cur = g.options.find((o) => o.id === S[g.id]); return `<label class="ctl"><span class="lab">${esc(fill(g.label))}</span><select data-choice="${g.id}"${S.mode === 'today' ? ' disabled' : ''}>${g.options.map((o) =>
     `<option value="${o.id}"${o.id === S[g.id] ? ' selected' : ''}${o.off ? ' disabled' : ''}>${esc(optionText(g, o))}</option>`).join('')}</select>${desc(esc(fill(cur.desc)), ` title="${esc(fill(cur.desc))}"`)}</label>`; }).join('') +
     `<button type="button" class="plain" data-reset${P.groups.every((g) => S[g.id] === g.default) ? ' disabled' : ''}>Reset</button>` +
-    (S.mode === 'today' && !SIMPLE ? '<span class="small">Today ignores the plan choices.</span>' : '');
+    (S.mode === 'today' ? '<span class="small">Today ignores the plan choices.</span>' : '');
 }
 function renderLegend() {
   const key = (c, t) => `<span class="key">${sw(c)}${t}</span>`;
@@ -1165,11 +1164,12 @@ function renderLayout() {
   $('cap2').textContent = c ? `Plan · ${CH_TAB[S.tab]}` : '';
   $('cap1').hidden = $('cap2').hidden = !c;
   const no = SIMPLE || P.sold !== '' ? '' : E.ANY_SALES ? 'none of the sales in this file has a place on this map' : 'no sales by ZIP in this file';
-  $('by').hidden = SIMPLE && (ONE !== null || !E.HAS_SALES);
-  $('by').innerHTML = `<span class="sub">Colour by:</span><span class="seg light" role="group" aria-label="Colour the map by">${[['', SIMPLE ? 'Territory' : 'People'], ['sales', 'Sales']].map(([v, t]) => `<button type="button" data-go="by=${v}${v ? '&chg=' : ''}" aria-pressed="${S.by === v}"${v && no ? ` disabled title="${no}"` : ''}>${t}</button>`).join('')}</span>${no ? `<span class="sub">${no}&nbsp;</span>` : ''}`;
-  const h = $('holders');                       // the firm switch, on the map it changes: Today's, Compare's left one, and Changes only (its types)
-  h.hidden = ONE || !(chgOn() || S.tab !== 'ALL' && S.mode !== 'plan');
-  h.innerHTML = `<span class="sub">${SIMPLE ? 'Wholesalers of:' : "Map shows today's holders from:"}</span><span class="seg light" role="group" aria-label="Firm whose holders the map shows today">${(SIMPLE ? ['both', ...P.firms] : [...P.firms, 'both']).map((f) => `<button type="button" data-go="firm=${f}" aria-pressed="${f === S.firm}">${f === 'both' ? 'Both' : f}</button>`).join('')}</span>`;
+  const lab = (t, simple) => SIMPLE ? `<span class="lab">${simple}</span><span class="seg"` : `<span class="sub">${t}</span><span class="seg light"`;       // the two switches: over the map, on the simple page in the bar, where one that does not apply is greyed out and none of its buttons is lit
+  $('by').hidden = SIMPLE && !E.HAS_SALES;
+  $('by').innerHTML = `${lab('Colour by:', 'Colour by')} role="group" aria-label="Colour the map by">${[['', SIMPLE ? 'Territory' : 'People'], ['sales', 'Sales']].map(([v, t]) => `<button type="button" data-go="by=${v}${v ? '&chg=' : ''}" aria-pressed="${!ONE && S.by === v}"${ONE ? ' disabled' : v && no ? ` disabled title="${no}"` : ''}>${t}</button>`).join('')}</span>${no ? `<span class="sub">${no}&nbsp;</span>` : ''}`;
+  const h = $('holders'), off = ONE !== null || !(chgOn() || S.tab !== 'ALL' && S.mode !== 'plan');       // the firm switch, on the map it changes: Today's, Compare's left one, and Changes only (its types)
+  h.hidden = !SIMPLE && off;
+  h.innerHTML = `${lab("Map shows today's holders from:", 'Company')} role="group" aria-label="Firm whose holders the map shows today">${(SIMPLE ? ['both', ...P.firms] : [...P.firms, 'both']).map((f) => `<button type="button" data-go="firm=${f}" aria-pressed="${!(SIMPLE && off) && f === S.firm}"${SIMPLE && off ? ' disabled' : ''}>${f === 'both' ? 'Both' : f}</button>`).join('')}</span>`;
 }
 
 // ---- Impact of this choice: every tab shows what the choices away from the suggested ones change in all channels, so nobody has to click across tabs to see the whole picture
@@ -1214,12 +1214,13 @@ function moversNote() {                         // computed once, after the firs
 // One <details> each, all closed on load so that every question is on screen, one open at a time (their shared `name`); the panel is not written again, so a click on an option leaves its decision open
 const dec = (head, now, body, group = '') => `<details class="dec" name="decision" data-group="${group}"><summary>${head}<span class="now">${now}</span></summary>${body}</details>`;
 const words = (o) => SIMPLE ? o.short : o.desc;       // an option's words: the simple page has the short ones, the long ones are in its About the numbers
-$('decide-body').innerHTML = `${SIMPLE ? '' : '<p class="small">Open a question to see its options, then click one to see it on the map.</p>'}${P.decisions.map((d) => {
+$('decide-body').innerHTML = `${SIMPLE ? '<button type="button" class="plain" data-reset>Reset to suggested</button>' : '<p class="small">Open a question to see its options, then click one to see it on the map.</p>'}${P.decisions.map((d) => {
   const g = P.groups.find((g) => g.id === d.group), opts = d.options.map(({id, tab}) => { const o = g.options.find((o) => o.id === id);
     return `<button type="button" class="opt" data-group="${g.id}" data-opt="${id}" data-go="${esc(new URLSearchParams({tab, mode: 'plan', area: d.area, who: '', chg: '', by: '', [g.id]: id}))}"${o.off ? ' disabled' : ''}><b>${esc(fill(o.name))}</b> ${esc(fill(words(o)))}${id === g.default ? ' (suggested)' : ''}${o.off ? ` (${esc(o.off)})` : ''}</button>`; });
   return dec(`<b class="q">${esc(fill(d.q))}</b>`, 'Nothing to choose yet', g ? opts.join('') : `<p id="offmap-item">No option assigns them yet. They are not on the map and in no other total here: ${SIMPLE ? OFF_SHORT : OFFMAP + '.' + NO_SELLER}</p>`, d.group || ''); }).join('')}
   ${dec(`<b>${P.openItems.length} open items</b>`, 'Nothing to choose yet', `<ul>${P.openItems.map(([item, missing, area]) => `<li><b>${esc(item)}.</b> Missing: ${esc(missing)}${/[?.]$/.test(missing) ? '' : '.'}${area ? ` <button type="button" class="link" data-go="area=${area}">Show ${esc(nameOf(area))}</button>` : ''}</li>`).join('')}</ul>`)}`;
 function renderDecide() {
+  if (SIMPLE) document.querySelector('[data-reset]').disabled = P.groups.every((g) => S[g.id] === g.default);
   for (const b of document.querySelectorAll('#decide .opt')) b.setAttribute('aria-pressed', S.mode !== 'today' && S[b.dataset.group] === b.dataset.opt);
   for (const g of P.groups) { const o = g.options.find((o) => o.id === S[g.id]), now = document.querySelector(`.dec[data-group=${g.id}] .now`); now.textContent = now.title = `Now: ${fill(o.name)}${o.id === g.default ? ' (suggested)' : ''}: ${fill(words(o))}`; }
 }
@@ -1232,6 +1233,9 @@ if (SIMPLE) {
   $('decide').firstElementChild.textContent = 'What do we need to decide?';
   $('decide').firstElementChild.tabIndex = -1;                     // (the panel stays open)
   $('mode').setAttribute('aria-label', 'Current or new');
+  const ctl = (t, id) => { const box = Object.assign(document.createElement('div'), {className: 'ctl', innerHTML: `<span class="lab">${t}</span>`}); box.append($(id)); return box; };       // every control of the view is in the bar, in this order, each under its label; the choices are in the panel only
+  $('holders').className = $('by').className = 'ctl';
+  document.querySelector('.find').before($('choices'), ctl('Channel', 'tabs'), ctl('View', 'mode'), $('holders'), $('by'));
   if (MADE_UP) document.querySelector('.brand').insertAdjacentHTML('beforeend', '<span class="proto">Made-up sales</span>');
   document.body.insertAdjacentHTML('beforeend', '<dialog id="notes" aria-label="About the numbers"></dialog>');
 }
@@ -1371,7 +1375,7 @@ document.addEventListener('keydown', (e) => {   // Esc is "whole map" unless a c
   if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open]') && !(at && (/^(INPUT|SELECT|TEXTAREA)$/.test(at.tagName) || at.isContentEditable))) whole();
 });
 document.addEventListener('change', (e) => {
-  if (e.target.dataset.choice) go({...(SIMPLE && {mode: 'plan', sel: S.sel}), [e.target.dataset.choice]: e.target.value});       // (the simple page: a choice is seen in New, as the panel's buttons do; the person stays)
+  if (e.target.dataset.choice) go({[e.target.dataset.choice]: e.target.value});
   if (e.target.dataset.area !== undefined) { if (e.target.value) go({area: e.target.value}); else whole(); }
   if (e.target.id === 'c-find') find(e.target.value);
   if (e.target.id === 'c-filter') addWho(e.target.value);
