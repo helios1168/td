@@ -114,7 +114,7 @@ SET counted_source  = 'CRBG';
 SET city_tbl        = '';
 SET layout_tbl      = 'ssdb_integration.lr_strategy.td_layout';
 SET base_scenario   = 'CA1_R105R';
-SET city_src        = COALESCE(NULLIF(TRIM($city_tbl), ''), 'ssdb_integration.lr_strategy.tmp_l_city0');
+SET city_src        = (SELECT COALESCE(NULLIF(TRIM($city_tbl), ''), 'ssdb_integration.lr_strategy.tmp_l_city0'));
 
 --0 an empty city table, read when city_tbl is empty
 CREATE OR REPLACE TEMPORARY TABLE ssdb_integration.lr_strategy.tmp_l_city0 (zip_code VARCHAR, city VARCHAR);
