@@ -29,7 +29,8 @@ if ROOT not in sys.path:            # so `import td` works however this is invok
     sys.path.insert(0, ROOT)
 
 JOBS = 14                           # processes at once (-j N): of 18 cores, some for what the tests start themselves
-BROWSERS = 8                        # of them on tests that drive Chromium: with the GPU 8 took 10.4 s for what 1 did in 8.2 s
+BROWSERS = 8                        # of them on tests that drive Chromium, for all runs on the machine together: with the GPU 8 took 10.4 s for what 1 did in 8.2 s
+SLOTS = os.path.join(tempfile.gettempdir(), "td_test_browsers")         # a file for each of these: a browser test holds the lock of one (not with -j 1)
 ALONE: dict = {}                    # {"file::test": why}: run at the end with nothing beside them
 JOIN = 30.0                         # s of work left for each: under it a file gets no further process
 LIMIT = 600.0                       # s for one test, and for a process to end after its last: the slowest took 152 s on a busy machine
@@ -62,10 +63,24 @@ def _run(full, fn):
     return seconds, tb
 
 
-def _work(path, todo, done):
+def _slot(folder, n):
+    """Wait for a slot: the lock of one of `n` files in `folder`, for as long as what this returns is open (a process that dies frees its own)."""
+    import fcntl                                               # (Windows has none, and no workers)
+    os.makedirs(folder, exist_ok=True)
+    while True:
+        for i in range(n):
+            f = open(os.path.join(folder, str(i)), "w")
+            with contextlib.suppress(BlockingIOError):
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return f
+            f.close()
+        time.sleep(0.1)
+
+
+def _work(path, todo, done, slots, n):
     """A worker process: runs the tests of the file `path` that come by name on the pipe `todo`, and
-    answers each with a line of JSON on `done`.  Its stdout and stderr are one file, emptied before
-    each test."""
+    answers each with a line of JSON on `done`; with `slots` each waits for one of the `n` there and an
+    empty line says that it starts.  Its stdout and stderr are one file, emptied before each test."""
     signal.signal(signal.SIGINT, signal.default_int_handler)   # ignored in a run started with `&`: tests send it to themselves
     sys.argv = sys.argv[:1]
     sys.stdout.reconfigure(line_buffering=True)
@@ -76,7 +91,10 @@ def _work(path, todo, done):
         for name in map(str.strip, names):
             os.lseek(1, 0, os.SEEK_SET)
             os.ftruncate(1, 0)
-            result = _run(f"{os.path.basename(path)}::{name}", tests[name])
+            with _slot(slots, n) if slots else contextlib.nullcontext():
+                if slots:
+                    print(file=out, flush=True)
+                result = _run(f"{os.path.basename(path)}::{name}", tests[name])
             ctypes.CDLL(None).fflush(None)                     # what HiGHS printed through C
             print(json.dumps(result), file=out, flush=True)
 
@@ -84,11 +102,12 @@ def _work(path, todo, done):
 def _start(group):
     (todo, to), (out, done) = os.pipe(), os.pipe()
     log = tempfile.TemporaryFile()
-    proc = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--worker", group[0], str(todo), str(done)],
+    proc = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--worker", group[0], str(todo), str(done),
+                             SLOTS if group[1] == "browser" else "", str(BROWSERS)],
                             pass_fds=(todo, done), stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                             start_new_session=True)
     os.close(todo), os.close(done)
-    return types.SimpleNamespace(proc=proc, group=group, log=log, to=os.fdopen(to, "w"), out=os.fdopen(out), name="", t0=0.0)
+    return types.SimpleNamespace(proc=proc, group=group, log=log, to=os.fdopen(to, "w"), out=os.fdopen(out, "rb", 0), name="", t0=0.0)
 
 
 def _in_processes(todo, seconds, jobs, results):
@@ -114,6 +133,8 @@ def _in_processes(todo, seconds, jobs, results):
 
     def feed(w):
         w.name, w.t0 = todo[w.group].pop() if todo[w.group] else "", time.time()
+        if w.name and w.group[1] == "browser":
+            w.t0 = float("inf")                                # until it says that it has a slot
         with contextlib.suppress(BrokenPipeError):             # it is dead: `out` says so
             if w.name:
                 print(w.name, file=w.to, flush=True)
@@ -128,14 +149,17 @@ def _in_processes(todo, seconds, jobs, results):
             if not live:
                 return
             oldest = min(live, key=lambda w: w.t0)
-            ready = select.select([w.out for w in live], [], [], max(0.0, oldest.t0 + LIMIT - time.time()))[0]
-            late = not ready
-            for w in [w for w in live if w.out in ready] or [oldest]:
+            ready = select.select([w.out for w in live], [], [], min(LIMIT, max(0.0, oldest.t0 + LIMIT - time.time())))[0]
+            late = not ready and time.time() >= oldest.t0 + LIMIT
+            for w in [w for w in live if w.out in ready] or [oldest] * late:
                 if late:
                     _stop([w.proc])
-                line, name = "" if late else w.out.readline(), w.name
+                line, name = b"" if late else w.out.readline(), w.name            # (unbuffered: `select` sees a second line)
+                if line == b"\n":                             # it has its slot: the test starts
+                    w.t0 = time.time()
+                    continue
                 said = os.pread(w.log.fileno(), os.fstat(w.log.fileno()).st_size, 0).decode(errors="replace")
-                if line.endswith("\n"):
+                if line.endswith(b"\n"):
                     print(said, end="", flush=True)
                     results.append((full(w.group, name), *json.loads(line)))
                     feed(w)
@@ -148,7 +172,7 @@ def _in_processes(todo, seconds, jobs, results):
                     name = name or "(exit)"
                     said += f"it did not end in {LIMIT:g} s: its process was ended\n" if late else \
                         f"its process died: {signal.Signals(-code).name if code < 0 else f'exit code {code}'}\n"
-                    results.append((full(w.group, name), time.time() - w.t0, said))
+                    results.append((full(w.group, name), max(0.0, time.time() - w.t0), said))
                     print(f"{said}FAIL  {full(w.group, name)}  ({results[-1][1]:.1f}s)", flush=True)
     finally:
         if live:
@@ -188,7 +212,7 @@ def _stop(procs):
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == ["--worker"]:
-        return _work(argv[1], int(argv[2]), int(argv[3]))
+        return _work(argv[1], int(argv[2]), int(argv[3]), argv[4], int(argv[5]))
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("-k", default="", help="only the tests with this text in file::test")
     ap.add_argument("-j", type=int, default=JOBS if os.name == "posix" else 1, help="processes at once (default %(default)s)")

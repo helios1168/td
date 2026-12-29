@@ -1,5 +1,5 @@
 """tests/run_all.py on made-up test files in a temporary folder: every test runs once and is reported as one by one, the output of each whole and apart; the
-browser limit, the tests that run alone, a worker that dies, and a Ctrl-C that leaves nothing running."""
+browser limit (two runs at once share it), the tests that run alone, a worker that dies, a test that never ends, and a Ctrl-C that leaves nothing running."""
 import collections
 import json
 import os
@@ -27,7 +27,7 @@ def runner(d, files, *args, **settings):
     for name, text in files.items():
         with open(os.path.join(d, name), "w") as f:
             f.write(SPAN.format(log=log) + text)
-    settings = {"HERE": d, "SECONDS": os.path.join(d, "seconds.json"), **settings}
+    settings = {"HERE": d, "SECONDS": os.path.join(d, "seconds.json"), "SLOTS": os.path.join(d, "slots"), **settings}
     code = f"import sys; sys.path.insert(0, {HERE!r}); import run_all; vars(run_all).update({settings!r}); sys.exit(run_all.main({list(args)!r}))"
     return subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
@@ -95,32 +95,46 @@ def test_after(): print("SKIP  a line of its own")
 
 
 def test_a_test_that_never_ends_is_a_failure_and_the_run_goes_on():
-    """With a limit of 3 s: a test that hangs with a child in a session of its own, one deaf to the Ctrl-C, and a process that does not exit after its last test are each a FAIL that names
-    them, with where they hung; the other tests of their files run, in another process; nothing is left running."""
-    hang = """import signal, subprocess, sys, threading
+    """With a limit of 6 s: a test that hangs with a child in a session of its own, one deaf to the Ctrl-C, and a process that does not exit after its last test are each a FAIL that names
+    them, with where they hung; the other tests of their file run, in another process; nothing is left running."""
+    child = """import signal, subprocess, sys, threading
 def child():
     p = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGINT, signal.SIG_IGN); print(1, flush=True); time.sleep(100)"],
                          stdout=subprocess.PIPE, start_new_session=True)
     p.stdout.readline(); span(f"{p.pid}", 0); span(f"{os.getpid()}", 0)
-def test_hangs(): child(); time.sleep(100)
-def test_deaf(): signal.signal(signal.SIGINT, signal.SIG_IGN); child(); time.sleep(100)
-def test_one(): pass
-def test_two(): pass
 """
-    stays = "import threading\ndef test_stays(): span(f'{os.getpid()}', 0); threading.Thread(target=time.sleep, args=(100,)).start()\n"
+    files = {"test_hang.py": child + "def test_one(): pass\ndef test_two(): pass\ndef test_hangs(): child(); time.sleep(100)\n",        # (the last is the first to run)
+             "test_deaf.py": child + "def test_deaf(): signal.signal(signal.SIGINT, signal.SIG_IGN); child(); time.sleep(100)\n",
+             "test_stays.py": child + "def test_stays(): span(f'{os.getpid()}', 0); threading.Thread(target=time.sleep, args=(100,)).start()\n"}
+    bad = ("test_hang.py::test_hangs", "test_deaf.py::test_deaf", "test_stays.py::(exit)")
     with tempfile.TemporaryDirectory() as d:
-        p = runner(d, {"test_hang.py": hang, "test_stays.py": stays, "test_c.py": "def test_c(): span('c', 1)\n"}, "-j", "3", LIMIT=3.0, GRACE=1.0)
+        p = runner(d, files, "-j", "3", LIMIT=6.0, GRACE=1.0)
         try:
             out = p.communicate(timeout=60)[0]
         finally:
             p.kill()
-        pids = [n for n in os.listdir(os.path.join(d, "log")) if n != "c"]
+        pids = os.listdir(os.path.join(d, "log"))
     alive = subprocess.run(["ps", "-o", "pid=,command=", "-p", ",".join(pids)], capture_output=True, text=True).stdout
-    assert p.returncode == 1 and "\n4 passed, 3 failed, 0 skipped\nfailures:\n" in out and len(pids) == 5 and not alive, (out, pids, alive)
-    assert set(out.split("failures:\n")[1].split()) == {"test_hang.py::test_hangs", "test_hang.py::test_deaf", "test_stays.py::(exit)"}, out
-    for name in ("test_hang.py::test_hangs", "test_hang.py::test_deaf", "test_stays.py::(exit)"):
-        assert re.search(rf"^it did not end in 3 s: its process was ended\nFAIL  {re.escape(name)}  \([3-9]\.\ds\)$", out, re.M), (name, out)
-    assert "in test_hangs\n" in out, out
+    assert p.returncode == 1 and "\n3 passed, 3 failed, 0 skipped\nfailures:\n" in out and len(pids) == 5 and not alive, (out, pids, alive)
+    assert set(out.split("failures:\n")[1].split()) == set(bad) and "in test_hangs\n" in out, out
+    for name in bad:
+        assert re.search(rf"^it did not end in 6 s: its process was ended\nFAIL  {re.escape(name)}  \(\d+\.\ds\)$", out, re.M), (name, out)
+
+
+def test_two_runs_at_once_share_the_browser_slots_and_the_wait_for_one_is_not_a_tests_time():
+    """Two runs of four browser tests of 1 s and an instant one, two slots for both: never more than two at a time, all pass though the last waits longer than the limit of 2.5 s, which
+    a test that hangs once it has its slot still meets."""
+    text = "".join(f"def test_{i}():\n    {BROWSER} = lambda: span('b{i}', {s})\n    {BROWSER}()\n" for i, s in enumerate((0, 1, 1, 1, 1)))
+    hang = f"def test_hangs():\n    {BROWSER} = lambda: time.sleep(100)\n    {BROWSER}()\n"
+    with tempfile.TemporaryDirectory() as d:
+        runs = [runner(os.path.join(d, x), {"test_b.py": text, **more}, "-j", "6", BROWSERS=2, JOIN=0.0, LIMIT=2.5, GRACE=1.0, SLOTS=os.path.join(d, "slots")) for x, more in (("x", {}), ("y", {"test_h.py": hang}))]
+        try:
+            outs = [p.communicate(timeout=60)[0] for p in runs]
+        finally:
+            [p.kill() for p in runs]
+        rows = [r for x in "xy" for rs in spans(os.path.join(d, x)).values() for r in rs]
+    assert "\n5 passed, 0 failed, 0 skipped\n" in outs[0] and "\n5 passed, 1 failed, 0 skipped\nfailures:\n  test_h.py::test_hangs\n" in outs[1], outs
+    assert len(rows) == 10 and most_at_once(rows) == 2, rows
 
 
 def test_a_ctrl_c_or_a_kill_ends_every_worker_and_what_it_started():
