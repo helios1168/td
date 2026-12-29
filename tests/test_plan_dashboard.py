@@ -2588,9 +2588,17 @@ def test_a_persons_label_is_on_their_own_zips_or_beside_them_with_a_line_never_o
     import shapely
     wh_ = [("WH", "plan", "Northeast", "c12w"), ("WH", "plan", "Northeast", "compact")]
     views = [(tab, mode, area, "c12w") for tab in ("NATIONAL", "REGIONAL") for mode in ("plan", "compare") for area in ("CA", "NY NJ PA", "NJ", "TX")] + wh_ + wh_
-    steps = [s for tab, mode, area, wh in views for s in (f"--hash=tab={tab}&mode={mode}&area={area.replace(' ', '%20')}&firm=both&wh={wh}", "--sleep=1200", "--dump=window.planTest.labels()")]
+    def batch(part):
+        # wait in the page for each view's labels to be placed; reduced motion skips the camera animation (the page's own prefers-reduced-motion path)
+        spec = [[f"tab={tab}&mode={mode}&area={area.replace(' ', '%20')}&firm=both&wh={wh}", 2 if mode == "compare" else 1] for tab, mode, area, wh in part]
+        return ("--dump=(async () => { const mm = window.matchMedia.bind(window); window.matchMedia = (q) => /prefers-reduced-motion/.test(q) ? {matches: true} : mm(q);"
+                + " const out = []; for (const [h, maps] of " + json.dumps(spec) + ") {"
+                + " const hc = new Promise((r) => window.addEventListener('hashchange', r, {once: true})); location.hash = h; await hc;"
+                + " let busy = false; for (let n = 0; n < 500; n++) { busy = busy || document.body.dataset.map === 'busy';"
+                + " if (busy && document.body.dataset.map === 'idle' && window.planTest.labels().length === maps) break; await new Promise((r) => setTimeout(r, 20)); }"
+                + " if (!busy) throw new Error('the map never drew ' + h); out.push(window.planTest.labels()); } return out; })()")
     with built() as (_, path):
-        p, got = page_data(path), in_chromium(path, *steps[:-6], size="1440x900") + in_chromium(path, *steps[-6:], size="1366x768")
+        p, got = page_data(path), in_chromium(path, batch(views[:-2]), size="1440x900")[0] + in_chromium(path, batch(views[-2:]), size="1366x768")[0]
     owns = node_engine(f"['c12w', 'compact'].map((wh) => E.run({{...{DEFAULTS}, wh}}).own.map((a) => [...a]))", page=p)
     if owns is None:
         return
