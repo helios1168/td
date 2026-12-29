@@ -2,7 +2,8 @@
 // per-person steps they are both made of; and what its Changes view shows (changes).  makeSimple(P, E, ui) is pure (no document, no window); tests/test_plan_simple.py runs
 // it with the plan dashboard's engine text under node.  ui = {label(k), dot(k, ci), channel(ci), money(v), esc(s)}.
 function makeSimple(P, E, ui) {
-  const NZ = P.zst.length, plan = new Set(P.inPlan);     // plan: the people of the page; whoever else holds a ZIP today is named nowhere
+  const NZ = P.zst.length;
+  const people = (now) => new Set(P.inPlan.filter((k) => now.per.some((m) => m.has(k))));       // the people of the plan, whom the page shows: a role in any channel under the choices of `now`; whoever else holds a ZIP today is named nowhere
   const HDR = ['Current', 'Kept', 'Gained', 'Lost', 'New', 'Net'];
   const esc = ui.esc, label = ui.label, dot = ui.dot;
   // $MM in accounting format: $ first, two decimals, thousands separators, a negative in parentheses; a value that rounds to
@@ -27,7 +28,7 @@ function makeSimple(P, E, ui) {
   // `from` names the former for.  own = the person's own 2025 sales in the same ZIPs (E.ownSales: they
   // have no channel, so a kept ZIP has the same $ in Current and New), null for a seat with no name yet and with no sales by seller.
   function steps(now, base, k, ci, inArea) {
-    const H = E.holdersOf('both', ci);
+    const H = E.holdersOf('both', ci), plan = people(now);
     const o = [0, 0, 0, 0, 0], n = [0, 0, 0, 0, 0], w = [0, 0, 0, 0, 0];
     const mine = E.HAS_SALES && !/^NEW/.test(P.keys[k]) ? E.ownSales(k) : null;
     const from = new Map(), to = new Map();
@@ -71,13 +72,13 @@ function makeSimple(P, E, ui) {
     return {opp: net(o), own: mine ? net(w) : null, zip: net(n), from: rows(from), to: rows(to), shared, sharedN, sharedHeld, mixed};
   }
 
-  // What the page's Changes shows: who has each ZIP of the area in the channel today and under the plan, the people of the plan only (`plan`, whatever the choices).
+  // What the page's Changes shows: who has each ZIP of the area in the channel today and under the plan, the people of the plan only (`people`: also one with a role in another channel and none in this one).
   // type: ZIP -> 'kept' (its New owner holds it today), 'move' (others of the plan do), 'gain' (none of them does), 'lost' (held today, nobody's in New) or 'shared' (not yet split); nothing for a ZIP nobody has in either.
   // from: the same ZIPs -> who holds it today and does not own it in New, in key order.  pairs: the moves, gains (from: []) and losses (to: null) by who and to whom: their ZIPs, opp (the New owner's $ there; lost: today's)
   // and own (the 2025 own sales there of `from`, for a gain of `to`; null as in steps: a seat with no name yet, or no sales by seller).
   // lost: the Total's Lost of the everyone table by why, for its people (now.per[ci]): move (to another), overlap (another of today's holders keeps it), channel (the $ of a ZIP they keep that change channel), none (nobody's), shared; ownLost: the same of their own sales, null without sales by seller.
   function changes(now, base, ci, inArea) {
-    const H = E.holdersOf('both', ci), type = new Map(), from = new Map(), pairs = new Map();
+    const H = E.holdersOf('both', ci), plan = people(now), type = new Map(), from = new Map(), pairs = new Map();
     const zero = () => ({move: 0, overlap: 0, channel: 0, none: 0, shared: 0}), lost = zero(), ownLost = E.HAS_SALES ? zero() : null;
     const sold = (ks, z) => ks.reduce((s, k) => s + (E.ownSales(k).get(z) || 0), 0);
     for (let z = 0; z < NZ; z++) {
@@ -159,5 +160,5 @@ function makeSimple(P, E, ui) {
     return `<div class="tscroll"><div class="pp"><div><h3>Opportunity and Sales Impact</h3><table class="pdf">${head}<tbody>${tr('Opportunity', t.opp, acct)}${tr('Sales', t.own, acct)}${tr('ZIPs', t.zip, cnt)}</tbody></table>${more}${shared}${elsewhere}${NO_SALES}</div>${list('Gained from', t.from, also)}${list('Lost to', t.to)}</div></div>`;
   }
 
-  return {steps, changes, everyone, person, acct, cnt};
+  return {people, steps, changes, everyone, person, acct, cnt};
 }

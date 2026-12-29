@@ -580,8 +580,8 @@ def payload(geo, folder, names=None, run_label="", results=None, sales=None, pro
 
 
 def for_sharing(data):
-    """The simple page's data (JSON-ready), from the detailed page's: `simple` set; `inPlan`, the people it shows (owner, 2026-12-24: "we only want to see the shortlisted people and that's it"): the key indices of everyone with a role in any
-    channel under at least one option on the page, one fixed set whatever the choices; nobody else's name, and the 2025 sales by seller (`sales`) of these people only (owner, 2026-12-24: "yes it should show each person's own sales").  No `sold`: nothing there is coloured by company; no `mid`: it has no areas."""
+    """The simple page's data (JSON-ready), from the detailed page's: `simple` set; `inPlan`, the people it can show (owner, 2026-12-24: "we only want to see the shortlisted people and that's it"): the key indices of everyone with a role in any
+    channel under at least one option on the page, of whom it shows those with one under the choices selected (owner, 2026-12-29; plan_simple.js, `people`); nobody else's name, and the 2025 sales by seller (`sales`) of these people only (owner, 2026-12-24: "yes it should show each person's own sales").  No `sold`: nothing there is coloured by company; no `mid`: it has no areas."""
     on = [[o for o in g["options"] if "off" not in o] for g in data["groups"]]
     stays = lambda c, s: all(any(o["replace"].get(c) != "all" and s not in o["replace"].get(c, ()) for o in opts) for opts in on)      # a role of the scenario's own assignment that some option of every choice leaves there
     people = {k for k, c, sts in data["base"] if any(stays(c, s) for s in sts)} | {k for opts in on for o in opts for adds in o["add"].values() for k, _ in adds}

@@ -4,7 +4,7 @@
 // (national, WH, regional) and All; Today colours a ZIP by who holds it now, Plan by who owns it under the choices, Compare puts the two side by side for an area; All colours
 // each ZIP by its biggest change over the three channels (07's classes).  Colour by Sales puts whose sellers sell in each ZIP over any of them.  Decisions and open items (P.decisions, P.openItems) is the side's first panel.
 // A person is an index into P.keys; on screen a person is a last name (fill, short).
-// Two pages are made of this file: plan.html, the owner's, and wifi_scenarios.html, the simple one for a reader (P.simple: SIMPLE below), with plan_simple.js's tables, this file's engine and map, and nothing else.  That one shows the people of P.inPlan only, and no map of it is coloured by company: by Sales a ZIP is one person's colour, light grey where none sold there, dark where two or more did (on All, two or more of one channel).
+// Two pages are made of this file: plan.html, the owner's, and wifi_scenarios.html, the simple one for a reader (P.simple: SIMPLE below), with plan_simple.js's tables, this file's engine and map, and nothing else.  That one shows the people with a role under the choices only (PLAN), and no map of it is coloured by company: by Sales a ZIP is one person's colour, light grey where none sold there, dark where two or more did (on All, two or more of one channel).
 const $ = (id) => document.getElementById(id);
 
 // <engine> pure: no document, no window; tests/test_plan_dashboard.py runs this text under node on the page's data
@@ -494,7 +494,9 @@ const statesOf = (v) => (P.areas.find((a) => a.id === v) || {states: v.split(' '
 const EVERY = '48 states and DC';
 const nameOf = (v) => P.areas.some((a) => a.id === v) ? v : statesOf(v).map((s) => ST[s].name).join(', ').replace(/, ([^,]*)$/, ' and $1');
 const ALL_STATES = [...ST.keys()];
-const PLAN = new Set(SIMPLE ? P.inPlan : P.keys.keys()), inPlan = (k) => PLAN.has(k), KEYS = P.keys.filter((_, k) => inPlan(k));       // the people the page shows: on the simple page those with a role under an option (pdash.for_sharing), else everyone
+const KEYS = SIMPLE ? P.inPlan.map((k) => P.keys[k]) : P.keys;       // who a link or Find may name: on the simple page those with a role under an option (pdash.for_sharing), else everyone
+let PLAN = new Set(P.keys.keys());              // the people the page shows: on the simple page those of them with a role under the choices on screen (commit), else everyone
+const inPlan = (k) => PLAN.has(k);
 
 // ---- state: the URL hash, only what differs from the default
 const DEF = {tab: 'NATIONAL', mode: 'plan', firm: SIMPLE ? 'both' : P.firms[0], sel: '', area: '', who: '', chg: '', by: '', lab: '', ...Object.fromEntries(P.groups.map((g) => [g.id, g.default]))};
@@ -521,7 +523,7 @@ function writeHash(push) {
 }
 function present(k, tab = S.tab) {              // does the person have a place on the page (on the tab): a role in the plan, or ZIPs held today?
   if (tab === 'ALL') return false;
-  if (SIMPLE) return NOW.per[CHS.indexOf(tab)].has(k) || E.todayBy('both', CHS.indexOf(tab)).has(k);       // its person view is one channel, today and the plan together
+  if (SIMPLE) return inPlan(k) && (NOW.per[CHS.indexOf(tab)].has(k) || E.todayBy('both', CHS.indexOf(tab)).has(k));       // its person view is one channel, today and the plan together
   return S.mode !== 'today' && CHS.some((_, ci) => NOW.per[ci].has(k)) || S.mode !== 'plan' && CHS.some((_, ci) => E.todayBy('both', ci).has(k));
 }
 const goTo = (k) => { const key = P.keys[k], tab = present(k) ? S.tab : CHS.find((c) => present(k, c)); return tab && tab !== S.tab ? `tab=${tab}&sel=${key}` : `sel=${key}`; };       // select a person from anywhere: on All (or a tab they have no place on) in the first channel where they do, as Find does
@@ -529,6 +531,7 @@ const placed = (k) => CHS.some((_, ci) => NOW.per[ci].has(k)) || E.heldZ.has(k);
 function commit(push) {                         // one colouring at a time (Sales, or Changes only; the simple page's Changes has both, and is New's, on a channel's tab); the engine for the choices, a selection they leave without a place is let go, so is a person of the filter, then the hash says what is left
   if (SIMPLE ? S.tab === 'ALL' || S.mode === 'today' : S.by) S.chg = '';
   NOW = E.run(choicesOf());
+  if (SIMPLE) { PLAN = SIM.people(NOW); $('find-list').innerHTML = [...PLAN].map((k) => `<option value="${esc(label(k))}">`).join(''); }       // before anything asks who is in the plan
   const {key} = sel();
   if (key !== undefined && !present(key)) S.sel = '';
   const picked = [...whoSet()], gone = picked.filter((k) => !placed(k));
@@ -705,7 +708,7 @@ function oneColour(k) {
 }
 // The simple page's Colour by Sales (owner, 2026-12-24: "the maps should always be colored by person - not company"; 2026-12-28: "so instead just use a different color instead of hatching"): one colour per person, light grey where none of the tab's people sold in the ZIP, one seller's colour where one did, and DARK where two or more did (on All, two or more of one channel; otherwise the one with the most).  The same map in Current and New: only the company buttons, which are Current's, leave people out; on All it is everybody, in the colour of their own tab (their role under the choices, else what they hold today)
 const salesOn = () => SIMPLE && S.by && !ONE && !changesOn();       // is that the map on screen?  Not with a person selected: their Kept, Gained and Lost are Territory's, and so are the hover text and a click; nor in Changes, where a ZIP has its New owner's colour
-const onTab = (k) => S.tab === 'ALL' || present(k) && (S.mode !== 'today' || S.firm === 'both' || P.firm[P.keys[k]] === S.firm);
+const onTab = (k) => S.tab === 'ALL' ? inPlan(k) : present(k) && (S.mode !== 'today' || S.firm === 'both' || P.firm[P.keys[k]] === S.firm);
 const soldBy = (z) => E.sellersAt(z).filter(([k]) => onTab(k));
 const topSeller = (z) => { const [t] = soldBy(z); return t ? t[0] : NONE; };
 const tabOf = (k) => S.tab !== 'ALL' ? S.tab : CHS.find((_, ci) => NOW.per[ci].has(k)) || CHS.find((c) => present(k, c)) || CHS[0];
@@ -1342,14 +1345,14 @@ function renderNotes() {
   const band = (ci) => `${b[ci].inBand} of ${b[ci].settled}${b[ci].n > b[ci].settled ? ` (${b[ci].n - b[ci].settled} more wait on a split)` : ''}`;
   $('notes').innerHTML = `<form method="dialog"><h2>About the numbers</h2><button class="plain">Close</button></form>
     <h3>The columns</h3><p>The $ here are opportunity; for Sales, see “Opportunity and sales” below.</p><dl class="defs">
-      <dt>Current</dt><dd>The ZIPs a person holds today, at either company, and the channel's $ in them, the $ nobody is assigned to cover included. Which channel a $ is in today comes from the starting list of people and their states: the choices on this page do not change Current. A ZIP held by two people counts in full for each, so the total of Current can be more than the channel has.</dd>
+      <dt>Current</dt><dd>The ZIPs a person holds today, at either company, and the channel's $ in them, the $ nobody is assigned to cover included. Which channel a $ is in today comes from the starting list of people and their states: the choices on this page change who is shown in Current, not what they hold or the $ in it. A ZIP held by two people counts in full for each, so the total of Current can be more than the channel has.</dd>
       <dt>New</dt><dd>The ZIPs the person gets under the choices on this page, and the channel's $ in them. ZIPs shared by several people and not yet split, and open $ (nobody can cover them), are in no one's New.</dd>
       <dt>Kept</dt><dd>What is in both, ZIP by ZIP. If a ZIP they keep has different $ in Current and New, the smaller of the two.</dd>
       <dt>Gained, Lost</dt><dd>New less Kept; Current less Kept.</dd><dt>Net</dt><dd>New less Current.</dd>
       <dt>Gained from</dt><dd>Only people in the plan are named; a line under the list says how many of the ZIPs they hold are also held today by people not in the plan.</dd>
       <dt>Another channel</dt><dd>Under “Gained from” and “Lost to”: $ that change channel under the choices, not hands: mostly wirehouse $, which a WH territory takes from regional and a ZIP outside every WH territory leaves to regional. With 0 ZIPs, the person keeps the ZIPs and only those $ move.</dd>
       <dt>ZIPs</dt><dd>Every ZIP held or given, with $ or not, also the buildings and PO boxes that have no area of their own on the map.</dd></dl>
-    <h3>The map</h3><p>Only the people in the plan, under any option on this page, are on the map and in the tables; other people hold ZIPs today too. Current shows the people of both companies on one map, or of one; the table and a person's numbers always have both. A ZIP that two or more of them hold is dark. A ZIP is white in New when it has no opportunity in this channel and no one there has it (another channel can cover it, or only sales are there), and in Current when no one in the plan holds it, or, with one company chosen, no one of that company in the plan. Land with no ZIP takes the colour of a ZIP beside it in the same state, however large it is, to look at only: it is in no number. No land is white for being empty. The sea and the Great Lakes are not land and have no colour. A ZIP with open sales and no open opportunity is white too.</p>
+    <h3>The map</h3><p>Only the people in the plan under the choices on this page are on the map and in the tables; other people hold ZIPs today too. Current shows the people of both companies on one map, or of one; the table and a person's numbers always have both. A ZIP that two or more of them hold is dark. A ZIP is white in New when it has no opportunity in this channel and no one there has it (another channel can cover it, or only sales are there), and in Current when no one in the plan holds it, or, with one company chosen, no one of that company in the plan. Land with no ZIP takes the colour of a ZIP beside it in the same state, however large it is, to look at only: it is in no number. No land is white for being empty. The sea and the Great Lakes are not land and have no colour. A ZIP with open sales and no open opportunity is white too.</p>
     <p><b>All</b> puts the three channels together. A ZIP has the colour of its biggest change: open in any channel, else shared, else transition, else contested, else uncontested; New is under the choices on this page, Current is the starting list of people and their states, before any choice. A ZIP can be in several channels, so the Total has no ZIP count; a $ is in one channel only, so the $ add up.</p>
     ${E.HAS_SALES ? '<p><b>Colour by Sales</b> shows, ZIP by ZIP, who among the people on the tab sold there in 2025. On a channel tab, a ZIP has one person\'s colour where one sold there, dark where two or more did, and light grey where none did. On All, it is dark where two or more of one channel sold there; otherwise it has the colour of the one who sold the most, and light grey where none did. These sales have no channel, so the map is the same in Current and in New, except that CRBG or EQH in Current shows that company\'s people only.</p>' : ''}
     <h3>Which channel a $ is in</h3>${RULE_HTML}${NOW.wh.outside > 0.5 ? `<p>Under these choices ${money(NOW.wh.outside)} of wirehouse $ is outside the WH territories: it is with regional, or open.</p>` : ''}
@@ -1407,7 +1410,8 @@ function find(q) {
   }
   let note = '';
   const word = q.toLowerCase().split(' ')[0];
-  const key = KEYS.find((k) => k.toLowerCase() === word) || SIMPLE && KEYS.find((k) => E.shortKey(k).toLowerCase() === q.toLowerCase()) || KEYS.find((k) => (P.names[k] || '').toLowerCase().includes(q.toLowerCase()) || E.shortKey(k).toLowerCase() === q.toLowerCase());
+  const keys = [...KEYS].sort((a, b) => inPlan(P.keys.indexOf(b)) - inPlan(P.keys.indexOf(a)));       // part of a name is first looked for among the people the page shows
+  const key = KEYS.find((k) => k.toLowerCase() === word) || SIMPLE && KEYS.find((k) => E.shortKey(k).toLowerCase() === q.toLowerCase()) || keys.find((k) => (P.names[k] || '').toLowerCase().includes(q.toLowerCase()) || E.shortKey(k).toLowerCase() === q.toLowerCase());
   const st = ST.find((s) => s.id.toLowerCase() === q.toLowerCase() || s.name.toLowerCase() === q.toLowerCase());
   if (/^\d{5}$/.test(q)) {
     const z = P.zips.indexOf(q);
@@ -1420,11 +1424,11 @@ function find(q) {
     }
   } else if (key && SIMPLE) {
     const k = P.keys.indexOf(key);
-    if (!CHS.some((c) => present(k, c))) return say(`${label(k)} holds no ZIPs today and has no role in the plan.`);
+    if (!inPlan(k)) return say(`${label(k)} has no place in the plan under these choices.`);
     go({...Object.fromEntries(new URLSearchParams(goTo(k))), area: ''});
   } else if (key) go(S.tab === 'ALL' ? {tab: CHS[Math.max(0, CHS.findIndex((_, ci) => NOW.per[ci].has(P.keys.indexOf(key))))], sel: key} : {sel: key});
   else if (st) go({sel: 'st:' + st.id});
-  else return say(`Nothing matches “${q}”. Type a 5-digit ZIP, a key such as ${KEYS[0]}${Object.keys(P.names).length ? ', a name' : ''} or a state.`);
+  else return say(`Nothing matches “${q}”. Type a 5-digit ZIP, a key such as ${keys[0]}${Object.keys(P.names).length ? ', a name' : ''} or a state.`);
   $('c-find').value = '';
   say(note);
 }
@@ -1454,7 +1458,7 @@ if (!SIMPLE) $('rule-body').innerHTML = `<p class="small">The rule in five state
 if (!SIMPLE) $('names-body').innerHTML = `<p class="small">The old names of whole scenarios: ${P.oldCodes.map(([c, n]) => `${esc(c)} = ${esc(fill(n))}`).join('; ')}.</p>
   <p class="small">The options, old code = short name: ${P.groups.map((g) => g.options.map((o) => `${esc(o.old)} = ${esc(fill(o.name))}`).join(', ')).join('; ')}.</p>
   <p class="small">A name is the area and what changes; a person is a last name (first initial when two share one), the key (R and a number) where there is no name; NEW- and a number or letters is a seat with no name yet.</p>`;
-$('find-list').innerHTML = KEYS.map((k) => SIMPLE ? `<option value="${esc(E.shortKey(k))}">` : `<option value="${esc(k)}">${esc(E.shortKey(k))}</option>`).join('');
+if (!SIMPLE) $('find-list').innerHTML = KEYS.map((k) => `<option value="${esc(k)}">${esc(E.shortKey(k))}</option>`).join('');       // (the simple page's follows the choices: commit)
 $('c-find').placeholder = SIMPLE ? 'ZIP, name or state' : Object.keys(P.names).length ? 'ZIP, name, key, state' : 'ZIP, key or state';
 readHash();
 commit();
