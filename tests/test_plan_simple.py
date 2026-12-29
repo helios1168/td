@@ -588,7 +588,7 @@ def pages():
 
 
 def test_one_build_makes_the_two_files_of_the_same_data():
-    """plan.html is the owner's page: none of the simple page's code or class; wifi_scenarios.html is the same data (every number, option, name) with the simple flag, the people it shows and the gaps between ZIP shapes filled, and without the
+    """plan.html is the owner's page: none of the simple page's code or class; wifi_scenarios.html is the same data (every number, option, name) with the simple flag, the people it shows and the same shapes, and without the
     names and the own sales of everyone else, which it does not show, and which company's sellers sold in a ZIP, by which nothing is coloured.  The engine and map code is the same text, once in each.  Both are under 15 MB and ask for nothing outside."""
     got = pages()
     if got is None:
@@ -605,12 +605,66 @@ def test_one_build_makes_the_two_files_of_the_same_data():
     mine = [r for r in zip(*da["sales"].values()) if r[0] in ours]
     assert len(da["sales"]["k"]) > len(mine) > 1000 and list(zip(*db["sales"].values())) == mine and db["sold"] == "" and {k: v for k, v in db.items() if k not in less} == {k: v for k, v in da.items() if k not in less} and db["names"].items() < da["names"].items()
     geom = [re.search(r'id="geom">([^<]*)<', t).group(1) for t in (a, b)]
-    assert geom[0] != geom[1] and all(os.path.getsize(p) < dash.MAX_BYTES for p in (plan, simple))
+    assert geom[0] == geom[1] and all(os.path.getsize(p) < dash.MAX_BYTES for p in (plan, simple))
     for t in (a, b):
         t = t.replace(re.search(r'<script type="module">\n(/\*\*\n\* MapLibre GL JS\n.*?)</script>', t, re.S).group(1), "").replace(re.search(r'id="licence">(.*?)</script>', t, re.S).group(1), "")
         assert not re.findall(r"https?://", t)
     long_ = [(o["name"], len(re.sub(r"\{R\d+\}", "Q" * 12, o["short"]))) for g in db["groups"] for o in g["options"] if len(re.sub(r"\{R\d+\}", "Q" * 12, o["short"])) > 90]
     assert not long_, long_
+
+
+def zoomed(path, view, at, times, half):
+    """(the colours of the pixels in the `2 * half` px square round the point `at` of the map in `view` after `times` double clicks on it, {ZIP drawn in the square: the page's colour for it})."""
+    from PIL import Image
+    import shapely
+    node, shot = page_.chromium()
+    P, (lon, lat) = page_.page_data(path), at
+    click = f"--eval=(() => {{ const [x, y] = planTest.at([{lon}, {lat}]); document.querySelector('#map canvas').dispatchEvent(new MouseEvent('dblclick', {{clientX: x, clientY: y, bubbles: true, cancelable: true}})); }})()"
+    with tempfile.TemporaryDirectory() as tmp:
+        png = os.path.join(tmp, "map.png")
+        r = subprocess.run([node, shot, f"{path}#{view}", png, "--size=1900x1500", *[click, "--sleep=500"] * times, f"--dump=[planTest.at([{lon}, {lat}]), planTest.at([{lon + 0.01}, {lat - 0.01}]), planTest.col()[0]]"], capture_output=True, text=True, timeout=300)
+        assert r.returncode == 0, r.stdout + r.stderr
+        (x, y), (x1, y1), col = json.loads(next(line[6:] for line in r.stdout.splitlines() if line.startswith("dump: ")))
+        seen = collections.Counter(Image.open(png).convert("RGB").crop((round(x) - half, round(y) - half, round(x) + half, round(y) + half)).get_flattened_data())
+    dx, dy = (half + 2) * 0.01 / (x1 - x), (half + 2) * 0.01 / (y1 - y)
+    square, shapes = shapely.box(*(v * P["q"] for v in (lon - dx, lat - dy, lon + dx, lat + dy))), pdash.display_shapes.load()["zips"]
+    return seen, {z: c for z, c in zip(P["zips"][:P["nShape"]], col) if shapely.Point(shapes[z][0][0][:2]).distance(square) < 3 * P["q"] and pdash.display_shapes.polygon(shapes[z]).intersects(square)}
+
+
+def test_zoomed_in_there_is_nothing_between_two_zips_of_one_person():
+    """Owner, 2026-12-28: "there are gaps between neighboring zips for some reason".  In squares where every ZIP is one person's, by the page's data and the shapes, every pixel is that person's colour: the southern Sierra, where most of
+    the land is in no ZIP of the Census, Los Angeles and Manhattan; one of them from far, the others close up.  On plan.html, with no labels: its map is the simple page's, the same code and the same shapes."""
+    got = pages()
+    if got is None:
+        return
+    for view, at, squares, many in (("tab=REGIONAL&area=CA", (-118.6, 36.6), ((2, 60),), 5), ("tab=REGIONAL&area=CA", (-118.35, 34.05), ((3, 10), (7, 100)), 10),
+                                    ("tab=NATIONAL&area=NY%20NJ%20PA", (-73.985, 40.755), ((7, 150),), 10)):
+        for times, half in squares:
+            seen, zips = zoomed(got[0], view + "&lab=0", at, times, half)
+            colour, = set(zips.values())
+            want = [int(colour[i:i + 2], 16) for i in (1, 3, 5)]
+            off = {c: n for c, n in seen.items() if max(abs(a - b) for a, b in zip(c, want)) > 3}
+            assert not off and sum(seen.values()) == 4 * half * half, (view, at, times, len(zips), colour, off)
+            assert len(zips) >= many or times > squares[0][0], (view, at, times, sorted(zips))
+
+
+def test_a_zip_with_no_shape_to_draw_stops_the_build_and_is_named():
+    """Not a hole in the map: the committed file without one ZIP of the run, and without a state."""
+    if not page_.have_geo():
+        return
+    load, shapes = pdash.display_shapes.load, pdash.display_shapes.load()
+    try:
+        for kind, gone in (("zips", "90210"), ("states", "NV")):
+            pdash.display_shapes.load = lambda: {**shapes, kind: {k: g for k, g in shapes[kind].items() if k != gone}}
+            with tempfile.TemporaryDirectory() as tmp:
+                try:
+                    pdash.build(page_.geo_(), RUN, os.path.join(tmp, "plan.html"))
+                    said = "built"
+                except SystemExit as e:
+                    said = str(e)
+                assert gone in said and "no shape to draw for 1 " in said and os.listdir(tmp) == [], (gone, said, os.listdir(tmp))
+    finally:
+        pdash.display_shapes.load = load
 
 
 VIEW = ("({tab: document.querySelector('#tabs [aria-pressed=true]').textContent, mode: document.querySelector('#mode [aria-pressed=true]').textContent, head: document.querySelector('#cmp h2').textContent, sub: document.querySelector('#cmp .sub').textContent,"

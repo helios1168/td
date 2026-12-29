@@ -2439,3 +2439,9 @@ Session readings, not the owner's words (they replace the 2026-12-23 readings on
 - **All** is by class (07's, `allCls`), in New and in Current: the one view not by person.
 - **Two sales numbers on the simple page.** "Sales in their ZIPs" are all 2025 sales in the ZIPs, whoever sold them, in the tab's channel. "Own sales" are the person's own, of every firm type: they have no channel, so the Sales map is the same in Current and in New.
 - Nothing here was run on the owner's sales: the figures were checked on made-up ones.
+
+### 2026-12-28: the plan pages draw the Census cartographic boundaries (tools/maps/display_shapes.*, plan_dashboard.*, #153)
+
+Owner, 2026-12-28: "why do the zips look off up close? there are gaps between neighboring zips for some reason. Use the cartographic geographic boundaries and fill in each zip with its appropriate color."
+
+- **Display shapes are 2020 cartographic, by the owner's instruction** (the Census publishes the ZCTA cartographic file for 2020 only; its CONUS codes are those of the 2025 file). The 2025 rule of `AGENTS.md` trap 22 holds for everything measured: contiguity, area, dollars and a ZIP's state still come from the 2025 shapes. This replaces the 2026-12-23 reading "White land on the simple page's map": no state land is white for having no ZIP, on either page; the sea and the Great Lakes are not in the state file.

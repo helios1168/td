@@ -34,7 +34,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import types
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -81,11 +80,6 @@ _CACHE = {}
 @functools.lru_cache(maxsize=None)
 def geo_():
     return sm.load_geo(None, GEO)
-
-
-# The simple page's filled shapes take 17 s for the country: worked out once, for the one set of shapes (GEO) every build here is on (tests/test_solid.py tests them)
-_filled = functools.lru_cache(maxsize=None)(lambda real=pdash.solid.solid: real(geo_()))
-pdash.solid = types.SimpleNamespace(solid=lambda geo: _filled())
 
 
 def core():
@@ -2585,8 +2579,8 @@ def test_a_persons_label_is_on_their_own_zips_or_beside_them_with_a_line_never_o
     owns = node_engine(f"['c12w', 'compact'].map((wh) => E.run({{...{DEFAULTS}, wh}}).own.map((a) => [...a]))", page=p)
     if owns is None:
         return
-    geo = geo_()
-    shapes = dash.lonlat(geo.zips[z] for z in p["zips"][:p["nShape"]])
+    drawn = pdash.display_shapes.load()["zips"]
+    shapes = shapely.transform([pdash.display_shapes.polygon(drawn[z]) for z in p["zips"][:p["nShape"]]], lambda c: c / p["q"])
     tree, seen, shown = shapely.STRtree(shapes), 0, {}
     assert len(got) == len(views)
     for (tab, mode, area, wh), maps in zip(views, got):

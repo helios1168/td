@@ -25,7 +25,8 @@ Hawaii, Alaska and Puerto Rico (2026-12-23) are in none of the above: OFF_MAP sa
 (a building, a PO box) takes the one state territory_today.csv records for it, and a California or NY/NJ/PA ledger that does not hold it its prefix's owner: both in `core`, the ledger files are as they were.  The page is
 read by people outside the project: DECISIONS and OPEN_ITEMS are its first panel, and no word on screen may need the project to be read (tests/test_plan_dashboard.py scans it).  `sold` is the map's Sales colours.
 The simple page (2026-12-23) is made by the same `build`: the same payload with `simple` set, the same engine and map code, plan_simple.js and .css with them.  Its sales are `zsal` (zip_channel_sales): ALL 2025 sales in a ZIP, whoever
-sold them, by firm type, which the engine gives to the channels by the opportunity's own rule (`sal`, `salOpen`); and `sales`, a seller's own, of the people it shows only: it names and shows no one but those with a role under an option (for_sharing, 2026-12-24).  Its ZIP shapes are solid.solid's: to look at, never to measure."""
+sold them, by firm type, which the engine gives to the channels by the opportunity's own rule (`sal`, `salOpen`); and `sales`, a seller's own, of the people it shows only: it names and shows no one but those with a role under an option (for_sharing, 2026-12-24).
+Both pages draw display_shapes' ZIPs and states (the Census cartographic boundaries), to look at, never to measure: `geo` still says which ZIPs are drawn and everything that is worked out."""
 import argparse
 import collections
 import csv
@@ -40,10 +41,10 @@ import shapely
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
-import dashboard as dash  # noqa: E402  (geometry encoding, embedded MapLibre, names of a finished page, the shapes)
+import dashboard as dash  # noqa: E402  (embedded MapLibre, names of a finished page, the shapes that are measured)
+import display_shapes  # noqa: E402  (the shapes that are drawn)
 import look  # noqa: E402
 import scenario_maps as sm  # noqa: E402
-import solid  # noqa: E402
 
 FILES = ("plan_dashboard.css", "plan_dashboard.js", "plan_dashboard.html")
 SIMPLE_NAME, SIMPLE_FILES = "wifi_scenarios.html", ("plan_dashboard.css plan_simple.css", "plan_simple.js plan_dashboard.js", "plan_dashboard.html")       # the simple page, to share: the same data, engine and map code
@@ -494,7 +495,7 @@ def colours(geo, data):
 
 
 def payload(geo, folder, names=None, run_label="", results=None, sales=None, products="", made_up=(), zip_sales=None):
-    """core() plus what needs the shapes: the states' boxes and label points, the colours, the geometry (the page's `geom`, embedded packed)."""
+    """core() plus what needs the shapes: the states' boxes and label points, the colours, and the geometry it draws (the page's `geom`, embedded packed), which is display_shapes', not `geo`'s."""
     codes, every = sorted(geo.states), sorted(geo.zips)
     pts = shapely.point_on_surface(np.array([geo.zips[z] for z in every], dtype=object))
     inside = {z: codes[i] for z, i in zip(every, shapely.STRtree([geo.states[c] for c in codes]).nearest(pts))}      # the state of each shape, as dashboard.made_up_today
@@ -504,10 +505,13 @@ def payload(geo, folder, names=None, run_label="", results=None, sales=None, pro
     pts = dash.lonlat(geo.state_pt[s["id"]] for s in states)
     for s, p in zip(states, pts):
         s.update(box=[round(v, 3) for v in ll[s["id"]].bounds], pt=[round(p.x, 3), round(p.y, 3)])
-    drawn = data["zips"][:data["nShape"]]
+    drawn, shapes = data["zips"][:data["nShape"]], display_shapes.load()
+    lost = [z for z in drawn if z not in shapes["zips"]] + [s["id"] for s in states if s["id"] not in shapes["states"]]
+    if lost:
+        raise SystemExit(f"{display_shapes.FILE}: no shape to draw for {len(lost)} of the run's ZIPs and states: {', '.join(lost[:20])}")
     named = set(data["keys"]) | set(re.findall(r"\{(R\d+)\}", repr(([(o["name"], o["desc"]) for g in data["groups"] for o in g["options"]], DECISIONS))))              # the people on the page, and the ones the choices' names point at
     data.update(run=run_label, products=products, madeUp=list(made_up), names={k: str(names[k]) for k in sorted(named, key=keynum) if names and names.get(k)}, colour=colours(geo, data), q=dash.Q,
-                geom={"zips": [dash.encode(g) for g in dash.lonlat(geo.zips[z] for z in drawn)], "states": [dash.encode(ll[s["id"]]) for s in states]})
+                geom={"zips": [shapes["zips"][z] for z in drawn], "states": [shapes["states"][s["id"]] for s in states]})
     return data
 
 
@@ -524,11 +528,9 @@ def for_sharing(data):
 
 def build(geo, folder, out_path, names=None, run_label="", results=None, sales=None, products="", made_up=(), zip_sales=None):
     """Write the two pages of the run in `folder` (each whole to a side file, then moved into place) and return `out_path`: the owner's detailed page there, and the simple one, to share, as SIMPLE_NAME beside it.
-    The simple page is for_sharing's data, with the gaps between the ZIP shapes filled (solid.py)."""
+    The simple page is for_sharing's data."""
     data = payload(geo, folder, names, run_label, results, sales, products, made_up, zip_sales)
-    filled = solid.solid(geo)
-    simple = {**for_sharing(data), "geom": {**data["geom"], "zips": [dash.encode(g) for g in dash.lonlat(filled[z] for z in data["zips"][:data["nShape"]])]}}
-    for path, page in ((out_path, dash.html(data, FILES)), (simple_path(out_path), dash.html(simple, SIMPLE_FILES).replace("<body>", '<body class="simple">', 1))):
+    for path, page in ((out_path, dash.html(data, FILES)), (simple_path(out_path), dash.html(for_sharing(data), SIMPLE_FILES).replace("<body>", '<body class="simple">', 1))):
         page = page.encode("utf-8")
         with open(path + ".tmp", "wb") as f:
             f.write(page)
