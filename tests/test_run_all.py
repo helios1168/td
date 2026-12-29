@@ -1,0 +1,126 @@
+"""tests/run_all.py on made-up test files in a temporary folder: every test runs once and is reported as one by one, the output of each whole and apart; the
+browser limit, the tests that run alone, a worker that dies, and a Ctrl-C that leaves nothing running."""
+import collections
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BROWSER = "chromium"            # (apart from its bracket: the runner takes a test with the two together for a browser test)
+SPAN = """import json, os, time
+def span(name, seconds):
+    t0 = time.time()
+    time.sleep(seconds)
+    with open(os.path.join({log!r}, name), "a") as f:
+        f.write(json.dumps([t0, time.time(), os.getpid()]) + "\\n")
+"""
+
+
+def runner(d, files, *args, **settings):
+    """The runner started on `files` {name: text}, in the folder `d`, each with span(name, seconds) that logs when it ran."""
+    os.makedirs(log := os.path.join(d, "log"))
+    for name, text in files.items():
+        with open(os.path.join(d, name), "w") as f:
+            f.write(SPAN.format(log=log) + text)
+    settings = {"HERE": d, "SECONDS": os.path.join(d, "seconds.json"), **settings}
+    code = f"import sys; sys.path.insert(0, {HERE!r}); import run_all; vars(run_all).update({settings!r}); sys.exit(run_all.main({list(args)!r}))"
+    return subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+
+def spans(d):
+    log = os.path.join(d, "log")
+    return {n: [json.loads(ln) for ln in open(os.path.join(log, n))] for n in os.listdir(log)}
+
+
+def most_at_once(rows):
+    return max(sum(a <= t < b for a, b, _ in rows) for t, _, _ in rows)
+
+
+def test_every_test_runs_once_in_parallel_with_the_browser_limit_and_the_lone_ones_last():
+    """Two files of six browser tests, a file of eight others and one lone test, at six processes and two browsers: every test runs once, two browser tests at most
+    at any time, the lone one after all others end; the seconds are kept for the next run's order.  -j 1 and -k report the same tests."""
+    files = {f"test_{f}.py": "".join(f"def test_{i}():\n    {BROWSER} = lambda: span('b{f}{i}', 0.1)\n    {BROWSER}()\n" for i in range(6)) for f in "ab"}
+    files["test_c.py"] = "".join(f"def test_{i}():\n    span('c{i}', 0.1)\n" for i in range(8)) + "def test_lone():\n    span('lone', 0.1)\n"
+    want = {f"test_{f}.py::test_{i}" for f, n in (("a", 6), ("b", 6), ("c", 8)) for i in range(n)} | {"test_c.py::test_lone"}
+    for args in ([], ["-j", "1"], ["-k", "test_c"]):
+        with tempfile.TemporaryDirectory() as d:
+            p = runner(d, files, *(args or ["-j", "6"]), BROWSERS=2, JOIN=0.0, ALONE={"test_c.py::test_lone": "made up"})
+            out = p.communicate(timeout=60)[0]
+            here = {t for t in want if "-k" not in args or "test_c" in t}
+            got = collections.Counter(re.findall(r"^PASS  (\S+)  \(\d+\.\ds\)$", out, re.M))
+            assert p.returncode == 0 and got == collections.Counter(here) and out.endswith(f"\n\n{len(here)} passed, 0 failed, {len(want) - len(here)} skipped\n"), out
+            ran = spans(d)
+            assert len(ran) == len(here) and all(len(rows) == 1 for rows in ran.values()), ran
+            assert set(json.load(open(os.path.join(d, "seconds.json")))) == here
+            browsers, every = [r for n, (r,) in ran.items() if n[0] == "b"], [r for (r,) in ran.values()]
+            if not args:
+                assert most_at_once(browsers) == 2 and most_at_once(every) <= 6 and len({pid for _, _, pid in every}) >= 5, ran
+                assert ran["lone"][0][0] >= max(b for n, ((_, b, _),) in ran.items() if n != "lone"), ran
+            if args == ["-j", "1"]:
+                assert most_at_once(every) == 1 and len({pid for _, _, pid in every}) == 1, ran
+
+
+def test_a_failure_a_dead_worker_and_what_a_test_prints_are_each_reported_under_its_own_name():
+    """A failing test's traceback is under its line and again at the end; a test that kills its process, or exits, is a FAIL that names it and the tests after it still run; a process
+    that dies after its tests is a FAIL too; 40 lines printed by a test, by its child process and on stderr are together before its line, and nothing of them elsewhere; the exit code is 1."""
+    loud = "import subprocess, sys\n" + "".join(f"""def test_{i}():
+    for _ in range(10):
+        print("loud {i}"); print("loud {i}", file=sys.stderr); time.sleep(0.002)
+    subprocess.run([sys.executable, "-c", "print('loud {i}\\\\n' * 20, end='')"])
+""" for i in range(4))
+    bad = """import signal, sys
+def test_fails(): assert 1 == 2, "one is not two"
+def test_dies(): print("last words"); os.kill(os.getpid(), signal.SIGKILL)
+def test_exits(): sys.exit(3)
+def test_after(): print("SKIP  a line of its own")
+"""
+    late = "import atexit\ndef test_ends_badly(): atexit.register(os._exit, 4)\n"
+    with tempfile.TemporaryDirectory() as d:
+        p = runner(d, {"test_loud.py": loud, "test_loud2.py": loud.replace("loud ", "LOUD "), "test_bad.py": bad, "test_late.py": late}, "-j", "5")
+        out = p.communicate(timeout=60)[0]
+    assert p.returncode == 1 and "\n10 passed, 4 failed, 0 skipped\nfailures:\n" in out, out
+    assert set(out.split("failures:\n")[1].split()) == {"test_late.py::(exit)"} | {f"test_bad.py::test_{t}" for t in ("fails", "dies", "exits")}, out
+    ran, end = out.split("\n\n---", 1)
+    assert re.search(r"^FAIL  test_bad.py::test_fails  \(0\.\ds\)\nTraceback", ran, re.M) and all(t.count("AssertionError: one is not two") == 1 for t in (ran, end)), out
+    assert re.search(r"^last words\nits process died: SIGKILL\nFAIL  test_bad.py::test_dies  \(", ran, re.M) and "its process died: exit code 3\nFAIL  test_bad.py::test_exits  (" in ran, out
+    assert "SKIP  a line of its own\nPASS  test_bad.py::test_after" in ran, out
+    for name, word in (("test_loud", "loud"), ("test_loud2", "LOUD")):
+        for i in range(4):
+            assert f"{word} {i}\n" * 40 + f"PASS  {name}.py::test_{i}  (" in ran and ran.count(f"{word} {i}\n") == 40, (name, i)
+
+
+def test_a_ctrl_c_or_a_kill_ends_every_worker_and_what_it_started():
+    """Two tests at once, each with a child in a session of its own that ignores the Ctrl-C, one of them deaf to it too: SIGINT or SIGTERM to the runner ends all of them, and the runner
+    with an error.  The workers take a Ctrl-C also when the run was started in the background, where SIGINT is ignored."""
+    text = """import signal, subprocess, sys
+def test_{0}():
+    if "{0}" == "deaf": signal.signal(signal.SIGINT, signal.SIG_IGN)
+    else: assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+    p = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGINT, signal.SIG_IGN); print(1, flush=True); time.sleep(100)"],
+                         stdout=subprocess.PIPE, start_new_session=True)
+    p.stdout.readline()
+    span(f"{{p.pid}}", 0); span(f"{{os.getpid()}}", 0)
+    time.sleep(100)
+"""
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        keep = signal.signal(signal.SIGINT, signal.SIG_IGN if sig == signal.SIGTERM else signal.default_int_handler)      # inherited by the runner
+        with tempfile.TemporaryDirectory() as d:
+            try:
+                p = runner(d, {"test_a.py": text.format("a"), "test_deaf.py": text.format("deaf")}, "-j", "2", GRACE=1.0)
+                end = time.time() + 30
+                while len(pids := os.listdir(os.path.join(d, "log"))) < 4 and time.time() < end:
+                    time.sleep(0.05)
+                p.send_signal(sig)
+                out = p.communicate(timeout=30)[0]
+            finally:
+                signal.signal(signal.SIGINT, keep)
+                p.kill()
+            end = time.time() + 5       # a killed process is reaped by launchd
+            while (alive := subprocess.run(["ps", "-o", "pid=,command=", "-p", ",".join(pids)], capture_output=True, text=True).stdout) and time.time() < end:
+                time.sleep(0.1)
+            assert len(pids) == 4 and p.returncode != 0 and not alive, (sig, pids, alive, out)

@@ -604,25 +604,6 @@ def test_watermark_stays_and_the_pages_carry_no_footer():
     assert "numbers not loaded" not in page_text(fig2)
 
 
-def test_no_page_draws_footer_text():
-    """Owner, 2026-12-17: "remove all footer text, including the 186 zips with no polygon text".  No page (cover, region, division, person) draws a footer, a note below the map or table, or the no-polygon line."""
-    L, N, by = people()
-    mine = list(by.values())
-    ps = sorted(mine, key=lambda p: p.name)
-    for loaded in (True, False):
-        N_ = N if loaded else None
-        figs = ([it.person_page(p, fake_geo(), N_, "CRBG", "") for p in mine if p.page] + it.cover_pages(mine, N_, "CRBG", "", "when")
-                + [it.area_page("region", "West", "West", [("Pacific", ps)], fake_geo(), None, N_, "CRBG", "", "when"),
-                   it.area_page("division", "Pacific", "West", [("Pacific", ps)], fake_geo(), None, N_, "CRBG", "", "when")])
-        assert len(figs) == 5 + 1 + 2                                                                      # 5 people, the cover, a region and a division
-        for fig in figs:
-            t = page_text(fig).lower()
-            assert "no polygon" not in t and "screen only" not in t and "fiscal year" not in t, page_text(fig)
-            assert "rivi = every product" not in t and "accounting format" not in t and "areas with no zip filled" not in t and "fi/imo is not in the pack" not in t, page_text(fig)
-            assert "no home zip" not in t and "home zip not on the map" not in t, page_text(fig)
-        assert "numbers not loaded" not in page_text(it.cover_pages(mine, N_, "CRBG", "", "when")[0])
-
-
 def test_workbook_notes_carry_what_the_pages_used_to_explain():
     """Everything dropped from the PDF stays in the workbook Notes sheet; the masked summary keeps its counts (no-polygon ZIPs, fiscal year, opportunity source)."""
     d, res = pack()

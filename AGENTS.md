@@ -45,7 +45,7 @@ The owner runs everything on a Windows 11 work machine: PowerShell in Windows Te
 
 ## Tests
 
-`"$TD_PY" tests/run_all.py 2>&1 | rg -v '^\s*PASS '` from the repo or worktree root prints only the failures, SKIP lines and the summary. `run_all.py` has no per-test skip: a test that returns early counts as PASS, so read the SKIP lines. Do not wrap it in `rtk test`: rtk keeps only the last 5 lines, which can hide a FAIL.
+`"$TD_PY" tests/run_all.py 2>&1 | rg -v '^\s*PASS '` from the repo or worktree root prints only the failures, SKIP lines and the summary. Files run beside each other in 14 processes, 8 of them at most on Chromium tests; `-j 1` runs one by one in one process. A test that fails only beside others goes into `ALONE` in `run_all.py`, with the reason. `run_all.py` has no per-test skip: a test that returns early counts as PASS, so read the SKIP lines. Do not wrap it in `rtk test`: rtk keeps only the last 5 lines, which can hide a FAIL.
 
 ## Git
 

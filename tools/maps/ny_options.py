@@ -548,16 +548,6 @@ def save_all(built, out):
         print(path, flush=True)
 
 
-def pages(pdf, run=None):
-    """Write the table and the option maps to `pdf` (a matplotlib PdfPages), the table first; `run` the run folder (default $TD_REPO/data/safe/run_2026-12-08).  The pages' count."""
-    figs_ = figures(build(run))
-    for _, fig in figs_:
-        for a in fig.axes:
-            a.set_rasterization_zorder(7)                 # ZIP shapes raster, labels vector: a small file
-        pdf.savefig(fig, dpi=150)
-    return len(figs_)
-
-
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--data", default=os.path.join(TD_REPO, "data", "safe", f"run_{DATE}"))

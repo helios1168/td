@@ -9,16 +9,29 @@ Run from the repo root:
     .venv/bin/python3 tests/run_all.py            # fast tests
     TD_SLOW=1 .venv/bin/python3 tests/run_all.py  # + slow modules
     .venv/bin/python3 tests/run_all.py -k export  # name filter
+    .venv/bin/python3 tests/run_all.py -j 1       # one by one in this process (pdb works)
+
+Files run beside each other, each in a process of its own (never two files in one: HiGHS's
+thread pool is the process's, AGENTS.md trap 18), the longest first by the last run's seconds; a
+file with much left gets more processes.  A test's output is printed whole when it ends.
 
 Exit status is nonzero if any test fails.  Also works under `pytest tests`.
 """
 from __future__ import annotations
-import importlib.util, os, sys, time, traceback
+import argparse, collections, contextlib, ctypes, importlib.util, inspect, json, os, select, signal
+import subprocess, sys, tempfile, time, traceback, types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 if ROOT not in sys.path:            # so `import td` works however this is invoked
     sys.path.insert(0, ROOT)
+
+JOBS = 14                           # processes at once (-j N): of 18 cores, some for what the tests start themselves
+BROWSERS = 8                        # of them on tests that drive Chromium: with the GPU 8 took 10.4 s for what 1 did in 8.2 s
+ALONE: dict = {}                    # {"file::test": why}: run at the end with nothing beside them
+JOIN = 30.0                         # s of work left for each: under it a file gets no further process
+GRACE = 10.0                        # s a stopped test has to end what it started
+SECONDS = os.path.join(tempfile.gettempdir(), "td_test_seconds.json")   # the last run's, for all worktrees
 
 
 def _load(path):
@@ -29,43 +42,190 @@ def _load(path):
     return mod
 
 
+def _tests(mod):
+    return {k: v for k, v in vars(mod).items() if k.startswith("test_") and callable(v)}
+
+
+def _run(full, fn):
+    """Run one test and print its line; (its seconds, its traceback or "")."""
+    t0, tb = time.time(), ""
+    try:
+        fn()
+    except Exception:
+        tb = traceback.format_exc()
+    seconds = time.time() - t0
+    print(f"{'FAIL' if tb else 'PASS'}  {full}  ({seconds:.1f}s)", flush=True)
+    sys.stderr.write(tb)
+    return seconds, tb
+
+
+def _work(path, todo, done):
+    """A worker process: runs the tests of the file `path` that come by name on the pipe `todo`, and
+    answers each with a line of JSON on `done`.  Its stdout and stderr are one file, emptied before
+    each test."""
+    signal.signal(signal.SIGINT, signal.default_int_handler)   # ignored in a run started with `&`: tests send it to themselves
+    sys.argv = sys.argv[:1]
+    sys.stdout.reconfigure(line_buffering=True)
+    for fd in (todo, done):
+        os.set_inheritable(fd, False)
+    tests = _tests(_load(path))
+    with os.fdopen(todo) as names, os.fdopen(done, "w") as out:
+        for name in map(str.strip, names):
+            os.lseek(1, 0, os.SEEK_SET)
+            os.ftruncate(1, 0)
+            result = _run(f"{os.path.basename(path)}::{name}", tests[name])
+            ctypes.CDLL(None).fflush(None)                     # what HiGHS printed through C
+            print(json.dumps(result), file=out, flush=True)
+
+
+def _start(group):
+    (todo, to), (out, done) = os.pipe(), os.pipe()
+    log = tempfile.TemporaryFile()
+    proc = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--worker", group[0], str(todo), str(done)],
+                            pass_fds=(todo, done), stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                            start_new_session=True)
+    os.close(todo), os.close(done)
+    return types.SimpleNamespace(proc=proc, group=group, log=log, to=os.fdopen(to, "w"), out=os.fdopen(out), name="", t0=0.0)
+
+
+def _in_processes(todo, seconds, jobs, results):
+    """Run `todo` {(path, kind): test names}, kind "", "browser" or "alone", in at most `jobs` worker
+    processes; adds (file::test, its seconds, its traceback or "") to `results` as they end."""
+    full = lambda group, name: f"{os.path.basename(group[0])}::{name}"
+    cost = lambda group, name: seconds.get(full(group, name), 20.0 if group[1] == "browser" else 1.0)
+    for group, names in todo.items():
+        names.sort(key=lambda n: cost(group, n))               # the longest is popped first
+    live = []
+
+    def pick():
+        """The group that most needs one more process, or None."""
+        on = collections.Counter(w.group for w in live)
+        browsers = sum(n for (_, kind), n in on.items() if kind == "browser")
+        can = []
+        for group, names in todo.items():
+            left = sum(cost(group, n) for n in names) / (on[group] + 1)
+            if names and (not on[group] or left > JOIN) and (group[1] != "browser" or browsers < BROWSERS) \
+                    and (group[1] != "alone" or not live and not any(todo[g] for g in todo if g[1] != "alone")):
+                can.append((left, group))
+        return max(can)[1] if can else None
+
+    def feed(w):
+        w.name, w.t0 = todo[w.group].pop() if todo[w.group] else "", time.time()
+        with contextlib.suppress(BrokenPipeError):             # it is dead: `out` says so
+            if w.name:
+                print(w.name, file=w.to, flush=True)
+            else:
+                w.to.close()                                   # and it ends
+
+    try:
+        while True:
+            while len(live) < jobs and (group := pick()):
+                live.append(_start(group))
+                feed(live[-1])
+            if not live:
+                return
+            for out in select.select([w.out for w in live], [], [])[0]:
+                w = next(w for w in live if w.out is out)
+                line, name = out.readline(), w.name
+                said = os.pread(w.log.fileno(), os.fstat(w.log.fileno()).st_size, 0).decode(errors="replace")
+                if line.endswith("\n"):
+                    print(said, end="", flush=True)
+                    results.append((full(w.group, name), *json.loads(line)))
+                    feed(w)
+                    continue
+                code = w.proc.wait()                           # it ended: told to, or in a test
+                live.remove(w)
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.killpg(w.proc.pid, signal.SIGKILL)      # what its tests left running
+                if name or code:                               # (it can also die on its way out, after its tests)
+                    name = name or "(exit)"
+                    said += f"its process died: {signal.Signals(-code).name if code < 0 else f'exit code {code}'}\n"
+                    results.append((full(w.group, name), time.time() - w.t0, said))
+                    print(f"{said}FAIL  {full(w.group, name)}  ({results[-1][1]:.1f}s)", flush=True)
+    finally:
+        if live:
+            _stop([w.proc for w in live])
+
+
+def _under(pids):
+    """{(pid, start time)} of the processes `pids` and all below them."""
+    ps = subprocess.run(["ps", "-axo", "pid=,ppid=,lstart="], capture_output=True, text=True).stdout
+    rows = [(int(p), int(pp), t.strip()) for p, pp, t in (ln.split(None, 2) for ln in ps.splitlines())]
+    found, n = set(pids), 0
+    while len(found) > n:
+        n = len(found)
+        found |= {p for p, pp, _ in rows if pp in found}
+    return {(p, t) for p, _, t in rows if p in found}
+
+
+def _stop(procs):
+    """End the workers and all they started, also in sessions of their own: a Ctrl-C, so that a test's
+    `finally` ends what it started, and after GRACE a kill."""
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, signal.SIG_IGN)
+    seen, end = _under(p.pid for p in procs), time.time() + GRACE
+    for p in procs:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(p.pid, signal.SIGINT)
+    while (now := _under(p for p, _ in seen)) & seen and time.time() < end:
+        seen |= now
+        time.sleep(0.2)
+        for p in procs:
+            p.poll()                                           # reaped: gone from `ps`
+    for pid, _ in _under(p for p, _ in seen) & seen:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    pattern = None
-    if "-k" in argv:
-        pattern = argv[argv.index("-k") + 1]
+    if argv[:1] == ["--worker"]:
+        return _work(argv[1], int(argv[2]), int(argv[3]))
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("-k", default="", help="only the tests with this text in file::test")
+    ap.add_argument("-j", type=int, default=JOBS if os.name == "posix" else 1, help="processes at once (default %(default)s)")
+    args = ap.parse_args(argv)
     slow = os.environ.get("TD_SLOW", "0") not in ("", "0")
     os.chdir(ROOT)                      # every script assumes the repo root
     files = sorted(f for f in os.listdir(HERE) if f.startswith("test_") and f.endswith(".py"))
-    n_pass = n_fail = n_skip = 0
-    failures = []
+    n_skip, results, todo = 0, [], collections.defaultdict(list)
     for f in files:
         mod = _load(os.path.join(HERE, f))
         if getattr(mod, "SLOW", False) and not slow:
             print(f"SKIP  {f}  (set TD_SLOW=1)")
             n_skip += 1
             continue
-        tests = [(k, v) for k, v in vars(mod).items()
-                 if k.startswith("test_") and callable(v)]
-        for name, fn in tests:
+        for name, fn in _tests(mod).items():
             full = f"{f}::{name}"
-            if pattern and pattern not in full:
+            if args.k not in full:
                 n_skip += 1
-                continue
-            t0 = time.time()
-            try:
-                fn()
-                n_pass += 1
-                print(f"PASS  {full}  ({time.time()-t0:.1f}s)")
-            except Exception:
-                n_fail += 1
-                failures.append(full)
-                print(f"FAIL  {full}  ({time.time()-t0:.1f}s)")
-                traceback.print_exc()
-    print(f"\n{n_pass} passed, {n_fail} failed, {n_skip} skipped")
-    if failures:
-        print("failures:", *failures, sep="\n  ")
-    return 1 if failures else 0
+            elif args.j == 1:
+                results.append((full, *_run(full, fn)))
+            else:                       # ponytail: a browser test names in_chromium or chromium itself; one behind a new helper needs that name here
+                kind = "alone" if full in ALONE else "browser" if "chromium(" in inspect.getsource(fn) else ""
+                todo[os.path.join(HERE, f), kind].append(name)
+    try:
+        with open(SECONDS) as fh:
+            seconds = json.load(fh)
+    except (OSError, ValueError):
+        seconds = {}
+    if todo:
+        for s in (signal.SIGTERM, signal.SIGHUP):              # the workers are in sessions of their own: end them too
+            if signal.getsignal(s) == signal.SIG_DFL:
+                signal.signal(s, lambda n, _: sys.exit(128 + n))
+        planned = sorted(f"{os.path.basename(p)}::{n}" for (p, _), names in todo.items() for n in names)
+        _in_processes(todo, seconds, args.j, results)
+        assert planned == sorted(r[0] for r in results if not r[0].endswith("::(exit)")), "a test was not run once"
+    with open(f"{SECONDS}.{os.getpid()}", "w") as fh:
+        json.dump({**seconds, **{full: round(s, 1) for full, s, _ in results}}, fh)
+    os.replace(fh.name, SECONDS)
+    failed = [(full, tb) for full, _, tb in results if tb]
+    for full, tb in failed:
+        print(f"\n--- {full}\n{tb}", end="")
+    print(f"\n{len(results) - len(failed)} passed, {len(failed)} failed, {n_skip} skipped")
+    if failed:
+        print("failures:", *(full for full, _ in failed), sep="\n  ")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

@@ -899,7 +899,8 @@ def test_main_writes_the_four_csvs_and_the_gaps_pdf_and_skips_when_07_is_missing
     fake["snowflake.connector.util_text"].split_statements = _split
     saved = {k: sys.modules.get(k) for k in fake}
     sys.modules.update(fake)
-    keep = {k: getattr(sm, k) for k in ("connect", "load_geo", "fetch_scenario", "MAPS_DIR", "SQL07", "SQL08", "SQL09", "SQL09X", "EDITS", "CHUNK", "assemble", "write_plain_csv")}
+    keep = {k: getattr(sm, k) for k in ("connect", "load_geo", "fetch_scenario", "MAPS_DIR", "SQL07", "SQL08", "SQL09", "SQL09X", "EDITS", "CHUNK", "DPI", "assemble", "write_plain_csv")}
+    low_dpi = 20                                            # one run at the normal DPI; every other run draws its real pages small
     labels = []
     sm.assemble = lambda path, pages: (labels.extend(l for _, l in pages), keep["assemble"](path, pages))[1]
 
@@ -911,8 +912,9 @@ def test_main_writes_the_four_csvs_and_the_gaps_pdf_and_skips_when_07_is_missing
     no09 = os.path.join(tempfile.gettempdir(), "09_does_not_exist.sql")
 
     def run(summary, sql07, scen="CA1_R105N", roster=None, sql08=os.path.join(tempfile.gettempdir(), "08_does_not_exist.sql"), seat=None, extra=(), fit=None, person=None,
-            sql09=no09, sql09x=no09, layout=None, layout_names=None):
+            sql09=no09, sql09x=no09, layout=None, layout_names=None, dpi=low_dpi):
         with tempfile.TemporaryDirectory() as d:
+            sm.DPI = keep["DPI"] if dpi is None else dpi
             sm.MAPS_DIR, sm.SQL07, sm.SQL08, sm.SQL09, sm.SQL09X, sm.EDITS = d, sql07, sql08, sql09, sql09x, os.path.join(d, "none.sql")
             run.conn = GapConn(summary, seat, fit, person, layout, layout_names)
             sm.connect = lambda: Ctx(run.conn)
@@ -940,7 +942,7 @@ def test_main_writes_the_four_csvs_and_the_gaps_pdf_and_skips_when_07_is_missing
         with open(f08, "w") as f:
             f.write("SET scenario    = '';\nSET exclude_products = 'FIXED';\nselect 'fake 08';\n")
         gap_files = sorted([f"gap_{k}.csv" for k in ("cell", "pair", "person", "summary", "load")] + ["territory_today.csv", "cell_today.csv"])
-        rc, out, files, pdfs, csvs = run(GOOD, f07)                          # CONUS only: 12 map pages, a summary and 6 gap pages
+        rc, out, files, pdfs, csvs = run(GOOD, f07, dpi=None)                # CONUS only: 12 map pages, a summary and 6 gap pages, at the normal DPI
         assert rc == 0 and files == sorted(gap_files + ["dashboard.html", "maps.pdf"]), files          # the dashboard (#153) next to the PDF
         # the dashboard's inputs (#153): today's territories and cells by key are safe to send; the sales are in dashboard.html and in no CSV
         today = run.texts["territory_today.csv"].splitlines()
