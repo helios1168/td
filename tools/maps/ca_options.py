@@ -611,13 +611,6 @@ def figures(run):
     return {**{o: option_figure(out, o) for o in ("B_today", "B", "A", "C", "Bprime")}, "table": table_figure(out)}
 
 
-def pages(pdf, run):
-    """Write the six figures as pages of the open PdfPages `pdf`: the table, then B today, B, A, C, B′.  `run`: the run folder of the owner's masked CSVs, or the dict `compute` returns."""
-    figs_ = figures(run)
-    for name in ("table", "B_today", "B", "A", "C", "Bprime"):
-        pdf.savefig(figs_[name], dpi=150)
-
-
 def write_figures(out, folder):
     wm, _ = _mods()
     os.makedirs(folder, exist_ok=True)

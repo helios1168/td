@@ -406,7 +406,7 @@ both panels is not the same territory.
   found is still the fragmented one. On WH the fragmentation is in the only optimum found: KY
   and VA split from both seeds.
 
-Regenerate (m5, local inputs, `runs/exp81/`):
+Regenerate (m5, local inputs, `runs/exp81/`; scripts removed 2026-12-28; last at df1c8c9c):
 
 ```
 "$TD_PY" -u tools/exp81/run_hess.py solve <channel>          # one process per channel
