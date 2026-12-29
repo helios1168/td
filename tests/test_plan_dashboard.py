@@ -2239,6 +2239,44 @@ def test_the_impact_of_a_choice_ties_to_the_footer_and_the_tables_differences_fo
     assert "tab=ALL" not in all_["hash"] and "tab=WH" not in wh["hash"], (all_["hash"], wh["hash"])
 
 
+def test_every_person_link_in_the_impact_panel_works_on_every_tab_and_in_today_and_plan():
+    """Owner, 2026-12-29: "yes" to fixing the person links in "Impact of this choice" (issue #153).  The panel's HTML is kept by the choices alone, but the link it holds depends on the tab
+    and the mode (goTo, present), so a link made on one tab/mode was a no-op on another (on All, or in Today for a plan-only role).  Under Texas national (not the suggested choice) the panel
+    names R105 and R86, each with a place in Today and in Plan: from every tab and mode, each person's link selects that person with the card open on a channel tab (not All), and in the
+    mode it was pressed in."""
+    if not have_geo() or chromium() is None:
+        return
+    js = """(async () => {
+      const out = [], tabs = ['NATIONAL', 'WH', 'REGIONAL', 'ALL'], modes = ['plan', 'today'];
+      const keys = [...new Set([...document.querySelectorAll('#impact-body table.people tbody tr')].map((r) => r.dataset.k))];
+      for (const tab of tabs) for (const mode of modes) {
+        location.hash = `tx=national&tab=${tab}&mode=${mode}`;
+        window.dispatchEvent(new Event('hashchange'));
+        for (const k of keys) {
+          const b = document.querySelector(`#impact-body table.people tr[data-k="${k}"] .who`), go = b && b.dataset.go;
+          b.click();
+          out.push({from: `${tab} ${mode}`, k, go, hash: location.hash,
+            tab: document.querySelector('#tabs [aria-pressed=true]')?.dataset.go || '',
+            mode: document.querySelector('#mode [aria-pressed=true]')?.dataset.go || '',
+            close: !!document.querySelector('#side-body .close'), shown: document.querySelector('#side-body .keytag')?.textContent || ''});
+        }
+      }
+      return out;
+    })()"""
+    places = node_engine(f"""(() => {{ const r = E.run({{...{DEFAULTS}, tx: 'national'}}), out = {{}};
+      for (const k of ['R105', 'R86']) {{ out['plan ' + k] = P.channels.find((c, ci) => r.per[ci].has(P.keys.indexOf(k)));
+        out['today ' + k] = P.channels.find((c, ci) => E.todayBy('both', ci).has(P.keys.indexOf(k))); }}
+      return out; }})()""")
+    with built(NAMES) as (_, path):
+        got = in_chromium(path, "--hash=tx=national&tab=NATIONAL&mode=plan", f"--dump={js}")[0]
+    assert len(got) == 16 and {g["k"] for g in got} == {"R105", "R86"}, got
+    assert places == {"plan R105": "NATIONAL", "today R105": "REGIONAL", "plan R86": "NATIONAL", "today R86": "NATIONAL"}, places
+    for g in got:
+        mode = g["from"].split()[1]
+        assert g["close"] and g["shown"] == g["k"] and f"sel={g['k']}" in g["hash"], g          # the link selected the person, with their card open
+        assert g["tab"] == "tab=" + places[f"{mode} {g['k']}"] and g["mode"] == f"mode={mode}", g     # on the tab where they have a place, in the mode pressed
+
+
 OLD_WH = ["b12w", "b12", "a12", "b10"]
 
 
