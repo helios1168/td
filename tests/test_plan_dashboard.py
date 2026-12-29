@@ -1587,15 +1587,24 @@ def test_find_on_a_hawaii_or_alaska_zip_or_name_says_it_is_off_the_map_and_point
     """A ZIP of 967, 968, 995 to 999 or 006, 007, 009, the place's name or its two letters: the page says it is off the map and where its $ are, and lights that line, and only that one; the view stays.  A ZIP nobody has is still "not in this file" (the US Virgin Islands' 008 is), Guam's 969 is still found."""
     if not have_geo() or chromium() is None:
         return
-    d = "--dump=({said: document.querySelector('#found').textContent, lit: [...document.querySelectorAll('#offmap [data-off]')].filter((e) => getComputedStyle(e).backgroundColor === 'rgb(250, 148, 84)').map((e) => e.dataset.off), hash: location.hash})"
     line = "is off the map. Its $ are on the “Off the map” line at the bottom of the page."
+    read = "({said: document.querySelector('#found').textContent, lit: [...document.querySelectorAll('#offmap [data-off]')].filter((e) => getComputedStyle(e).backgroundColor === 'rgb(250, 148, 84)').map((e) => e.dataset.off), hash: location.hash})"
+    ask = ("const found = document.querySelector('#found'), i = document.querySelector('#c-find');"
+           " const cancel = () => document.getAnimations().filter((a) => a.effect && a.effect.target && a.effect.target.closest && a.effect.target.closest('#offmap')).forEach((a) => a.cancel());"
+           " const ask = async (q) => { cancel(); found.textContent = ''; i.value = ''; i.value = q; i.dispatchEvent(new Event('change', {bubbles: true})); await new Promise((r) => setTimeout(r, 60)); return " + read + "; };")
+    reset = ("(async () => { history.replaceState(null, '', location.pathname + location.search); window.dispatchEvent(new HashChangeEvent('hashchange'));"
+             " await new Promise((r) => setTimeout(r, 100)); for (let n = 0; n < 100 && document.body.dataset.map !== 'idle'; n++) await new Promise((r) => setTimeout(r, 50)); })()")
+    cases = (("96813", "ZIP 96813 is in Hawaii: Hawaii " + line, ["HI"]), ("99501", "ZIP 99501 is in Alaska: Alaska " + line, ["AK"]), ("hawaii", "Hawaii " + line, ["HI"]), ("AK", "Alaska " + line, ["AK"]), ("00936", "ZIP 00936 is in Puerto Rico: Puerto Rico " + line, ["PR"]), ("puerto rico", "Puerto Rico " + line, ["PR"]),
+             ("00000", "ZIP 00000 is not in this file.", []), ("00802", "ZIP 00802 is not in this file.", []))
+    loop_js = "(async () => { " + ask + " const out = []; for (const q of " + json.dumps([q for q, _, _ in cases]) + ") out.push(await ask(q)); return out; })()"
+    guam_js = "(async () => { await " + reset + "; " + ask + " return await ask('96910'); })()"
+    rest_js = "(async () => { await " + reset + "; " + ask + " await ask('96813'); const second = await ask('99501'), third = await ask('00000'); return [second, third]; })()"
     with built(NAMES) as (_, path):
-        for q, want, lit in (("96813", "ZIP 96813 is in Hawaii: Hawaii " + line, ["HI"]), ("99501", "ZIP 99501 is in Alaska: Alaska " + line, ["AK"]), ("hawaii", "Hawaii " + line, ["HI"]), ("AK", "Alaska " + line, ["AK"]), ("00936", "ZIP 00936 is in Puerto Rico: Puerto Rico " + line, ["PR"]), ("puerto rico", "Puerto Rico " + line, ["PR"]),
-                             ("00000", "ZIP 00000 is not in this file.", []), ("00802", "ZIP 00802 is not in this file.", [])):
-            got, = in_chromium(path, "--hash=tab=WH", FIND(q), d)
-            assert got == {"said": want, "lit": lit, "hash": "#tab=WH"}, (q, got)
-        guam, = in_chromium(path, FIND("96910"), d)
-        second, third = in_chromium(path, FIND("96813"), FIND("99501"), d, FIND("00000"), d)                      # one line lit at a time: the last Find's
+        loop, guam, rest = in_chromium(path + "#tab=WH", "--dump=" + loop_js, "--dump=" + guam_js, "--dump=" + rest_js)
+    assert len(loop) == len(cases), loop
+    for (q, want, lit), got in zip(cases, loop):
+        assert got == {"said": want, "lit": lit, "hash": "#tab=WH"}, (q, got)
+    second, third = rest                                                                                           # one line lit at a time: the last Find's
     assert second["lit"] == ["AK"] and third["lit"] == [], (second, third)
     assert guam["said"].startswith("ZIP 96910, Washington · ") and guam["said"].endswith("It has no area of its own on the map.") and guam["lit"] == [] and "sel=" in guam["hash"], guam
 
