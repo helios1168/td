@@ -1339,6 +1339,72 @@ def test_an_outline_is_drawn_inside_its_block_and_two_peoples_side_by_side():
         assert n > 1 or not near(at(-3.5), cs[0]) and near(at(-3.5), at(9)), (at(-3.5), at(9), cs)
 
 
+def test_the_labels_of_changes_say_the_pairs_and_every_large_one_of_an_area_has_its_place():
+    """Worked out here from SIM.changes: a transfer's label is "who has it today → who gets it" (of three or more, two "and 1 more") and "ZIPs, $", by Sales the own sales of who has it today; by Territory a gain nobody of the plan holds today is "New to" and the same; one a pair, for the area on screen.  In California and in New York, New
+    Jersey and Pennsylvania at 1366 x 950 every pair of $25MM or more has its label, of the whole country only pairs of the 6 biggest; every New owner of the area has their name, by Sales too.  A label's middle, or the start of its line, is on a ZIP of the pair (a name's: of the person), to a pixel.  No two boxes meet, nor a box and a state's name or a
+    button, and no line goes through a box.  The last names are 12 letters long: longer than most.  In Current and New a label is a person's name with no box."""
+    got = pages()
+    if got is None:
+        return
+    P, name = page_.page_data(got[1]), lambda k: f"Longname{P['keys'][k].lower()}" if P["keys"][k].startswith("R") else P["keys"][k]
+    views = [("NATIONAL", "CA", {}, ""), ("NATIONAL", "CA", {}, "sales"), ("REGIONAL", "CA", {}, ""), ("REGIONAL", "NY NJ PA", {}, ""), ("REGIONAL", "NY NJ PA", {}, "sales"), ("REGIONAL", "NY NJ PA", {"g": "G2"}, ""), ("NATIONAL", "", {}, ""), ("REGIONAL", "", {}, "")]
+    look = """--dump=(() => { const m = shotMaps[0], b = m.getCanvas().getBoundingClientRect(), px = (p) => { const q = m.project(p); return [q.x, q.y]; };
+      return {boxes: JSON.parse(document.body.dataset.boxes), over: [...document.querySelectorAll('.maplibregl-ctrl')].map((e) => e.getBoundingClientRect()).map((r) => [r.left - b.left, r.top - b.top, r.right - b.left, r.bottom - b.top]), white: m.getSource('plabels').serialize().data.features.filter((f) => f.properties.text && f.properties.white).length,
+        labels: window.planTest.labels()[0].map((l) => ({who: l.who, text: l.text, line: l.lead && l.lead.map(px), on: ((q) => m.queryRenderedFeatures([q.map((x) => x - 1), q.map((x) => x + 1)], {layers: ['zips']}).map((f) => f.id))(px(l.lead ? l.lead[0] : l.at))}))}; })()"""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "wifi_scenarios.html")
+        with open(got[1], encoding="utf-8") as f, open(path, "w", encoding="utf-8") as g:
+            g.write(re.sub(r"Ann Q(r\d+)z", r"Ann Longname\1", f.read()))
+        hashes = ["&".join([f"tab={t}&chg=1", *([f"area={a}"] if a else []), *([f"by={by}"] if by else []), *(f"{g}={o}" for g, o in c.items())]) for t, a, c, by in views] + ["tab=REGIONAL", "tab=REGIONAL&mode=today&area=CA", "tab=REGIONAL&area=CA&by=sales"]
+        seen = page_.in_chromium(path, *[s for h in hashes for s in (f"--hash={h}", look)], size="1366x950")
+    want = node_simple("""(() => { const E = makeEngine(P), S = makeSimple(P, E, {label: String, dot: () => '', channel: String, esc: String}), base = E.run(E.defaults(), true);
+      return %s.map(([t, a, c]) => { const now = E.run({...E.defaults(), ...c}), ci = P.channels.indexOf(t), at = a && ((z) => P.zst[z] >= 0 && a.split(' ').includes(P.states[P.zst[z]].id)); return {pairs: S.changes(now, base, ci, at || null).pairs.filter((p) => p.to !== null), own: [...now.own[ci]].map((k, z) => !at || at(z) ? k : -1)}; }); })()""" % json.dumps([v[:3] for v in views]), P)
+    hit, three = (lambda a, b: a[0] < b[2] and a[2] > b[0] and a[1] < b[3] and a[3] > b[1]), 0
+    for (tab, area, _, by), v, w in zip(views, seen, want):
+        pairs, where = sorted((p for p in w["pairs"] if p["from"] or not by), key=lambda p: -(p["own"] if by else p["opp"])), (tab, area, by)
+        def text(p):
+            ks = [name(k) for k in p["from"]]
+            who = " and ".join(ks) if len(ks) < 3 else f"{ks[0]}, {ks[1]} and {len(ks) - 2} more"
+            return (f"{who} → " if ks else "New to ") + name(p["to"]) + "\n" + (f"{money(p['own'])} sales" if by else f"{len(p['zs']):,} ZIP{'s' * (len(p['zs']) != 1)}, {money(p['opp'])}")
+        of, moves, names = {text(p): p for p in pairs}, [l for l in v["labels"] if l["who"] is None], [l for l in v["labels"] if l["who"] is not None]
+        shown = [l["text"] for l in moves]
+        assert len(of) == len(pairs) and len(set(shown)) == len(shown) and set(shown) <= set(of), (where, set(shown) - set(of))
+        large = {t for t, p in of.items() if p["opp"] >= 25e6}
+        assert large <= set(shown) and len(large) > 1 if area else 0 < len(shown) <= 6 and set(shown) <= {text(p) for p in pairs[:6]}, (where, large - set(shown), shown)
+        three += any(len(of[t]["from"]) > 2 for t in shown)
+        assert {l["who"] for l in names} == {P["keys"][k] for k in set(w["own"][:P["nShape"]]) if k >= 0} and all(l["text"] == name(P["keys"].index(l["who"])) for l in names), (where, [l["text"] for l in names])
+        for l in v["labels"]:
+            assert any(z in of[l["text"]]["zs"] if l["who"] is None else P["keys"][w["own"][z]] == l["who"] and w["own"][z] >= 0 for z in l["on"]), (where, l)
+        boxes = v["boxes"]["labels"]
+        assert len(boxes) == len(v["labels"]) == v["white"] and not [(a, b) for a, b in itertools.combinations(boxes, 2) if hit(a, b)] and not [(a, b) for a in boxes for b in v["boxes"]["states"] + v["over"] if hit(a, b)], (where, v["boxes"], v["over"])
+        for i, l in enumerate(v["labels"]):
+            along = [[l["line"][0][j] + (l["line"][1][j] - l["line"][0][j]) * n / 400 for j in (0, 1)] for n in range(401)] if l["line"] else []
+            assert not [boxes[k] for k in range(len(boxes)) if k != i and any(boxes[k][0] + 1 < x < boxes[k][2] - 1 and boxes[k][1] + 1 < y < boxes[k][3] - 1 for x, y in along)], (where, l)
+    assert three and all(v["labels"] and v["white"] == 0 and all(l["who"] and "\n" not in l["text"] for l in v["labels"]) for v in seen[len(views):]), (three, seen[len(views):])
+
+
+def test_a_label_of_changes_is_drawn_in_a_white_box_of_the_size_the_layout_took_for_it():
+    """The picture itself, California, National: along each side of each box the page says it placed there is the thin dark border, to a pixel, and inside it white with the words, none of them on the border."""
+    got = pages()
+    if got is None:
+        return
+    from PIL import Image
+    node, shot = page_.chromium()
+    with tempfile.TemporaryDirectory() as tmp:
+        png = os.path.join(tmp, "map.png")
+        r = subprocess.run([node, shot, f"{got[1]}#area=CA&chg=1", png, "--size=1366x950", "--dump=[(({left, top}) => ({left, top}))(document.querySelector('#map').getBoundingClientRect()), JSON.parse(document.body.dataset.boxes).labels]"], capture_output=True, text=True, timeout=300)
+        assert r.returncode == 0, r.stdout + r.stderr
+        at, boxes = json.loads(next(line[6:] for line in r.stdout.splitlines() if line.startswith("dump: ")))
+        grey = Image.open(png).convert("L")
+    assert len(boxes) == 7, boxes
+    for b in boxes:
+        x0, y0, x1, y1 = (round(v + at["left" if i % 2 == 0 else "top"]) for i, v in enumerate(b))
+        ring = lambda d: [[(x, y) for x in range(x0 + 6, x1 - 6)] for y in (y0 + d, y1 - 1 - d)] + [[(x, y) for y in range(y0 + 6, y1 - 6)] for x in (x0 + d, x1 - 1 - d)]
+        for sides in zip(*(ring(d) for d in (-1, 0, 1))):          # the border: dark within a pixel of where the box ends, on all four sides
+            assert all(min(grey.getpixel(p) for p in ps) < 150 for ps in zip(*sides)), (b, [[grey.getpixel(p) for p in s][:9] for s in sides])
+        assert all(grey.getpixel(p) > 225 for s in ring(2) for p in s), (b, [min(grey.getpixel(p) for p in s) for s in ring(2)])
+
+
 def hand_pages(d, run, res, sales):
     """[(page, its data)] of the two pages built from a run made by hand in `d`, on the real shapes: wifi_scenarios.html, plan.html."""
     plan = pdash.build(page_.geo_(), run, os.path.join(d, "plan.html"), None, "by hand", res, None, "", ["2025 sales"], sales)
