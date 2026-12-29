@@ -1397,17 +1397,23 @@ def test_the_bottom_table_is_in_every_view_and_a_row_selects_a_person_and_a_head
 
 def test_the_zoom_out_controls_clear_the_area_and_the_selection_and_fit_the_country():
     """ZOOM-OUT in Chromium: with a state selected (and the map zoomed to it) the area picker's cross, its "48 states and DC" option, Esc and the Whole map button each clear the area and the selection and
-    bring the camera back to a fresh page's (the whole country); Esc also clears a picked area; the cross is disabled when there is nothing to clear."""
+    bring the camera back to a fresh page's (the whole country); Esc also clears a picked area; the cross is disabled when there is nothing to clear.  ESCAPE (REVIEWER): Esc while typing in the wholesaler
+    search cleared the query and the area and the selection.  Now the page-level Esc (whole map) ignores the key while an input or a select has focus (the box's own Esc is the box's); with the focus elsewhere
+    it still clears.  Chromium: NJ selected in the Northeast, type in the filter box, Esc: area and selection stay (the box's own Esc is the box's); the same on the area list; blur, Esc: all cleared."""
     if not have_geo() or chromium() is None:
         return
     d = ("--dump=({cam: document.body.dataset.cam, hash: decodeURIComponent(location.hash), dim: +document.body.dataset.dim, area: document.querySelector('[data-area]').value,"
-         " sel: document.querySelector('#side-body .close') !== null, x: document.querySelector('[data-whole]').disabled, first: document.querySelector('[data-area] option').textContent})")
+         " sel: document.querySelector('#side-body .close') !== null, x: document.querySelector('[data-whole]').disabled, first: document.querySelector('[data-area] option').textContent,"
+         " text: document.querySelector('#c-filter').value, at: document.activeElement.tagName, close: document.querySelector('#side-body .close') !== null})")
     click = lambda sel_: f"--eval=document.querySelector({json.dumps(sel_)}).click()"
+    focus = lambda sel_, v=None: "--eval=(() => { const i = document.querySelector(%s); i.focus(); %s })()" % (json.dumps(sel_), f"i.value = {json.dumps(v)};" if v is not None else "")
     to_conus = "--eval=(() => { const s = document.querySelector('[data-area]'); s.value = ''; s.dispatchEvent(new Event('change', {bubbles: true})); })()"
     with built(NAMES) as (_, path):
-        fresh, state, cross, esc_, button, conus, fresh_wh, area, area_esc = in_chromium(
+        fresh, state, cross, esc_, button, conus, fresh_wh, area, area_esc, box, list_esc, off, none = in_chromium(
             path, "--hash=mode=today", d, "--hash=mode=today&sel=st:NJ", d, click("[data-whole]"), d, "--hash=mode=today&sel=st:NJ", "--key=Escape", d, "--hash=mode=today&sel=st:NJ", click(".wholemap"), d,
-            "--hash=mode=today&area=Northeast", to_conus, d, "--hash=mode=plan&tab=WH", d, "--hash=mode=plan&tab=WH&area=NJ", d, "--key=Escape", d)
+            "--hash=mode=today&area=Northeast", to_conus, d, "--hash=mode=plan&tab=WH", d, "--hash=mode=plan&tab=WH&area=NJ", d, "--key=Escape", d,
+            "--hash=mode=plan&area=Northeast&sel=st:NJ", focus("#c-filter", "kit"), "--key=Escape", d, focus("[data-area]"), "--key=Escape", d,
+            "--eval=document.activeElement.blur()", "--key=Escape", d, "--hash=mode=plan&area=Northeast", d)
     base = fresh["cam"].split()
     base_wh = fresh_wh["cam"].split()          # a fresh WH tab: its side panel is a few pixels narrower (a scrollbar), and a camera that fits the country is clamped at the world's edge by the map's width, so the baseline of Esc on an area is the same view fresh
     assert fresh["x"] and fresh["first"] == "48 states and DC" and fresh["area"] == "" and fresh["dim"] == 0, fresh
@@ -1417,6 +1423,10 @@ def test_the_zoom_out_controls_clear_the_area_and_the_selection_and_fit_the_coun
         assert "sel=" not in got["hash"] and "area=" not in got["hash"] and got["area"] == "" and not got["sel"] and got["dim"] == 0 and got["x"], (name, got)
         want = base_wh if got is area_esc else base
         assert all(abs(float(a) - float(b)) < 0.01 for a, b in zip(got["cam"].split(), want)), (name, got["cam"], want)          # the camera of a fresh page of the same view: the country
+    assert box["at"] == "INPUT" and "area=Northeast" in box["hash"] and "sel=st:NJ" in box["hash"] and box["close"], box
+    assert list_esc["at"] == "SELECT" and "area=Northeast" in list_esc["hash"] and "sel=st:NJ" in list_esc["hash"], list_esc
+    assert "area=" not in off["hash"] and "sel=" not in off["hash"] and not off["close"], off                              # with the focus on the page, Esc is "whole map" as before
+    assert "area=Northeast" in none["hash"], none
 
 
 @with_the_older_wh_plans
@@ -1823,23 +1833,6 @@ def test_a_selection_the_filter_leaves_out_is_let_go_also_from_a_hash():
     for name, got in (("the filter box", after), ("a hash", hashed)):
         assert not got["close"] and "sel=" not in got["hash"] and got["rows"] == ["R11"] and "who=R11" in got["hash"] and got["dim"] == only["dim"] and 0 < got["dim"], (name, got, only["dim"])
     assert same["close"] and "sel=R11" in same["hash"] and same["rows"] == ["R11"], same
-
-
-def test_escape_in_a_text_box_or_a_list_does_not_clear_the_area_and_the_selection():
-    """REVIEWER: Esc while typing in the wholesaler search cleared the query and the area and the selection.  Now the page-level Esc (whole map) ignores the key while an input or a select has
-    focus (the box's own Esc is the box's); with the focus elsewhere it still clears.  Chromium: NJ selected in the Northeast, type in the filter box, Esc: area and selection stay (the box's own Esc is the box's);
-    the same on the area list; blur, Esc: all cleared."""
-    if not have_geo() or chromium() is None:
-        return
-    d = ("--dump=({hash: decodeURIComponent(location.hash), text: document.querySelector('#c-filter').value, at: document.activeElement.tagName, close: document.querySelector('#side-body .close') !== null})")
-    focus = lambda sel_, v=None: "--eval=(() => { const i = document.querySelector(%s); i.focus(); %s })()" % (json.dumps(sel_), f"i.value = {json.dumps(v)};" if v is not None else "")
-    with built(NAMES) as (_, path):
-        box, area, off, none = in_chromium(path, "--hash=mode=plan&area=Northeast&sel=st:NJ", focus("#c-filter", "kit"), "--key=Escape", d, focus("[data-area]"), "--key=Escape", d,
-                                           "--eval=document.activeElement.blur()", "--key=Escape", d, "--hash=mode=plan&area=Northeast", d)
-    assert box["at"] == "INPUT" and "area=Northeast" in box["hash"] and "sel=st:NJ" in box["hash"] and box["close"], box
-    assert area["at"] == "SELECT" and "area=Northeast" in area["hash"] and "sel=st:NJ" in area["hash"], area
-    assert "area=" not in off["hash"] and "sel=" not in off["hash"] and not off["close"], off                              # with the focus on the page, Esc is "whole map" as before
-    assert "area=Northeast" in none["hash"], none
 
 
 # ---------------------------------------------------------------- 2026-12-09 (#153, #154): WH totals with California, sales, labels, to target, the impact of a choice, keys
