@@ -2277,6 +2277,27 @@ def test_every_person_link_in_the_impact_panel_works_on_every_tab_and_in_today_a
         assert g["tab"] == "tab=" + places[f"{mode} {g['k']}"] and g["mode"] == f"mode={mode}", g     # on the tab where they have a place, in the mode pressed
 
 
+def test_a_selection_on_the_detailed_page_is_let_go_only_when_the_person_has_no_place_in_any_channel_of_the_mode():
+    """#153: the detailed page's card shows every channel, so a selection stays when the person has a place in another channel of the mode, even if not on the tab (as before present checked the tab for the impact links);
+    it is still let go on All or when the person has no place in any channel this mode.  R105 under Texas national on Regional, Today (card open) pressed Plan: the card stays; R38 on WH in Plan: the card opens;
+    R108 under California C on Regional in Plan: the card opens; R105 on All: let go."""
+    if not have_geo() or chromium() is None:
+        return
+    d = ("--dump=({hash: location.hash, close: document.querySelector('#side-body .close') !== null, key: document.querySelector('#side-body .keytag')?.textContent || ''})")
+    places = node_engine(f"""(() => {{ const at = (ch, k) => E.run({{...{DEFAULTS}, ...ch}}).per.map((s) => s.has(P.keys.indexOf(k)));
+      return {{R105: at({{tx: 'national'}}, 'R105'), R38: at({{}}, 'R38'), R108: at({{ca: 'C'}}, 'R108')}}; }})()""")
+    with built() as (_, path):
+        r105_today, r105_plan, r38, r108, r105_all = in_chromium(path,
+            "--hash=tab=REGIONAL&mode=today&tx=national&sel=R105", d, CLICK("#mode [data-go='mode=plan']"), d,
+            "--hash=tab=WH&sel=R38", d, "--hash=tab=REGIONAL&sel=R108&ca=C", d, "--hash=tab=ALL&sel=R105", d)
+    assert places == {"R105": [True, False, False], "R38": [False, False, True], "R108": [True, False, False]}, places     # no place on the tab they are shown on (REGIONAL for R105, WH, REGIONAL), a role in another channel
+    assert r105_today["close"] and r105_today["key"] == "R105" and "sel=R105" in r105_today["hash"] and "mode=today" in r105_today["hash"], r105_today
+    assert r105_plan["close"] and r105_plan["key"] == "R105" and "sel=R105" in r105_plan["hash"] and "tab=REGIONAL" in r105_plan["hash"] and "mode=" not in r105_plan["hash"], r105_plan
+    assert r38["close"] and r38["key"] == "R38" and "sel=R38" in r38["hash"] and "tab=WH" in r38["hash"], r38
+    assert r108["close"] and r108["key"] == "R108" and "sel=R108" in r108["hash"] and "tab=REGIONAL&sel=R108&ca=C" in r108["hash"], r108
+    assert not r105_all["close"] and "sel" not in r105_all["hash"] and "tab=ALL" in r105_all["hash"], r105_all
+
+
 OLD_WH = ["b12w", "b12", "a12", "b10"]
 
 

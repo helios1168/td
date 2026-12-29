@@ -534,7 +534,7 @@ function commit(push) {                         // one colouring at a time (Sale
   NOW = E.run(choicesOf());
   if (SIMPLE) { PLAN = SIM.people(NOW); $('find-list').innerHTML = [...PLAN].map((k) => `<option value="${esc(label(k))}">`).join(''); }       // before anything asks who is in the plan
   const {key} = sel();
-  if (key !== undefined && !present(key)) S.sel = '';
+  if (key !== undefined && (S.tab === 'ALL' || !(SIMPLE ? [S.tab] : CHS).some((c) => present(key, c)))) S.sel = '';       // the detailed page's card shows every channel, so a selection is let go only when the person has no place in any channel this mode; the simple page's person view is its tab's
   const picked = [...whoSet()], gone = picked.filter((k) => !placed(k));
   if (gone.length) { S.who = picked.filter(placed).map((k) => P.keys[k]).join(','); NOTE += `${NOTE && '. '}${gone.map(label).join(', ')} left the filter: no place under these choices`; }
   const w = whoSet(), now = sel().key;
