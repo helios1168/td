@@ -613,39 +613,32 @@ def test_one_build_makes_the_two_files_of_the_same_data():
     assert not long_, long_
 
 
-def zoomed(path, view, at, times, half):
-    """(the colours of the pixels in the `2 * half` px square round the point `at` of the map in `view` after `times` double clicks on it, {ZIP drawn in the square: the page's colour for it})."""
-    from PIL import Image
-    import shapely
-    node, shot = page_.chromium()
-    P, (lon, lat) = page_.page_data(path), at
-    click = f"--eval=(() => {{ const [x, y] = planTest.at([{lon}, {lat}]); document.querySelector('#map canvas').dispatchEvent(new MouseEvent('dblclick', {{clientX: x, clientY: y, bubbles: true, cancelable: true}})); }})()"
-    with tempfile.TemporaryDirectory() as tmp:
-        png = os.path.join(tmp, "map.png")
-        r = subprocess.run([node, shot, f"{path}#{view}", png, "--size=1900x1500", *[click, "--sleep=500"] * times, f"--dump=[planTest.at([{lon}, {lat}]), planTest.at([{lon + 0.01}, {lat - 0.01}]), planTest.col()[0]]"], capture_output=True, text=True, timeout=300)
-        assert r.returncode == 0, r.stdout + r.stderr
-        (x, y), (x1, y1), col = json.loads(next(line[6:] for line in r.stdout.splitlines() if line.startswith("dump: ")))
-        seen = collections.Counter(Image.open(png).convert("RGB").crop((round(x) - half, round(y) - half, round(x) + half, round(y) + half)).get_flattened_data())
-    dx, dy = (half + 2) * 0.01 / (x1 - x), (half + 2) * 0.01 / (y1 - y)
-    square, shapes = shapely.box(*(v * P["q"] for v in (lon - dx, lat - dy, lon + dx, lat + dy))), pdash.display_shapes.load()["zips"]
-    return seen, {z: c for z, c in zip(P["zips"][:P["nShape"]], col) if shapely.Point(shapes[z][0][0][:2]).distance(square) < 3 * P["q"] and pdash.display_shapes.polygon(shapes[z]).intersects(square)}
-
-
 def test_zoomed_in_there_is_nothing_between_two_zips_of_one_person():
-    """Owner, 2026-12-28: "there are gaps between neighboring zips for some reason".  In squares where every ZIP is one person's, by the page's data and the shapes, every pixel is that person's colour: the southern Sierra, where most of
-    the land is in no ZIP of the Census, Los Angeles and Manhattan; one of them from far, the others close up.  On plan.html, with no labels: its map is the simple page's, the same code and the same shapes."""
+    """Owner, 2026-12-28: "there are gaps between neighboring zips for some reason".  In squares where every ZIP is one person's, by the page's data and the shapes, every pixel is that person's colour, from zoom 6 to the closest, 13: the southern
+    Sierra, where most of the land is in no ZIP of the Census, Los Angeles and Manhattan.  On plan.html, with no labels: its map is the simple page's, the same code and the same shapes."""
     got = pages()
     if got is None:
         return
-    for view, at, squares, many in (("tab=REGIONAL&area=CA", (-118.6, 36.6), ((2, 60),), 5), ("tab=REGIONAL&area=CA", (-118.35, 34.05), ((3, 10), (7, 100)), 10),
-                                    ("tab=NATIONAL&area=NY%20NJ%20PA", (-73.985, 40.755), ((7, 150),), 10)):
-        for times, half in squares:
-            seen, zips = zoomed(got[0], view + "&lab=0", at, times, half)
-            colour, = set(zips.values())
-            want = [int(colour[i:i + 2], 16) for i in (1, 3, 5)]
-            off = {c: n for c, n in seen.items() if max(abs(a - b) for a, b in zip(c, want)) > 3}
-            assert not off and sum(seen.values()) == 4 * half * half, (view, at, times, len(zips), colour, off)
-            assert len(zips) >= many or times > squares[0][0], (view, at, times, sorted(zips))
+    from PIL import Image
+    import shapely
+    node, shot = page_.chromium()
+    P, shapes = page_.page_data(got[0]), pdash.display_shapes.load()["zips"]
+    drawn = [pdash.display_shapes.polygon(shapes[z]) for z in P["zips"][:P["nShape"]]]
+    tree = shapely.STRtree(drawn)
+    ca, ny = "tab=REGIONAL&area=CA", "tab=NATIONAL&area=NY%20NJ%20PA"
+    for view, (lon, lat), zoom, half in ((ca, (-118.6, 36.6), 6.5, 40), (ca, (-118.6, 36.6), 9, 150), (ca, (-118.35, 34.05), 9, 24), (ca, (-118.35, 34.05), 11, 90), (ca, (-118.35, 34.05), 13, 150), (ny, (-73.985, 40.755), 13, 150)):
+        with tempfile.TemporaryDirectory() as tmp:
+            png = os.path.join(tmp, "map.png")
+            r = subprocess.run([node, shot, f"{got[0]}#{view}&lab=0", png, "--size=1366x950", f"--eval=void shotMaps[0].jumpTo({{center: [{lon}, {lat}], zoom: {zoom}}})", f"--dump=[planTest.at([{lon}, {lat}]), planTest.at([{lon + 0.01}, {lat - 0.01}]), planTest.col()[0]]"], capture_output=True, text=True, timeout=300)
+            assert r.returncode == 0, r.stdout + r.stderr
+            (x, y), (x1, y1), col = json.loads(next(line[6:] for line in r.stdout.splitlines() if line.startswith("dump: ")))
+            seen = collections.Counter(Image.open(png).convert("RGB").crop((round(x) - half, round(y) - half, round(x) + half, round(y) + half)).get_flattened_data())
+        dx, dy = (half + 2) * 0.01 / (x1 - x), (half + 2) * 0.01 / (y1 - y)
+        zips = tree.query(shapely.box(*(v * P["q"] for v in (lon - dx, lat - dy, lon + dx, lat + dy))), predicate="intersects")
+        assert len(zips) >= 3 and len({col[z] for z in zips}) == 1, (view, lon, lat, zoom, collections.Counter(col[z] for z in zips))
+        want = [int(col[zips[0]][i:i + 2], 16) for i in (1, 3, 5)]
+        off = {c: n for c, n in seen.items() if max(abs(a - b) for a, b in zip(c, want)) > 3}
+        assert not off and sum(seen.values()) == 4 * half * half, (view, lon, lat, zoom, len(zips), want, off)
 
 
 def test_a_zip_with_no_shape_to_draw_stops_the_build_and_is_named():
@@ -1081,8 +1074,8 @@ def test_by_sales_a_persons_label_is_on_their_own_colour_and_never_on_a_dark_or_
     held = {c: {k for f in P["firms"] for h in P["today"][f][c] if h >= 0 for k in P["sets"][h]} & set(P["inPlan"]) for c in CH}
     views = [("REGIONAL", "today", "CA"), ("REGIONAL", "plan", "CA"), ("NATIONAL", "today", "CA"), ("REGIONAL", "today", "")]
     seen = page_.in_chromium(path, *[s for t, m, a in views for s in ("--hash=" + "&".join([f"tab={t}&by=sales", *(["mode=today"] if m == "today" else []), *([f"area={a}"] if a else [])]), "--dump=window.planTest.labels()[0]")])
-    geo = page_.geo_()
-    shapes = dash.lonlat(geo.zips[z] for z in P["zips"][:P["nShape"]])
+    drawn = pdash.display_shapes.load()["zips"]
+    shapes = shapely.transform([pdash.display_shapes.polygon(drawn[z]) for z in P["zips"][:P["nShape"]]], lambda c: c / P["q"])
     tree = shapely.STRtree(shapes)
     n_labels = 0
     for (t, m, a), labels in zip(views, seen):
