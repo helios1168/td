@@ -602,6 +602,7 @@ def test_one_build_makes_the_two_files_of_the_same_data():
     da, db = page_.page_data(plan), page_.page_data(simple)
     assert "simple" not in da and "inPlan" not in da and db.pop("simple") is True and len(ours := db.pop("inPlan")) == 52 and len(da["sales"]["k"]) > 1000 and da["sold"]
     less = ("sales", "sold", "names")
+    assert len(da.pop("mid")) == 2 * da["nShape"] and "mid" not in db          # which contested ZIPs are one area: the owner's page only
     mine = [r for r in zip(*da["sales"].values()) if r[0] in ours]
     assert len(da["sales"]["k"]) > len(mine) > 1000 and list(zip(*db["sales"].values())) == mine and db["sold"] == "" and {k: v for k, v in db.items() if k not in less} == {k: v for k, v in da.items() if k not in less} and db["names"].items() < da["names"].items()
     geom = [re.search(r'id="geom">([^<]*)<', t).group(1) for t in (a, b)]
