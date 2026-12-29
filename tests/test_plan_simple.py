@@ -1245,7 +1245,7 @@ def test_nothing_is_cut_off_at_any_size():
 def test_about_the_numbers_has_every_dollar_and_the_caveats():
     """The dialog's table is all the opportunity there is, in whole cents: the run's gap_cell total.  Its one sales figure is the own 2025 sales of the people of the plan in the ZIPs of the 48 states and DC, worked out here from the page's data, and is the
     Sales legend's for the country on All, to the cent; no total of all sellers is there.  The channel rule, Current to Net, what Sales is in each, targets, estimate, made-up, dates and who may have the file are said.  Esc closes it and leaves the view.
-    Without sales by seller the page says n/a, never 0."""
+    Without sales by seller the page says n/a, never 0.  What the text over a ZIP has is said by halves: all sellers' sales only with sales by ZIP in the file, the people's own by Sales only with sales by seller, nothing with neither."""
     got = pages()
     if got is None:
         return
@@ -1278,6 +1278,12 @@ def test_about_the_numbers_has_every_dollar_and_the_caveats():
         none, cells, switch = page_.in_chromium(os.path.join(tmp, "wifi_scenarios.html"), *about, "--dump=[...document.querySelectorAll('#cmp tr.t td')].slice(-7).map((c) => c.textContent)", "--key=Escape", "--hash=by=sales&tab=WH", by)
     assert switch == [0, "#tab=WH", False], "no sales by seller in the file: no switch, and a link that asks for it is Territory"
     assert "This file has no sales by seller: n/a is not 0." in none["text"] and "All$48,226.10" in none["text"] and "all sellers" not in none["text"] and cells[1:] == ["n/a"] * 6 and cells[0].startswith("$"), (none["text"][-300:], cells)
+    terr, own_ = "With Colour by Territory, the text over a ZIP also has all sellers' 2025 sales there, in the tab's channel by the rule above (on All, in all three): no one person's.", "has the people's own sales there, the most first, three at most."
+    for sellers, by_zip_, want in ((True, True, [f"{terr} With Colour by Sales it {own_}"]), (False, True, [terr]), (True, False, [f"With Colour by Sales the text over a ZIP {own_}"]), (False, False, [])):       # (an old run folder has sellers and no sales by ZIP)
+        with tempfile.TemporaryDirectory() as tmp:
+            pdash.build(page_.geo_(), RUN, os.path.join(tmp, "plan.html"), got[2], "", None, page_.made_up_sales() if sellers else None, "", (), got[3] if by_zip_ else None)
+            said, switch, tip = page_.in_chromium(os.path.join(tmp, "wifi_scenarios.html"), about[0], "--dump=[...document.querySelectorAll('#notes p')].map((e) => e.textContent.trim()).filter((x) => !x || /text over a ZIP|^With Colour/.test(x))", "--key=Escape", by, f"--dump=window.planTest.tip({z})")
+        assert said == want and (switch[0] > 0) == sellers and ("all sellers' 2025 sales here $" in tip) == by_zip_, (sellers, by_zip_, said, switch, tip)
 
 
 def test_a_persons_current_and_the_line_under_it_are_their_own_sales_in_the_area():
