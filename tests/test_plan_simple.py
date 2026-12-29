@@ -1212,7 +1212,9 @@ def test_what_the_page_does_not_have_and_a_hash_that_asks_for_it_falls_back():
     P = page_.page_data(got[1])
     shown = ("--dump=({view: %s, ids: ['chgseg', 'labseg', 'c-filter', 'chips', 'impact', 'howto', 'side-body', 'names-note', 'rule', 'foot', 'w2'].filter((i) => { const e = document.getElementById(i); return e && e.getClientRects().length > 0; }),"
              " text: document.body.innerText, tabs: [...document.querySelectorAll('#tabs button')].map((b) => b.textContent), modes: [...document.querySelectorAll('#mode button')].map((b) => b.textContent)})" % VIEW)
-    fresh, asked, state, today, eqh, both, neither, crbg = page_.in_chromium(got[1], shown, "--hash=mode=compare&chg=1&by=company&who=R47&lab=0&wh=b12w", shown, "--hash=sel=st:TX", shown, "--hash=mode=today&tab=REGIONAL", shown, "--hash=mode=today&tab=REGIONAL&firm=EQH", shown, "--hash=mode=today&firm=both", shown, "--hash=mode=today&firm=neither", shown, "--hash=mode=today&firm=CRBG", shown)
+    wait = "--eval=(async () => { for (let n = 0; n < 300 && document.querySelector('#found').textContent; n++) await new Promise((r) => setTimeout(r, 50)); if (document.querySelector('#found').textContent) throw new Error('the note on #found never cleared'); })()"
+    fresh, asked, state, today, eqh, both, neither, crbg = page_.in_chromium(got[1], shown, "--hash=mode=compare&chg=1&by=company&who=R47&lab=0&wh=b12w", shown, "--hash=sel=st:TX", shown, "--hash=mode=today&tab=REGIONAL", shown, "--hash=mode=today&tab=REGIONAL&firm=EQH", shown,
+        wait, "--hash=mode=today&firm=both", shown, "--hash=mode=today&firm=neither", shown, "--hash=mode=today&firm=CRBG", shown)
     for v in (fresh, asked, state, today, eqh, both, neither, crbg):
         assert v["ids"] == [] and v["tabs"] == ["National", "WH", "Regional", "All"] and v["modes"] == ["Current", "New"], v["ids"]
         assert not [w for w in ("Compare", "Changes only", "Labels", "Impact", "CA1_R105R", "b12w", "In band") if w in v["text"]]
