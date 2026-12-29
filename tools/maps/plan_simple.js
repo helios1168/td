@@ -1,5 +1,5 @@
 // tools/maps/plan_simple.js (issue #153, job B): the two tables of the simple page: the everyone table, the person card and the
-// per-person steps they are both made of.  makeSimple(P, E, ui) is pure (no document, no window); tests/test_plan_simple.py runs
+// per-person steps they are both made of; and what its Changes view shows (changes).  makeSimple(P, E, ui) is pure (no document, no window); tests/test_plan_simple.py runs
 // it with the plan dashboard's engine text under node.  ui = {label(k), dot(k, ci), channel(ci), money(v), esc(s)}.
 function makeSimple(P, E, ui) {
   const NZ = P.zst.length, plan = new Set(P.inPlan);     // plan: the people of the page; whoever else holds a ZIP today is named nowhere
@@ -71,6 +71,33 @@ function makeSimple(P, E, ui) {
     return {opp: net(o), own: mine ? net(w) : null, zip: net(n), from: rows(from), to: rows(to), shared, sharedN, sharedHeld, mixed};
   }
 
+  // What the page's Changes shows: who has each ZIP of the area in the channel today and under the plan, the people of the plan only (`plan`, whatever the choices).
+  // type: ZIP -> 'kept' (its New owner holds it today), 'move' (others of the plan do), 'gain' (none of them does), 'lost' (held today, nobody's in New) or 'shared' (not yet split); nothing for a ZIP nobody has in either.
+  // from: the same ZIPs -> who holds it today and does not own it in New, in key order.  pairs: the moves, gains (from: []) and losses (to: null) by who and to whom: their ZIPs, opp (the New owner's $ there; lost: today's)
+  // and own (the 2025 own sales there of `from`, for a gain of `to`; null as in steps: a seat with no name yet, or no sales by seller).
+  // lost: the Total's Lost of the everyone table by why, for its people (now.per[ci]): move (to another), overlap (another of today's holders keeps it), channel (the $ of a ZIP they keep that change channel), none (nobody's), shared; ownLost: the same of their own sales, null without sales by seller.
+  function changes(now, base, ci, inArea) {
+    const H = E.holdersOf('both', ci), type = new Map(), from = new Map(), pairs = new Map();
+    const zero = () => ({move: 0, overlap: 0, channel: 0, none: 0, shared: 0}), lost = zero(), ownLost = E.HAS_SALES ? zero() : null;
+    const sold = (ks, z) => ks.reduce((s, k) => s + (E.ownSales(k).get(z) || 0), 0);
+    for (let z = 0; z < NZ; z++) {
+      if (P.zst[z] < 0 || inArea && !inArea(z)) continue;
+      const h = (H[z] || []).filter((k) => plan.has(k)), own = now.own[ci][z], a = base.usd[ci][z] + base.openNat[ci][z], b = now.usd[ci][z];
+      if (!h.length && own < 0 && own !== -3) continue;
+      const had = h.includes(own), who = h.filter((k) => k !== own).sort((x, y) => x - y);
+      const t = own === -3 ? 'shared' : own < 0 ? 'lost' : had ? 'kept' : who.length ? 'move' : 'gain', why = {kept: 'overlap', lost: 'none'}[t] || t;
+      type.set(z, t); from.set(z, who);
+      if (had) lost.channel += a - Math.min(a, b);
+      for (const k of who) if (now.per[ci].has(k)) { lost[why] += a; if (ownLost) ownLost[why] += sold([k], z); }
+      if (t === 'kept' || t === 'shared') continue;
+      const id = who + '>' + own, whose = who.length ? who : [own];
+      if (!pairs.has(id)) pairs.set(id, {from: who, to: own < 0 ? null : own, zs: [], opp: 0, own: E.HAS_SALES && whose.some((k) => !/^NEW/.test(P.keys[k])) ? 0 : null});
+      const p = pairs.get(id);
+      p.zs.push(z); p.opp += own < 0 ? a : b; if (p.own !== null) p.own += sold(whose, z);
+    }
+    return {type, from, pairs: [...pairs.values()], lost, ownLost};
+  }
+
   // The everyone table: every person with a role in the plan (now.per[ci]) who has $ or ZIPs there, sorted by New (mode 'plan')
   // or Current (mode 'today'), and a Total row.
   // ci -1 is All: each channel's rows under their subtotal (there with no row too), then the $ of the three; a ZIP can be in several channels, so no ZIP total.
@@ -132,5 +159,5 @@ function makeSimple(P, E, ui) {
     return `<div class="tscroll"><div class="pp"><div><h3>Opportunity and Sales Impact</h3><table class="pdf">${head}<tbody>${tr('Opportunity', t.opp, acct)}${tr('Sales', t.own, acct)}${tr('ZIPs', t.zip, cnt)}</tbody></table>${more}${shared}${elsewhere}${NO_SALES}</div>${list('Gained from', t.from, also)}${list('Lost to', t.to)}</div></div>`;
   }
 
-  return {steps, everyone, person, acct, cnt};
+  return {steps, changes, everyone, person, acct, cnt};
 }
