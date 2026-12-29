@@ -989,6 +989,15 @@ def test_the_file_to_share_has_no_one_elses_name_and_no_screen_of_it_names_or_fi
 GREY = "#DAD8DF"
 
 
+def each_in_chromium(path, hashes, look, n=90):
+    """[what the JS function `look` of a hash returns on its view, for each of `hashes`, which name their tab].  Chromium takes 200 changes of a page's address in 10 s and refuses the rest without a word: the page stays on the view before.  A view takes two at most (the hash, then the page's own, shorter), so a browser is given `n` views;
+    and before each look the address must be the one asked for, and the lit tab, view and colour mode the ones it names."""
+    step = """--dump=%s.map((h) => { location.hash = h; const took = decodeURIComponent(location.hash.slice(1)), q = new URLSearchParams(h); window.dispatchEvent(new Event('hashchange'));
+      const lit = ['tabs', 'mode', 'by'].map((id) => document.querySelector(`#${id} [aria-pressed=true]`)?.textContent).join(), want = [{NATIONAL: 'National', WH: 'WH', REGIONAL: 'Regional', ALL: 'All'}[q.get('tab')], q.get('mode') === 'today' ? 'Current' : q.get('chg') ? 'Changes' : 'New', q.get('by') ? 'Sales' : 'Territory'].join();
+      if (took !== h || lit !== want) throw new Error(`asked for ${h}, on ${took}: ${lit}`); return (%s)(h); })"""
+    return [v for i in range(0, len(hashes), n) for v in page_.in_chromium(path, step % (json.dumps(hashes[i:i + n]), look))[0]]
+
+
 def test_who_is_named_and_coloured_follows_the_choices():
     """Owner, 2026-12-29, asked whether R36, who has a role under one option only, is on the page always or when it is selected: the second.  Under the suggested choices and every single option, on each tab, in Current, New and Changes, by Territory and Sales: every name and key in the table, the legend, the
     map's labels, Find's list and the hover text of the ZIPs R36 holds or sold in is of someone with a role under those choices, and the colours of Current are theirs alone, worked out here from the page's data.  So R36 is nowhere but with g=G2, and there on Regional and All in every view.  A choice that takes the
@@ -1004,10 +1013,10 @@ def test_who_is_named_and_coloured_follows_the_choices():
     assert len(sets) == 11 and len(zs) > 100, (len(sets), len(zs))
     views = [(i, t, m, by) for i in range(len(sets)) for t in (*CH, "ALL") for m in ("mode=today", "mode=plan", "chg=1&area=NY NJ PA") for by in ("", "&by=sales") if t != "ALL" or "chg" not in m]
     hashes = [f"tab={t}&{m}{by}" + "".join(f"&{g}={o}" for g, o in sets[i].items()) for i, t, m, by in views]
-    look = """--dump=%s.map((h) => { location.hash = h; window.dispatchEvent(new Event('hashchange')); const html = (s) => document.querySelector(s).innerHTML, palette = %s;
+    look = """(h) => { const html = (s) => document.querySelector(s).innerHTML, palette = %s;
       return [[...new Set([html('#cmp'), html('#legend'), document.body.dataset.labs, ...%s.map((z) => window.planTest.tip(z))].join(' ').match(/\\bR\\d+\\b|\\bQr\\d+z\\b|\\bNEW-\\w+/g))], [...document.querySelectorAll('#find-list option')].map((o) => o.value),
-        /today(?!.*sales)/.test(h) && !/ALL/.test(h) ? window.planTest.col()[0].map((c) => c ? palette.indexOf(c).toString(36) : '-').join('') : '']; })""" % (json.dumps(hashes), json.dumps(palette), json.dumps(zs))
-    seen, = page_.in_chromium(got[1], look)
+        /today(?!.*sales)/.test(h) && !/ALL/.test(h) ? window.planTest.col()[0].map((c) => c ? palette.indexOf(c).toString(36) : '-').join('') : '']; }""" % (json.dumps(palette), json.dumps(zs))
+    seen = each_in_chromium(got[1], hashes, look)
     key = lambda n: n.replace("Qr", "R").replace("z", "")
     for (i, t, m, by), (names, listed, col) in zip(views, seen):
         plan = people(P, sets[i])
@@ -1285,7 +1294,8 @@ def test_changes_by_hand():
 
 
 def test_changes_adds_up_to_the_everyone_tables_total_and_a_person_with_no_role_left_gives_their_zips():
-    """The owner's run, MADE-UP sales, each channel, the suggested choices and every single option, the country, California and NY NJ PA: Kept, Gained and Lost, opportunity and own sales, put together from SIM.changes are the everyone table's Total, to the cent; its pairs have the ZIPs of its types, once each.
+    """The owner's run, MADE-UP sales, each channel, the suggested choices and every single option, the country, California and NY NJ PA: Kept, Gained and Lost, opportunity and own sales, put together from SIM.changes are the everyone table's Total, to the cent; its pairs have the ZIPs of its types, once each,
+    and there is one from the same people to the same: R27's 128 National ZIPs that no one takes, open or with no one assigned, are one, of $3.08MM of own sales.
     With ca=C R108 has no regional role left: every regional ZIP of theirs in California is a move from them (562), one that another of its holders keeps (2) or nobody's in New (6), and none is a gain."""
     if not have_run():
         return
@@ -1303,15 +1313,17 @@ def test_changes_adds_up_to_the_everyone_tables_total_and_a_person_with_no_role_
     if (mine.some((v, i) => Math.abs(v - T[i]) > 0.005) || mine.some((v, i) => cells[i] !== '–' && S.acct(v) !== cells[i])) bad.push([where, mine, T, cells]);
     const zs = c.pairs.flatMap((p) => p.zs.map((z) => [z, p.to === null ? 'lost' : p.from.length ? 'move' : 'gain'])).sort((x, y) => x[0] - y[0]);
     if (JSON.stringify(zs) !== JSON.stringify([...c.type].filter(([, t]) => t !== 'kept' && t !== 'shared'))) bad.push([where, 'the pairs are not the types']);
+    if (new Set(c.pairs.map((p) => p.from + '>' + p.to)).size !== c.pairs.length) bad.push([where, 'two pairs from the same to the same']);
     if (c.pairs.some((p) => new Set([...p.from, p.to]).size !== p.from.length + 1 || p.zs.some((z) => String(c.from.get(z)) !== String(p.from) || (p.to === null ? own[z] >= 0 : own[z] !== p.to)))) bad.push([where, 'a pair is not who has its ZIPs']);
     for (const f of ['lost', 'ownLost']) for (const w in c[f]) some[f + ' ' + w] = Math.max(some[f + ' ' + w] || 0, c[f][w]);
   } }
   const now = E.run({...E.defaults(), ca: 'C'}), c = S.changes(now, base, 2, area(['CA'])), k = P.keys.indexOf('R108'), was = {}; for (const z of E.todayBy('both', 2).get(k).filter(area(['CA']))) { const t = c.type.get(z) + (c.from.get(z)?.includes(k) ? ' from R108' : ''); was[t] = (was[t] || 0) + 1; }
-  return {n: sets.length, bad: bad.slice(0, 4), nbad: bad.length, some, was, role: now.per[2].has(k)};
+  const r27 = S.changes(E.run(E.defaults()), base, 0, null).pairs.filter((p) => p.to === null && P.keys[p.from] === 'R27').map((p) => [p.zs.length, S.acct(p.own)]);
+  return {n: sets.length, r27, bad: bad.slice(0, 4), nbad: bad.length, some, was, role: now.per[2].has(k)};
 })()""", P)
     if got is None:
         return
-    assert got["bad"] == [] and got["n"] == 11, got
+    assert got["bad"] == [] and got["n"] == 11 and got["r27"] == [[128, "$3.08"]], got
     assert {w for w, v in got["some"].items() if v > 1e5} == {f"{f} {w}" for f in ("lost", "ownLost") for w in ("move", "overlap", "channel", "none", "shared")} - {"ownLost channel"}, got["some"]       # every reason is there somewhere; a kept ZIP's own sales are all kept
     assert not got["role"] and got["was"] == {"move from R108": 562, "kept from R108": 2, "lost from R108": 6}, got["was"]
 
@@ -1446,10 +1458,11 @@ def test_the_legend_the_line_and_the_list_of_changes_agree_with_the_tables_total
     P = page_.page_data(got[1])
     sets = [{}] + [{g["id"]: o["id"]} for g in P["groups"] for o in g["options"] if "off" not in o and o["id"] != g["default"]]
     views = [("&".join([f"tab={t}", "chg=1", *([f"area={a}"] if a else []), *(f"{g}={o}" for g, o in c.items())]), t, a, c) for c in sets for t in P["channels"] for a in ("", "CA", "NY NJ PA")]
-    read = """--dump=%s.map((h) => ['', '&by=sales'].map((by) => { location.hash = h + by; window.dispatchEvent(new Event('hashchange')); const row = (r) => [...r.cells].map((c) => c.textContent);
+    read = """() => { const row = (r) => [...r.cells].map((c) => c.textContent);
       return {total: row(document.querySelector('#cmp .tscroll tr.t')), names: [...document.querySelectorAll('#cmp .tscroll .who')].map((b) => b.textContent), keys: [...document.querySelectorAll('#legend > span:not(.end)')].map((e) => e.textContent), line: document.querySelector('#why-lost')?.textContent || '',
-        open: document.querySelector('#moves')?.open, head: document.querySelector('#moves summary')?.textContent, rows: [...document.querySelectorAll('#moves tbody tr')].map((r) => [r.dataset.go || '', ...row(r)])}; }))"""
-    seen, = page_.in_chromium(got[1], read % json.dumps([h for h, *_ in views]))
+        open: document.querySelector('#moves')?.open, head: document.querySelector('#moves summary')?.textContent, rows: [...document.querySelectorAll('#moves tbody tr')].map((r) => [r.dataset.go || '', ...row(r)])}; }"""
+    seen = each_in_chromium(got[1], [h + by for h, *_ in views for by in ("", "&by=sales")], read)
+    seen = list(zip(seen[::2], seen[1::2]))
     types = node_simple("""(() => { const E = makeEngine(P), S = makeSimple(P, E, {label: String, dot: () => '', esc: String}), base = E.run(E.defaults(), true);
       return %s.map(([t, a, c]) => { const now = E.run({...E.defaults(), ...c}), ci = P.channels.indexOf(t), s = S.changes(now, base, ci, a ? (z) => P.zst[z] >= 0 && a.split(' ').includes(P.states[P.zst[z]].id) : null).type, n = {}; let more = 0;
         for (const [z, t] of s) { (n[t] ||= [0, 0])[z < P.nShape ? 0 : 1]++; if (t === 'kept') more += Math.max(0, now.usd[ci][z] - base.usd[ci][z] - base.openNat[ci][z]); } return [n, more]; }); })()""" % json.dumps([v[1:] for v in views]), P)
@@ -1462,7 +1475,7 @@ def test_the_legend_the_line_and_the_list_of_changes_agree_with_the_tables_total
             keys = {k: (w[len(a):], a) for w in v["keys"] for a, k in kinds.items() if w.startswith(a)}
             of = {"move": [r for r in rows if r[1] != "No one in the plan" and r[2] != "No one"], "gain": [r for r in rows if r[1] == "No one in the plan"], "lost": [r for r in rows if r[2] == "No one"]}
             col, col_lost, usd = (5 if sales else 4), total[12 if sales else 6], {k: num(m[0]) for k, (w, _) in keys.items() for m in [re.findall(r"\$\(?[\d,.]+\)?(?=MM)", w)] if m}
-            assert sorted(z for r in of.values() for z in r) == sorted(rows) and all((r[0] == "") == (r[2] == "No one") for r in rows) and (v["open"], v["head"]) == ((False, f"All moves ({len(rows)})") if rows else (None, None)), (h, sales, v["head"], rows)
+            assert sorted(z for r in of.values() for z in r) == sorted(rows) and len({(r[1], r[2]) for r in rows}) == len(rows) and all((r[0] == "") == (r[2] == "No one") for r in rows) and (v["open"], v["head"]) == ((False, f"All moves ({len(rows)})") if rows else (None, None)), (h, sales, v["head"], rows)
             assert [num(r[4]) for r in rows] == sorted((num(r[4]) for r in rows), reverse=True), (h, rows)
             assert usd.get("kept", 0) == num(total[10 if sales else 4]) and all(abs(usd.get(k, 0) - sum(num(r[col]) for r in of[k])) <= 0.5 * len(of[k]) + 0.5 for k in (("move",) if sales else ("move", "gain"))), (h, sales, usd, total)
             if not sales:
@@ -1768,6 +1781,38 @@ def test_clicks_and_find_go_to_a_state_a_person_and_back():
     hawaii = find("96813")
     assert hawaii["hash"] == "#area=CA" and hawaii["said"].startswith("ZIP 96813 is in Hawaii: Hawaii is off the map. Its $ are in the line at the bottom of the page"), hawaii
     assert "Hawaii, Alaska and Puerto Rico: $400.0MM, not on the map" in hawaii["legend"], hawaii["legend"]
+
+
+def test_what_is_on_screen_of_a_view_goes_when_the_view_changes():
+    """On both pages, whichever way the view changes (a press, Back, a link), the pointer at rest over the map: no hover text and no ZIP highlighted until the pointer moves; on both maps of Compare too.  "About the numbers", left open, is word for word what it says when opened on the new view, the
+    focus still on its Close, and one that is closed stays closed.  Find's message is gone, but one about this very change is there."""
+    got = pages()
+    if got is None:
+        return
+    # state: the hover texts on screen, the maps with a ZIP highlighted, and, with About open, what has the focus
+    state = "--dump=({tips: ['#tip', '#tip2'].map((s) => document.querySelector(s)).filter((e) => e.offsetParent).map((e) => e.textContent), lit: shotMaps.map((m) => m.queryRenderedFeatures({layers: ['zips']}).some((f) => f.state.hover)), about: document.querySelector('#notes')?.open && document.activeElement.textContent.slice(0, 9), hash: location.hash})"
+    pa, back, link = "tab=REGIONAL&area=NY NJ PA&chg=1", "--eval=history.back()", lambda h: f"--hash={h}"
+    (x, y), = page_.in_chromium(got[1], link(pa), "--dump=window.planTest.at([-79.6, 41.2]).map(Math.round)")
+    over = lambda n: f"--mouse={x + n},{y}"                     # (a pixel on: a move)
+    g2 = page_.CLICK("#decide [data-opt=G2]")
+    seen = page_.in_chromium(got[1], link(pa), g2, over(0), state, back, state, over(1), state, g2, state, over(0), state, link("tab=WH&area=NY NJ PA"), state)
+    for on, off in zip(seen[::2], seen[1::2]):
+        assert len(on["tips"]) == 1 and on["tips"][0].startswith("ZIP ") and on["lit"] == [True] and (off["tips"], off["lit"], off["about"]) == ([], [False], False) and on["hash"] != off["hash"], (on, off)
+    mid = "--dump=(() => { const b = document.querySelector('#map2').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2].map(Math.round); })()"
+    compare = "tab=REGIONAL&mode=compare&area=PA"
+    (x, y), = page_.in_chromium(got[0], link(compare), mid)
+    on, off = page_.in_chromium(got[0], link(compare), over(0), state, link(compare + "&g=G2"), state)
+    assert len(on["tips"]) == 1 and on["lit"] == [False, True] and (off["tips"], off["lit"]) == ([], [False, False]), (on, off)
+    text, open_, close = "--dump=document.querySelector('#notes').innerHTML", page_.CLICK("[data-notes]"), "--eval=document.querySelector('#notes').close()"
+    with_g2, after, still, fresh = page_.in_chromium(got[1], link(pa), g2, open_, text, back, text, state, close, open_, text)
+    assert still["about"] == "Close" and after == fresh != with_g2, (still, [(a, b) for a, b in zip(re.split("(?=<)", after), re.split("(?=<)", fresh)) if a != b][:4])
+    said = lambda q, change: "--dump=(() => { const out = []; for (const f of [() => %s, () => %s]) { f(); out.push(document.querySelector('#found').textContent); } return out; })()" % (page_.FIND(q)[7:], change)
+    wh, old = page_.CLICK("#tabs [data-go='tab=WH']")[7:], "(location.hash = 'wh=gone', dispatchEvent(new Event('hashchange')))"
+    choice, tab, note, itself = page_.in_chromium(got[1], link(pa), said("R36", g2[7:]), said("00000", wh), said("00000", old), said("00000", page_.FIND("10055")[7:]))
+    assert choice == ["Qr36z has no place in the plan under these choices.", ""] and tab == ["ZIP 00000 is not in this file.", ""], (choice, tab)
+    assert note[1].startswith("The linked WH plan is no longer on this page") and itself[1].endswith("It has no area of its own on the map."), (note, itself)
+    detailed, = page_.in_chromium(got[0], said("00000", wh))
+    assert detailed == ["ZIP 00000 is not in this file.", ""], detailed
 
 
 def test_nothing_is_cut_off_at_any_size():

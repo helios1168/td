@@ -1432,6 +1432,9 @@ function render() {
   if (SIMPLE) renderSimple(); else { renderLegend(); renderFoot(); const tr = tableRows(); renderSide(tr); renderTable(tr); renderFilter(); renderImpact(); }
   if (mark && !at.isConnected) document.querySelector(mark)?.focus();
   document.title = `WIFI Scenarios: ${CH_TAB[S.tab]}, ${SIMPLE ? MODES.find(([m, , c]) => m === S.mode && c === S.chg)[1].toLowerCase() : S.mode}`;
+  for (const v of VIEWS) if (v.map) hover(v, null);       // what is on screen of the view before goes: its hover text and highlight until the pointer moves, an open About's figures, and Find's message (one about this change is said after this)
+  if ($('notes')?.open) { renderNotes(); $('notes').querySelector('button').focus({preventScroll: true}); }       // (its Close keeps the focus, and the reader their place)
+  say('');
   paintAll(true);
 }
 function say(t) { $('found').textContent = t; clearTimeout(say.t); say.t = setTimeout(() => { $('found').textContent = ''; }, 5000); }

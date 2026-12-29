@@ -99,8 +99,8 @@ function makeSimple(P, E, ui) {
       if (had) { lost.channel += a - opp; fromChannel += b - opp; }
       for (const k of who) if (now.per[ci].has(k)) { lost[why] += a; if (ownLost) ownLost[why] += sold([k], z); }
       if (t === 'kept' || t === 'shared') continue;
-      const id = who + '>' + own;
-      if (!pairs.has(id)) pairs.set(id, {from: who, to: own < 0 ? null : own, zs: [], opp: 0, own: E.HAS_SALES && whose.some((k) => !/^NEW/.test(P.keys[k])) ? 0 : null});
+      const to = own < 0 ? null : own, id = who + '>' + to;       // (nobody's, open or not, is one)
+      if (!pairs.has(id)) pairs.set(id, {from: who, to, zs: [], opp: 0, own: E.HAS_SALES && whose.some((k) => !/^NEW/.test(P.keys[k])) ? 0 : null});
       const p = pairs.get(id);
       p.zs.push(z); p.opp += opp; if (p.own !== null) p.own += sales;
     }
