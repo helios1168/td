@@ -16,6 +16,7 @@ A missing run folder, shapes cache, node or browser is a printed SKIP line, as t
 import collections
 import functools
 import importlib.util
+import itertools
 import json
 import os
 import pathlib
@@ -807,7 +808,7 @@ def test_the_choices_are_in_the_panel_only_and_reset_to_suggested_is_there():
 
 def test_the_bar_has_every_control_of_the_view_in_order_greyed_where_it_does_not_apply_and_never_moves():
     """Owner, 2026-12-28: "include Area, channel selector, current vs new selector, firm selector, and territory vs sales view in the top bar".  Each with a short label, in that order, then Find; none is left on the map, which keeps Whole map and the zoom.
-    The company buttons are for Current on a channel's tab: in New, on All and with a person selected they are greyed out, and Territory and Sales are with a person selected; a press then does nothing and none of them is lit.  No control moves by a pixel
+    Changes is not on All, where its button is greyed out.  The company buttons are for Current on a channel's tab: in New, in Changes, on All and with a person selected they are greyed out, and Territory and Sales are with a person selected; a press then does nothing and none of them is lit.  No control moves by a pixel
     whatever the view, at each size."""
     got = pages()
     if got is None:
@@ -816,15 +817,15 @@ def test_the_bar_has_every_control_of_the_view_in_order_greyed_where_it_does_not
          " grey: Object.fromEntries(['tabs', 'mode', 'holders', 'by'].map((i) => [i, new Set([...document.querySelectorAll(`#${i} button`)].map((b) => b.disabled)).size > 1 ? 'mixed' : document.querySelector(`#${i} button`).disabled])),"
          " map: [...document.querySelectorAll('.map-wrap button, .map-wrap select')].filter((e) => e.getClientRects().length).map((e) => e.textContent || e.getAttribute('aria-label')), hash: location.hash})" % ((BAR,) * 3))
     press = "--eval=for (const s of ['#holders [data-go=\"firm=CRBG\"]', '#by [data-go^=\"by=sales\"]']) document.querySelector(s).click()"
-    views = [f"tab={t}&mode={m}{x}" for t in ("NATIONAL", "WH", "REGIONAL", "ALL") for m in ("plan", "today") for x in ("", "&firm=EQH", "&by=sales")] + [f"sel=R47&mode={m}{x}" for m in ("plan", "today") for x in ("", "&firm=EQH", "&by=sales")] + ["area=NY NJ PA&tab=WH&sel=R131&wh=compact"]
+    views = [f"tab={t}&mode={m}{x}" for t in ("NATIONAL", "WH", "REGIONAL", "ALL") for m in ("plan", "today") for x in ("", "&firm=EQH", "&by=sales")] + [f"sel=R47&mode={m}{x}" for m in ("plan", "today") for x in ("", "&firm=EQH", "&by=sales")] + ["area=NY NJ PA&tab=WH&sel=R131&wh=compact", "tab=REGIONAL&chg=1", "chg=1&by=sales"]
     for size in ("1366x950", "834x1210"):
         seen = page_.in_chromium(got[1], *[s for v in views for s in (f"--hash={v}", d)], size=size)
         for v, r in zip(views, seen):
             has = dict(p.split("=") for p in v.split("&"))
             one, todays = "sel" in has, has.get("mode") == "today" and has.get("tab") != "ALL"
-            assert r["labs"] == ["Area", "Channel", "View", "Company", "Colour by", "Find"] and r["said"] == [[], ["National", "WH", "Regional", "All"], ["Current", "New"], ["Both", "CRBG", "EQH"], ["Territory", "Sales"], []], (v, r)
-            assert r["grey"] == {"tabs": False, "mode": False, "holders": one or not todays, "by": one}, (v, r["grey"])
-            assert r["on"] == {"tabs": {"WH": "WH", "REGIONAL": "Regional", "ALL": "All"}.get(has.get("tab"), "National"), "mode": "Current" if has.get("mode") == "today" else "New",
+            assert r["labs"] == ["Area", "Channel", "View", "Company", "Colour by", "Find"] and r["said"] == [[], ["National", "WH", "Regional", "All"], ["Current", "New", "Changes"], ["Both", "CRBG", "EQH"], ["Territory", "Sales"], []], (v, r)
+            assert r["grey"] == {"tabs": False, "mode": "mixed" if has.get("tab") == "ALL" else False, "holders": one or not todays, "by": one}, (v, r["grey"])
+            assert r["on"] == {"tabs": {"WH": "WH", "REGIONAL": "Regional", "ALL": "All"}.get(has.get("tab"), "National"), "mode": "Current" if has.get("mode") == "today" else "Changes" if "chg" in has else "New",
                                "holders": "" if one or not todays else has.get("firm", "Both"), "by": "" if one else "Sales" if "by" in has else "Territory"}, (v, r["on"])
             assert r["map"] == ["Whole map", "Zoom in", "Zoom out"] and r["at"] == seen[0]["at"], (size, v, r["map"], r["at"], seen[0]["at"])
     new, person, current = page_.in_chromium(got[1], press, d, "--hash=sel=R47&mode=today", press, d, "--hash=tab=REGIONAL&mode=today", press, d)
@@ -950,7 +951,7 @@ def test_the_file_to_share_has_no_one_elses_name_and_no_screen_of_it_names_or_fi
     assert all(word(k).search(texts[0]) and not word(k).search(texts[1]) for k in others) and all(word(k).search(texts[1]) for k in P["names"])
     said = "--dump=({hash: location.hash, said: document.querySelector('#found').textContent, list: [...document.querySelectorAll('#find-list option')].map((o) => o.value)})"
     find = [s for q in ("Qr44z", "R44", "Ann Qr13z", "R137") for s in ("--hash=mode=today&tab=REGIONAL", page_.FIND(q), said)]
-    scan = """--dump=(() => { const out = {}; for (const tab of ['NATIONAL', 'WH', 'REGIONAL', 'ALL']) for (const mode of ['today', 'plan']) for (const more of ['', '&firm=EQH', '&sel=R1', '&sel=R47', '&sel=R85', '&sel=R131', '&area=NY', '&by=sales']) {
+    scan = """--dump=(() => { const out = {}; for (const tab of ['NATIONAL', 'WH', 'REGIONAL', 'ALL']) for (const mode of ['today', 'plan']) for (const more of ['', '&firm=EQH', '&sel=R1', '&sel=R47', '&sel=R85', '&sel=R131', '&area=NY', '&by=sales', '&chg=1']) {
       location.hash = `tab=${tab}&mode=${mode}${more}`; window.dispatchEvent(new Event('hashchange')); document.querySelector('[data-notes]').click(); let t = document.body.innerText + ' ' + (document.body.dataset.labs || ''); document.querySelector('#notes').close();
       for (let z = 0; z < 33000; z += 150) t += ' ' + window.planTest.tip(z); for (const k of t.match(/\\bR\\d+\\b|\\bQr\\d+z\\b/g)) out[k] = location.hash; } return out; })()"""
     seen, *found, link = page_.in_chromium(simple, scan, *find, "--hash=tab=REGIONAL&mode=today&sel=R44", said)
@@ -1186,6 +1187,158 @@ def test_with_a_person_selected_the_hover_text_and_a_click_are_the_territorys_wi
     assert back == "#mode=today&by=sales" and "<p>Qr27z $" in tip and "Current:" not in tip and "Held by" not in tip and "hared" not in tip and to == "#mode=today&area=CA&by=sales", (back, tip, to)
 
 
+# ---------------------------------------------------------------- Changes: who has each ZIP today and in New, on one map (owner, 2026-12-29)
+
+def test_changes_by_hand():
+    """hand_fixture, whose Ann loses $9MM and $1.5MM of own sales: ZIP 1 kept, $3MM of it to another channel; 2 from Bea (Cyrus, who holds it too, is not in the plan) to Ann; 3 Ann's, shared; 4 Ann's, nobody's now; 5 from Ann to Dee, no $; 6 kept with more $; 7 gained; the ZIP with no
+    state in nothing.  Bea has no role in the channel, so what Bea loses is not in the table's Lost.  With Bea out of the plan too, ZIP 2 is a gain."""
+    got = node_simple("(() => {" + _mk_node_objects() + r"""const show = (c) => ({...c, type: [...c.type], from: [...c.from]});
+      return [S, makeSimple({...P, inPlan: [0, 3]}, E, ui), makeSimple(P, {...E, HAS_SALES: false}, ui)].map((S) => show(S.changes(now, base, 0, null))).concat(show(S.changes(now, base, 0, (z) => z === 1))); })()""", hand_fixture())
+    if got is None:
+        return
+    c, less, unsold, one = got
+    assert c["type"] == [[0, "kept"], [1, "move"], [2, "shared"], [3, "lost"], [4, "move"], [5, "kept"], [6, "gain"]] and c["from"] == [[0, []], [1, [1]], [2, [0]], [3, [0]], [4, [0]], [5, []], [6, []]], c
+    assert c["pairs"] == [{"from": [1], "to": 0, "zs": [1], "opp": 5e6, "own": 0}, {"from": [0], "to": None, "zs": [3], "opp": 2e6, "own": -0.5e6}, {"from": [0], "to": 3, "zs": [4], "opp": 0, "own": 0}, {"from": [], "to": 0, "zs": [6], "opp": 1e6, "own": 0}], c["pairs"]
+    assert c["lost"] == {"move": 0, "overlap": 0, "channel": 3e6, "none": 2e6, "shared": 4e6} and c["ownLost"] == {"move": 0, "overlap": 0, "channel": 0, "none": -0.5e6, "shared": 2e6}, (c["lost"], c["ownLost"])
+    assert less["type"][1] == [1, "gain"] and [p["zs"] for p in less["pairs"] if not p["from"]] == [[1, 6]], less
+    assert unsold["ownLost"] is None and {p["own"] for p in unsold["pairs"]} == {None} and unsold["lost"] == c["lost"], unsold
+    assert (one["type"], [p["zs"] for p in one["pairs"]], sum(one["lost"].values())) == ([[1, "move"]], [[1]], 0), one
+
+
+def test_changes_adds_up_to_the_everyone_tables_total_and_a_person_with_no_role_left_gives_their_zips():
+    """The owner's run, MADE-UP sales, each channel, the suggested choices and every single option, the country, California and NY NJ PA: Kept, Gained and Lost, opportunity and own sales, put together from SIM.changes are the everyone table's Total, to the cent; its pairs have the ZIPs of its types, once each.
+    With ca=C R108 has no regional role left: every regional ZIP of theirs in California is a move from them (562), one that another of its holders keeps (2) or nobody's in New (6), and none is a gain."""
+    if not have_run():
+        return
+    P = pdash.for_sharing(pdash.core(RUN, STATES, sales=pdash.dev_sales(RUN)))
+    got = node_simple("(() => {" + ALL_ROWS + r"""
+  const E = makeEngine(P), S = makeSimple(P, E, {label: (k) => P.keys[k], dot: () => '', channel: String, esc: String}), base = E.run(E.defaults(), true), bad = [], some = {};
+  const sets = [{}, ...P.groups.flatMap((g) => g.options.filter((o) => !o.off && o.id !== g.default).map((o) => ({[g.id]: o.id})))], sold = (k, z) => E.ownSales(k).get(z) || 0, sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
+  const area = (ids) => ids && ((z) => P.zst[z] >= 0 && ids.includes(P.states[P.zst[z]].id));
+  for (const set of sets) { const now = E.run({...E.defaults(), ...set}); for (const ids of [null, ['CA'], ['NY', 'NJ', 'PA']]) for (const ci of [0, 1, 2]) {
+    const at = area(ids), c = S.changes(now, base, ci, at), own = now.own[ci], kept = [...c.type].filter(([, t]) => t === 'kept').map(([z]) => z), got_ = c.pairs.filter((p) => p.to !== null), where = JSON.stringify([set, ids, ci]);
+    const a = (z) => base.usd[ci][z] + base.openNat[ci][z], b = (z) => now.usd[ci][z], keep = sum(kept, (z) => Math.min(a(z), b(z)));
+    const mine = [keep, sum(got_, (p) => p.opp) + sum(kept, b) - keep, sum(Object.values(c.lost), Number), sum(kept, (z) => sold(own[z], z)), sum(got_, (p) => p.from.length ? sum(p.zs, (z) => sold(p.to, z)) : p.own), sum(Object.values(c.ownLost), Number)];
+    const T = [0, 0, 0, 0, 0, 0]; for (const k of now.per[ci].keys()) { const t = S.steps(now, base, k, ci, at); [1, 2, 3].forEach((n, i) => { T[i] += t.opp[n]; T[i + 3] += t.own ? t.own[n] : 0; }); }
+    const total = rowsOf(S.everyone(now, base, ci, at, 'plan')).pop().cells, cells = [...total.slice(4, 7), ...total.slice(10, 13)];
+    if (mine.some((v, i) => Math.abs(v - T[i]) > 0.005) || mine.some((v, i) => cells[i] !== '–' && S.acct(v) !== cells[i])) bad.push([where, mine, T, cells]);
+    const zs = c.pairs.flatMap((p) => p.zs.map((z) => [z, p.to === null ? 'lost' : p.from.length ? 'move' : 'gain'])).sort((x, y) => x[0] - y[0]);
+    if (JSON.stringify(zs) !== JSON.stringify([...c.type].filter(([, t]) => t !== 'kept' && t !== 'shared'))) bad.push([where, 'the pairs are not the types']);
+    if (c.pairs.some((p) => new Set([...p.from, p.to]).size !== p.from.length + 1 || p.zs.some((z) => String(c.from.get(z)) !== String(p.from) || (p.to === null ? own[z] >= 0 : own[z] !== p.to)))) bad.push([where, 'a pair is not who has its ZIPs']);
+    for (const f of ['lost', 'ownLost']) for (const w in c[f]) some[f + ' ' + w] = Math.max(some[f + ' ' + w] || 0, c[f][w]);
+  } }
+  const now = E.run({...E.defaults(), ca: 'C'}), c = S.changes(now, base, 2, area(['CA'])), k = P.keys.indexOf('R108'), was = {}; for (const z of E.todayBy('both', 2).get(k).filter(area(['CA']))) { const t = c.type.get(z) + (c.from.get(z)?.includes(k) ? ' from R108' : ''); was[t] = (was[t] || 0) + 1; }
+  return {n: sets.length, bad: bad.slice(0, 4), nbad: bad.length, some, was, role: now.per[2].has(k)};
+})()""", P)
+    if got is None:
+        return
+    assert got["bad"] == [] and got["n"] == 11, got
+    assert {w for w, v in got["some"].items() if v > 1e5} == {f"{f} {w}" for f in ("lost", "ownLost") for w in ("move", "overlap", "channel", "none", "shared")} - {"ownLost channel"}, got["some"]       # every reason is there somewhere; a kept ZIP's own sales are all kept
+    assert not got["role"] and got["was"] == {"move from R108": 562, "kept from R108": 2, "lost from R108": 6}, got["was"]
+
+
+def test_changes_is_news_view_and_a_choice_pressed_there_stays_there():
+    """The View buttons: Changes is New with chg=1.  An option pressed in Changes keeps it, and Territory or Sales; in Current and New it is New by Territory, as it was.  "Reset to suggested" keeps the view.  All has no Changes: its button is greyed, and going there from Changes is New.  A person selected in Changes has their own map, as from New;
+    "Back to everyone" is Changes.  A link to what is not there falls back.  plan.html has its own "Changes only" as it was, and none of this on its map."""
+    got = pages()
+    if got is None:
+        return
+    d = ("--dump=({hash: decodeURIComponent(location.hash), view: [...document.querySelectorAll('#mode [aria-pressed=true]')].map((b) => b.textContent).join(), by: [...document.querySelectorAll('#by [aria-pressed=true]')].map((b) => b.textContent).join(), off: [...document.querySelectorAll('#mode button')].filter((b) => b.disabled).map((b) => b.textContent).join(),"
+         " company: [...document.querySelectorAll('#holders button')].every((b) => b.disabled), title: document.title, col: window.planTest.col()[0]})")
+    view, opt, reset = (lambda t: f"--eval=[...document.querySelectorAll('#mode button')].find((b) => b.textContent === '{t}').click()"), page_.CLICK("#decide [data-opt=C]"), page_.CLICK("#decide [data-reset]")
+    tab, by = (lambda t: page_.CLICK(f"#tabs [data-go='tab={t}']")), (lambda v: page_.CLICK(f"#by [data-go^='by={v}']"))
+    def go(*steps):
+        return page_.in_chromium(got[1], *[s for x in steps for s in (x if isinstance(x, tuple) else (x, d))])
+    pressed, sales, chosen, back, current, new = go(view("Changes"), by("sales"), opt, reset, view("Current"), view("New"))
+    assert [v["hash"] for v in (pressed, sales, chosen, back, current, new)] == ["#chg=1", "#chg=1&by=sales", "#area=CA&chg=1&by=sales&ca=C", "#area=CA&chg=1&by=sales", "#mode=today&area=CA&by=sales", "#area=CA&by=sales"], [v["hash"] for v in (pressed, sales, chosen, back, current, new)]
+    assert [(v["view"], v["by"], v["company"], v["off"]) for v in (pressed, sales, chosen, back, new)] == [("Changes", "Territory", True, "")] + [("Changes", "Sales", True, "")] * 3 + [("New", "Sales", True, "")] and pressed["title"] == "WIFI Scenarios: National, changes", (pressed["title"], new)
+    terr, from_new, from_current = go(("--hash=chg=1", opt, d), ("--hash=by=sales", opt, d), ("--hash=mode=today&by=sales", opt, d))
+    assert terr["hash"] == "#area=CA&chg=1&ca=C" and from_new["hash"] == from_current["hash"] == "#area=CA&ca=C", (terr["hash"], from_new["hash"], from_current["hash"])
+    all_, after, link, mine, his, everyone, today, odd = go(("--hash=tab=REGIONAL&chg=1", tab("ALL"), d), tab("REGIONAL"), "--hash=tab=ALL&chg=1", "--hash=sel=R47", ("--hash=chg=1", page_.CLICK("#cmp tr[data-go='sel=R47'] button"), d), page_.CLICK(".back"), "--hash=mode=today&chg=1", "--hash=chg=2")
+    assert (all_["hash"], all_["view"], all_["off"]) == ("#tab=ALL", "New", "Changes") == (link["hash"], link["view"], link["off"]) and (after["hash"], after["view"]) == ("#tab=REGIONAL", "New"), (all_["hash"], after["hash"], link["hash"])
+    assert his["hash"] == "#sel=R47&chg=1" and his["col"] == mine["col"] != everyone["col"] and (everyone["hash"], everyone["view"]) == ("#chg=1", "Changes"), (his["hash"], everyone["hash"])
+    assert (today["hash"], today["view"], odd["hash"], odd["view"]) == ("#mode=today", "Current", "", "New"), (today["hash"], odd["hash"])
+    plan, = page_.in_chromium(got[0], "--hash=chg=1&area=CA", "--dump=({go: [...document.querySelectorAll('#mode button, #chgseg button, #by button')].map((b) => [b.dataset.go, b.disabled]), map: ['outlines', 'borders'].filter((s) => shotMaps[0].getSource(s) || shotMaps[0].getLayer(s)), hash: location.hash})")
+    assert plan == {"go": [[g, False] for g in ("mode=today", "mode=plan", "mode=compare", "chg=&by=", "by=", "by=sales&chg=")], "map": [], "hash": "#area=CA&chg=1"}, plan
+
+
+def test_changes_has_every_zip_in_its_new_owners_colour_and_every_edge_of_a_transfer_in_the_colour_of_who_has_it_today():
+    """Worked out here from the page's data and the committed shapes.  By Territory a ZIP has its New owner's colour, orange held by someone of the plan and nobody's in New, dark shared, else white; by Sales the same where its New owner or a holder of the plan sold in 2025, light grey elsewhere.  The lines given to the map: every side of a ZIP that goes
+    from one person (or several: a line each, in key order) to another and whose neighbour does not go the same way, in the colour of who has it today, white where none of the plan does (not by Sales), once, with the ZIP on its right; the borders: every side between two New owners.  Only the area's.  Nothing in Current, in New, on All and with a
+    person selected."""
+    got = pages()
+    if got is None:
+        return
+    P = page_.page_data(got[1])
+    views = [("NATIONAL", "CA", {}, ""), ("NATIONAL", "CA", {}, "&by=sales"), ("REGIONAL", "CA", {"ca": "C"}, ""), ("REGIONAL", "NY NJ PA", {}, ""), ("REGIONAL", "NY NJ PA", {}, "&by=sales"), ("WH", "TX", {"wh": "compact"}, "")]
+    lines = "--dump=(() => { const of = (id) => shotMaps[0].getSource(id).serialize().data, ints = (f) => f.geometry.coordinates.map((l) => l.flatMap((p) => p.map((v) => Math.round(v * %d)))); return {col: window.planTest.col()[0], out: of('outlines').features.map((f) => [f.properties, ints(f)]), edge: of('borders').geometry ? ints(of('borders')) : []}; })()" % P["q"]
+    bare = ("", "&by=sales", "&mode=today", "&chg=1&sel=R161", "&chg=1&by=sales&sel=R161")
+    seen = page_.in_chromium(got[1], *[s for t, a, c, by in views for s in ("--hash=" + "&".join([f"tab={t}&area={a}&chg=1{by}", *(f"{g}={o}" for g, o in c.items())]), lines)], *[s for h in bare for s in (f"--hash=tab=REGIONAL&area=NY NJ PA{h}", lines)], "--hash=tab=REGIONAL&chg=1", page_.CLICK("#tabs [data-go='tab=ALL']"), lines)
+    owns = node_simple("(() => { const E = makeEngine(P); return %s.map(([c, ci]) => [...E.run({...E.defaults(), ...c}).own[ci]]); })()" % json.dumps([[c, P["channels"].index(t)] for t, _, c, _ in views]), P)
+    shapes, sold, ours = pdash.display_shapes.load()["zips"], own_sales(P), set(P["inPlan"])
+
+    @functools.lru_cache(maxsize=None)
+    def sides(z):                                               # every step (from, to) round a ZIP's shape, the ZIP on its right
+        out = []
+        for poly in shapes[P["zips"][z]]:
+            for i, r in enumerate(poly):
+                xy = list(zip(itertools.accumulate(r[::2]), itertools.accumulate(r[1::2])))
+                steps = list(zip(xy, xy[1:] + xy[:1]))
+                out += steps if (sum(a[0] * b[1] - b[0] * a[1] for a, b in steps) < 0) == (i == 0) else [s[::-1] for s in steps]
+        return out
+    along = lambda flat: zip(p := list(zip(flat[::2], flat[1::2])), p[1:])
+    several = 0
+    for (tab, area, _, by), v, own in zip(views, seen, owns):
+        colour = P["colour"][tab]
+        inside = lambda z: P["zst"][z] >= 0 and P["states"][P["zst"][z]]["id"] in area.split()
+        holds = [sorted({k for f in P["firms"] for h in [P["today"][f][tab][z]] if h >= 0 for k in P["sets"][h]} & ours) if P["zst"][z] >= 0 else [] for z in range(P["nShape"])]
+        some = lambda z: any(sold.get(z, {}).get(k, 0) > 0 for k in {*holds[z], own[z]})
+        want = [GREY if by and not some(z) else colour[own[z]] if own[z] >= 0 else "#20113E" if own[z] == -3 else "#EC602F" if holds[z] else None for z in range(P["nShape"])]
+        assert v["col"] == want, (tab, area, by, collections.Counter((a, b) for a, b in zip(v["col"], want) if a != b))
+        boxes = [s["box"] for s in P["states"] if s["id"] in area.split()]
+        beside = {i for i, s in enumerate(P["states"]) if any(s["box"][0] <= b[2] and s["box"][2] >= b[0] and s["box"][1] <= b[3] and s["box"][3] >= b[1] for b in boxes)}       # the area and the states next to it
+        at = {s: z for z in range(P["nShape"]) if P["zst"][z] in beside for s in sides(z)}
+        gives = lambda z: (tuple(holds[z]), own[z]) if z is not None and inside(z) and own[z] >= 0 and own[z] not in holds[z] and (holds[z] or not by) else None
+        edges = {s: [colour[k] for k in holds[z]] or ["#FFFFFF"] for s, z in at.items() if gives(z) and gives(z) != gives(at.get(s[::-1]))}
+        drawn = collections.defaultdict(list)
+        for prop, ls in v["out"]:
+            several += prop["n"] > 1
+            assert 0 <= prop["i"] < prop["n"] and prop["thick"] > 0, prop
+            for s in (s for l in ls for s in along(l)):
+                drawn[s].append((prop["i"], prop["c"]))
+        assert len(edges) > 1000 and {s: [c for _, c in sorted(cs)] for s, cs in drawn.items()} == edges, (tab, area, by, len(edges), len(drawn), [(s, edges.get(s), drawn.get(s)) for s in edges.keys() ^ drawn.keys()][:3])
+        new = lambda z: own[z] if inside(z) else -1
+        border = {frozenset(s) for s, z in at.items() if s[::-1] in at and new(z) != new(at[s[::-1]]) and max(new(z), new(at[s[::-1]])) >= 0}
+        assert len(border) > 200 and collections.Counter(frozenset(s) for l in v["edge"] for s in along(l)) == dict.fromkeys(border, 1), (tab, area, by, len(border), len(v["edge"]))
+    assert several > 5 and all(v["out"] == [] and v["edge"] == [] for v in seen[len(views):]) and len(seen) == len(views) + len(bare) + 1, [len(v["out"]) for v in seen]
+
+
+def test_an_outline_is_drawn_inside_its_block_and_two_peoples_side_by_side():
+    """The picture itself, close up, at the middle of a long straight side: 3.5 px in, the colour of the one who has the ZIP today, 3.5 px out the New owner's (the neighbour is kept, so there is no border); of a block two people have, the first's 2.5 px in and the second's 6 px in."""
+    got = pages()
+    if got is None:
+        return
+    from PIL import Image
+    node, shot = page_.chromium()
+    pick = """--dump=(() => { const fs = shotMaps[0].getSource('outlines').serialize().data.features, long = (n) => fs.filter((f) => f.properties.n === n && f.properties.i === 0 && f.properties.thick > 0.006 && f.properties.c !== '#FFFFFF').flatMap((f) => f.geometry.coordinates.flatMap((l) => l.slice(1).map((q, i) => [Math.hypot(q[0] - l[i][0], q[1] - l[i][1]), l[i], q, fs.filter((g) => g.geometry.coordinates[0][0] === f.geometry.coordinates[0][0]).map((g) => g.properties.c)]))).sort((a, b) => b[0] - a[0]);
+      const edge = new Set(shotMaps[0].getSource('borders').serialize().data.geometry.coordinates.flatMap((l) => l.map(String))), out = new Map(); for (const f of fs) if (f.properties.i === 0) for (const l of f.geometry.coordinates) for (const p of l) out.set(String(p), (out.get(String(p)) || new Set()).add(f));
+      return long(%d).filter(([, a, b]) => %s).slice(0, 1).map(([, a, b, cs]) => [a, b, cs])[0]; })()"""
+    alone = "!edge.has(String(a)) && !edge.has(String(b)) && out.get(String(a)).size === 1 && out.get(String(b)).size === 1"
+    for view, n, ok, depths in (("area=CA", 1, alone, (3.5,)), ("tab=REGIONAL&area=NY NJ PA", 2, "true", (2.5, 6))):
+        (a, b, cs), = page_.in_chromium(got[1], f"--hash={view}&chg=1", pick % (n, ok))
+        mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+        with tempfile.TemporaryDirectory() as tmp:
+            png = os.path.join(tmp, "map.png")
+            r = subprocess.run([node, shot, f"{got[1]}#{view}&chg=1", png, "--size=1366x950", f"--eval=void shotMaps[0].jumpTo({{center: {mid}, zoom: 11}})", f"--dump=[{a}, {b}, {mid}].map((p) => window.planTest.at(p))"], capture_output=True, text=True, timeout=300)
+            assert r.returncode == 0, r.stdout + r.stderr
+            (x0, y0), (x1, y1), (x, y) = json.loads(next(line[6:] for line in r.stdout.splitlines() if line.startswith("dump: ")))
+            img, size = Image.open(png).convert("RGB"), ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
+            at = lambda deep: "#%02X%02X%02X" % img.getpixel((round(x - deep * (y1 - y0) / size), round(y + deep * (x1 - x0) / size)))       # (down the screen is +y: to the right of the side is into the block)
+        near = lambda one, two: all(abs(int(one[i:i + 2], 16) - int(two[i:i + 2], 16)) < 12 for i in (1, 3, 5))
+        assert size > 20 and len(cs) == n and all(near(at(d), c) for d, c in zip(depths, cs)), (view, size, cs, [at(d) for d in depths])
+        assert n > 1 or not near(at(-3.5), cs[0]) and near(at(-3.5), at(9)), (at(-3.5), at(9), cs)
+
+
 def hand_pages(d, run, res, sales):
     """[(page, its data)] of the two pages built from a run made by hand in `d`, on the real shapes: wifi_scenarios.html, plan.html."""
     plan = pdash.build(page_.geo_(), run, os.path.join(d, "plan.html"), None, "by hand", res, None, "", ["2025 sales"], sales)
@@ -1261,10 +1414,10 @@ def test_what_the_page_does_not_have_and_a_hash_that_asks_for_it_falls_back():
     shown = ("--dump=({view: %s, ids: ['chgseg', 'labseg', 'c-filter', 'chips', 'impact', 'howto', 'side-body', 'names-note', 'rule', 'foot', 'w2'].filter((i) => { const e = document.getElementById(i); return e && e.getClientRects().length > 0; }),"
              " text: document.body.innerText, tabs: [...document.querySelectorAll('#tabs button')].map((b) => b.textContent), modes: [...document.querySelectorAll('#mode button')].map((b) => b.textContent)})" % VIEW)
     wait = "--eval=(async () => { for (let n = 0; n < 300 && document.querySelector('#found').textContent; n++) await new Promise((r) => setTimeout(r, 50)); if (document.querySelector('#found').textContent) throw new Error('the note on #found never cleared'); })()"
-    fresh, asked, state, today, eqh, both, neither, crbg = page_.in_chromium(got[1], shown, "--hash=mode=compare&chg=1&by=company&who=R47&lab=0&wh=b12w", shown, "--hash=sel=st:TX", shown, "--hash=mode=today&tab=REGIONAL", shown, "--hash=mode=today&tab=REGIONAL&firm=EQH", shown,
+    fresh, asked, state, today, eqh, both, neither, crbg = page_.in_chromium(got[1], shown, "--hash=mode=compare&chg=4&by=company&who=R47&lab=0&wh=b12w", shown, "--hash=sel=st:TX", shown, "--hash=mode=today&tab=REGIONAL", shown, "--hash=mode=today&tab=REGIONAL&firm=EQH", shown,
         wait, "--hash=mode=today&firm=both", shown, "--hash=mode=today&firm=neither", shown, "--hash=mode=today&firm=CRBG", shown)
     for v in (fresh, asked, state, today, eqh, both, neither, crbg):
-        assert v["ids"] == [] and v["tabs"] == ["National", "WH", "Regional", "All"] and v["modes"] == ["Current", "New"], v["ids"]
+        assert v["ids"] == [] and v["tabs"] == ["National", "WH", "Regional", "All"] and v["modes"] == ["Current", "New", "Changes"], v["ids"]
         assert not [w for w in ("Compare", "Changes only", "Labels", "Impact", "CA1_R105R", "b12w", "In band") if w in v["text"]]
     assert (fresh["view"]["tab"], fresh["view"]["mode"], fresh["view"]["hash"], fresh["view"]["title"]) == ("National", "New", "", "WIFI Scenarios: National, new") and fresh["view"]["firm"] is None, fresh["view"]
     assert asked["view"] == {**fresh["view"], "said": "The linked WH plan is no longer on this page; showing WH12-CA"}, asked["view"]
@@ -1416,7 +1569,7 @@ def test_a_first_time_reader_meets_no_word_of_the_project_on_the_simple_page():
       const see = (said, where) => { const text = said.replace(/\\$\\(?[\\d,]+\\.\\d\\d/g, '$'); n++; for (const b of bad) { const m = b.exec(text); if (m) hits.add(where + ': ' + text.slice(Math.max(0, m.index - 40), m.index + 40)); } };
       const look = (where) => { const w = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT); while (w.nextNode()) if (!w.currentNode.parentElement.closest('script, style, #licence-text')) see(w.currentNode.data, where);
         for (const a of ['title', 'aria-label', 'placeholder']) for (const e of document.querySelectorAll(`[${a}]`)) see(e.getAttribute(a), where); };
-      for (const tab of ['NATIONAL', 'WH', 'REGIONAL', 'ALL']) for (const mode of ['today', 'plan']) for (const more of ['', '&sel=R47', '&area=CA', '&wh=compact&sel=R131', '&by=sales']) {
+      for (const tab of ['NATIONAL', 'WH', 'REGIONAL', 'ALL']) for (const mode of ['today', 'plan']) for (const more of ['', '&sel=R47', '&area=CA', '&wh=compact&sel=R131', '&by=sales', '&chg=1', '&chg=1&by=sales']) {
         location.hash = `tab=${tab}&mode=${mode}${more}`; window.dispatchEvent(new Event('hashchange')); document.querySelector('[data-notes]').click(); look(location.hash); document.querySelector('#notes').close();
         for (let z = 0; z < 4000; z += 200) see(window.planTest.tip(z).replace(/<[^>]*>/g, ' '), 'tip ' + location.hash); }
       const real = [...hits]; see('07 NEW_DIST', 'control'); return {hits: real, n, control: hits.size - real.length}; })()""" % json.dumps(page_.PROJECT_WORDS)

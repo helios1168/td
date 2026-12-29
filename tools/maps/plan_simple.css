@@ -17,7 +17,8 @@ body.simple .bar .choices { padding: 0; border: 0; background: none; color: var(
 body.simple .bar input { width: 170px; }
 body.simple .bar .seg button { font-size: 13px; font-weight: 400; padding: 3px 10px; }
 body.simple .bar .seg button:disabled { background: none; cursor: default; }
-body.simple .bar .ctl:has(.seg :disabled) { opacity: .4; }
+body.simple .bar .ctl:has(.seg :disabled):not(:has(.seg :enabled)),
+body.simple #mode :disabled { opacity: .4; }
 body.simple .bar .ctl[hidden] { display: none; }
 body.simple #mode { margin-left: 0; }
 body.simple .bar .find { margin-left: auto; }
@@ -75,7 +76,8 @@ body.simple .proto { background: #FA9454; color: #20113E; border-radius: 999px; 
   body.simple .left { display: contents; }
   body.simple main { grid-template-rows: minmax(0, 1fr) auto; }
   body.simple .bar { gap: 6px 10px; }
-  body.simple .bar .seg button { padding: 3px 8px; }
+  body.simple .bar .seg button { padding: 3px 7px; }
+  body.simple .bar input { width: 152px; padding: 0 8px; }
   body.simple .cmp { grid-column: 1 / -1; }
   body.simple .side { grid-area: 1 / 2; }
 }
