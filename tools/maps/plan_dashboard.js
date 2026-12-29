@@ -673,7 +673,7 @@ const todayHolders = (z) => todayAt(z, S.tab);
 function pick(z, v) {                           // what a click on a ZIP selects: its owner (plan) or its one holder (today), else its state; on All its state
   const st = P.zst[z] >= 0 ? 'st:' + ST[P.zst[z]].id : '';
   if (S.tab === 'ALL') return st;
-  if (salesOn()) { const k = topSeller(z); return k < 0 || salesColour(z) === DARK ? st : P.keys[k]; }       // (by Sales: the person whose colour it has, or its state when dark or grey)
+  if (salesOn()) { const k = sellerOf(z); return k < 0 ? st : P.keys[k]; }       // (by Sales: the person whose colour it has, or its state when dark or grey)
   if (kindOf(v) === 'plan') { const o = NOW.own[CI()][z]; return o >= 0 ? P.keys[o] : st; }
   const h = todayHolders(z);
   return h.length === 1 ? P.keys[h[0]] : st;
@@ -696,6 +696,7 @@ const topSeller = (z) => { const [t] = soldBy(z); return t ? t[0] : NONE; };
 const tabOf = (k) => S.tab !== 'ALL' ? S.tab : CHS.find((_, ci) => NOW.per[ci].has(k)) || CHS.find((c) => present(k, c)) || CHS[0];
 const darkOf = (who) => S.tab !== 'ALL' ? who.length > 1 : (() => { const n = new Map(); for (const [k] of who) n.set(tabOf(k), (n.get(tabOf(k)) || 0) + 1); return [...n.values()].some((v) => v > 1); })();
 function salesColour(z) { const who = soldBy(z); return !who.length ? SOLD[4][1] : darkOf(who) ? DARK : P.colour[tabOf(who[0][0])][who[0][0]]; }
+const sellerOf = (z) => { const who = soldBy(z); return !who.length || darkOf(who) ? NONE : who[0][0]; };       // whose colour a ZIP has by Sales: its one seller, else NONE (dark or grey)
 function zipColour(z, kind) {                   // the colour of a ZIP on the tab, or null (white: another channel covers it, or nothing to say)
   if (ONE) return ONE(z);
   if (S.by) return SIMPLE ? salesColour(z) : SOLD[E.soldClass(z)][1];       // Colour by Sales: the same on every tab, today and in the plan
@@ -823,7 +824,7 @@ function nameLabels(kind, isDim) {              // the simple page's: each perso
   const ci = CI(), by = new Map(), best = new Map();
   for (let z = 0; z < NSHAPE; z++) {
     if (P.zst[z] < 0 || isDim && isDim(z)) continue;
-    const h = S.by ? [salesColour(z) === DARK ? NONE : topSeller(z)] : kind === 'plan' ? [NOW.own[ci][z]] : todayHolders(z), id = h[0] + '|' + P.zst[z];
+    const h = S.by ? [sellerOf(z)] : kind === 'plan' ? [NOW.own[ci][z]] : todayHolders(z), id = h[0] + '|' + P.zst[z];
     if (h.length === 1 && h[0] >= 0) (by.get(id) || by.set(id, []).get(id)).push(z);
   }
   for (const [id, zs] of by) { const k = +id.split('|')[0]; if (S.by && zs.length < 5) continue; if (!best.has(k) || zs.length > best.get(k).length) best.set(k, zs); }
@@ -857,8 +858,8 @@ function layoutLabels(v) {
                 lead: lead && [lead, [Math.max(box[0], Math.min(box[2], lead.x)), Math.max(box[1], Math.min(box[3], lead.y))]].map((q) => m.unproject(q).toArray())});
       return true;
     };
-    const kind = kindOf(v), area = l.k === undefined && new Set(l.zs), mine = (z) => area ? area.has(z) : SIMPLE && S.by ? topSeller(z) === l.k : kind === 'plan' ? NOW.own[CI()][z] === l.k : todayHolders(z).includes(l.k);
-    const clear = (x, y) => m.queryRenderedFeatures(words(x, y), {layers: ['zips']}).every((f) => mine(f.id) || (SIMPLE && S.by ? topSeller(f.id) < 0 : !whoColour(f.id, kind)));       // no part of the words on a ZIP in another's colour
+    const kind = kindOf(v), area = l.k === undefined && new Set(l.zs), mine = (z) => area ? area.has(z) : SIMPLE && S.by ? sellerOf(z) === l.k : kind === 'plan' ? NOW.own[CI()][z] === l.k : todayHolders(z).includes(l.k);
+    const clear = (x, y) => m.queryRenderedFeatures(words(x, y), {layers: ['zips']}).every((f) => mine(f.id) || (SIMPLE && S.by ? !soldBy(f.id).length : !whoColour(f.id, kind)));       // no part of the words on a ZIP in another's colour (by Sales only light grey is nobody's: a dark ZIP blocks)
     const inside = (x, y) => DOTS.filter(([i, j]) => mine(zipAt(v, [x + i * w / 2, y + j * h / 2]))).length > 12 && clear(x, y);
     const round = (q) => ROUND.some(([cx, cy, d]) => put(q.x + cx * (w / 2 + d), q.y + cy * (h / 2 + d), clear, q));
     if (area) { [[0, 0], [0, h], [0, -h], [w / 2 + 6, 0], [-w / 2 - 6, 0], [0, 2 * h], [0, -2 * h]].some(([dx, dy]) => put(p.x + dx, p.y + dy)) || round(p); continue; }
@@ -1283,7 +1284,7 @@ function renderNotes() {
       <dt>ZIPs</dt><dd>Every ZIP held or given, with $ or not, also the buildings and PO boxes that have no area of their own on the map.</dd></dl>
     <h3>The map</h3><p>Only the people in the plan, under any option on this page, are on the map and in the tables; other people hold ZIPs today too. Current shows the people of both companies on one map, or of one; the table and a person's numbers always have both. A ZIP that two or more of them hold is dark. A ZIP is white in New when it has no opportunity in this channel and no one there has it (another channel can cover it, or only sales are there), and in Current when no one in the plan holds it, or, with one company chosen, no one of that company in the plan. Land with no ZIP takes the colour of the ZIP beside it, to look at only: it is in no number. Lakes and the largest empty areas stay white, and so does a ZIP with open sales and no open opportunity.</p>
     <p><b>All</b> puts the three channels together. A ZIP has the colour of its biggest change: open in any channel, else shared, else transition, else contested, else uncontested; New is under the choices on this page, Current is the starting list of people and their states, before any choice. A ZIP can be in several channels, so the Total has no ZIP count; a $ is in one channel only, so the $ add up.</p>
-    ${E.HAS_SALES ? '<p><b>Colour by Sales</b> shows, ZIP by ZIP, who among the people on the tab sold there in 2025: one person\'s colour where one sold, light grey where none did, and dark where two or more did (on All, two or more of one channel). These sales have no channel, so it is the same map in Current and in New.</p>' : ''}
+    ${E.HAS_SALES ? '<p><b>Colour by Sales</b> shows, ZIP by ZIP, who among the people on the tab sold there in 2025. On a channel tab, a ZIP has one person\'s colour where one sold there, dark where two or more did, and light grey where none did. On All, it is dark where two or more of one channel sold there; otherwise it has the colour of the one who sold the most, and light grey where none did. These sales have no channel, so the map is the same in Current and in New, except that CRBG or EQH in Current shows that company\'s people only.</p>' : ''}
     <h3>Which channel a $ is in</h3>${RULE_HTML}${NOW.wh.outside > 0.5 ? `<p>Under these choices ${money(NOW.wh.outside)} of wirehouse $ is outside the WH territories: it is with regional, or open.</p>` : ''}
     <h3>Opportunity and sales</h3><p>Opportunity is the ${esc(P.est)} estimate. ${!E.HAS_SALES ? 'This file has no sales by seller: n/a is not 0.</p>' : `Sales are each person's own 2025 sales (${MADE_UP ? '<b>MADE UP, not real sales</b>' : 'actual sales'}, ${esc(P.products || 'products not recorded')}), of every firm type: they have no channel. Sales anyone else made in the same ZIPs are not in the tables.</p>
     <ul><li><b>Current</b>: what they sold in the ZIPs they hold today on the tab.</li><li><b>New</b>: what they sold in the ZIPs they get.</li><li><b>Kept</b>: in the ZIPs that are in both. <b>Gained</b>: in the ones they get and do not hold today. <b>Lost</b>: in the ones they hold today and do not get.</li></ul>
