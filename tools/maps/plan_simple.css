@@ -35,10 +35,15 @@ body.simple .opt { font-size: 13px; padding: 7px 11px; margin-top: 6px; }
 body.simple .legend { border-top: 1px solid var(--line); padding: 7px 16px; color: var(--ink-2); }
 body.simple .legend .end { margin-left: auto; display: inline-flex; gap: 20px; }
 body.simple .legend .link { margin-left: 0; }
+body.simple .sw.edged { box-sizing: border-box; width: 20px; border: 3px solid; background: #4F00CA; box-shadow: 0 0 0 1px rgba(32, 17, 62, .4); }
 body.simple .cmp { height: auto; max-height: 41vh; padding: 8px 8px 0 16px; }
 body.simple .cmp h2 { font-size: 17px; color: var(--violet); }
 body.simple .cmp .tscroll { flex: 0 1 auto; padding-bottom: 0; }
 body.simple .cmp:has(.pp) { max-height: none; padding-bottom: 12px; }
+body.simple #why-lost { padding-bottom: 4px; margin-top: 0; }
+body.simple #moves { flex: 0 1 auto; min-height: 20px; overflow: auto; margin-bottom: 8px; font-size: 12px; }
+body.simple #moves summary { color: var(--violet); cursor: pointer; }
+body.simple .cmp:has(#moves[open]) { max-height: 54vh; }
 body.simple table.pdf { font-size: 12px; margin: 6px 0 0; width: 100%; }
 body.simple table.pdf th,
 body.simple table.pdf td { padding: 4px 2px !important; border: 0; white-space: nowrap; letter-spacing: -0.2px; }
@@ -49,6 +54,7 @@ body.simple table.pdf thead th { background: var(--wash); font-weight: 700; colo
 body.simple table.pdf thead tr.g th { background: #fff; color: var(--violet); text-align: center; border-bottom: 1.5px solid var(--violet); top: 0; }
 body.simple table.pdf thead tr.g th:first-child { border: 0; }
 body.simple table.pdf thead tr.h th { top: 28px; }
+body.simple #moves thead tr.h th { top: 0; }
 body.simple table.pdf tbody tr:nth-child(even) td { background: #F5F5F5; }
 body.simple table.pdf tbody tr:hover td { background: var(--wash-2); }
 body.simple table.pdf .net,
@@ -86,5 +92,5 @@ body.simple .proto { background: #FA9454; color: #20113E; border-radius: 999px; 
   body.simple { display: block; }
   body.simple { height: auto; }
   body.simple .map-wrap { height: 48vh; }
-  body.simple .legend { position: sticky; bottom: 0; z-index: 5; background: #fff; }
+  body.simple .legend { position: sticky; bottom: 0; z-index: 5; background: #fff; column-gap: 10px; }
 }
