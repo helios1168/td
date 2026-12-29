@@ -1597,15 +1597,24 @@ def test_find_on_a_hawaii_or_alaska_zip_or_name_says_it_is_off_the_map_and_point
     """A ZIP of 967, 968, 995 to 999 or 006, 007, 009, the place's name or its two letters: the page says it is off the map and where its $ are, and lights that line, and only that one; the view stays.  A ZIP nobody has is still "not in this file" (the US Virgin Islands' 008 is), Guam's 969 is still found."""
     if not have_geo() or chromium() is None:
         return
-    d = "--dump=({said: document.querySelector('#found').textContent, lit: [...document.querySelectorAll('#offmap [data-off]')].filter((e) => getComputedStyle(e).backgroundColor === 'rgb(250, 148, 84)').map((e) => e.dataset.off), hash: location.hash})"
     line = "is off the map. Its $ are on the “Off the map” line at the bottom of the page."
+    read = "({said: document.querySelector('#found').textContent, lit: [...document.querySelectorAll('#offmap [data-off]')].filter((e) => getComputedStyle(e).backgroundColor === 'rgb(250, 148, 84)').map((e) => e.dataset.off), hash: location.hash})"
+    ask = ("const found = document.querySelector('#found'), i = document.querySelector('#c-find');"
+           " const cancel = () => document.getAnimations().filter((a) => a.effect && a.effect.target && a.effect.target.closest && a.effect.target.closest('#offmap')).forEach((a) => a.cancel());"
+           " const ask = async (q) => { cancel(); found.textContent = ''; i.value = ''; i.value = q; i.dispatchEvent(new Event('change', {bubbles: true})); await new Promise((r) => setTimeout(r, 60)); return " + read + "; };")
+    reset = ("(async () => { history.replaceState(null, '', location.pathname + location.search); window.dispatchEvent(new HashChangeEvent('hashchange'));"
+             " await new Promise((r) => setTimeout(r, 100)); for (let n = 0; n < 100 && document.body.dataset.map !== 'idle'; n++) await new Promise((r) => setTimeout(r, 50)); })()")
+    cases = (("96813", "ZIP 96813 is in Hawaii: Hawaii " + line, ["HI"]), ("99501", "ZIP 99501 is in Alaska: Alaska " + line, ["AK"]), ("hawaii", "Hawaii " + line, ["HI"]), ("AK", "Alaska " + line, ["AK"]), ("00936", "ZIP 00936 is in Puerto Rico: Puerto Rico " + line, ["PR"]), ("puerto rico", "Puerto Rico " + line, ["PR"]),
+             ("00000", "ZIP 00000 is not in this file.", []), ("00802", "ZIP 00802 is not in this file.", []))
+    loop_js = "(async () => { " + ask + " const out = []; for (const q of " + json.dumps([q for q, _, _ in cases]) + ") out.push(await ask(q)); return out; })()"
+    guam_js = "(async () => { await " + reset + "; " + ask + " return await ask('96910'); })()"
+    rest_js = "(async () => { await " + reset + "; " + ask + " await ask('96813'); const second = await ask('99501'), third = await ask('00000'); return [second, third]; })()"
     with built(NAMES) as (_, path):
-        for q, want, lit in (("96813", "ZIP 96813 is in Hawaii: Hawaii " + line, ["HI"]), ("99501", "ZIP 99501 is in Alaska: Alaska " + line, ["AK"]), ("hawaii", "Hawaii " + line, ["HI"]), ("AK", "Alaska " + line, ["AK"]), ("00936", "ZIP 00936 is in Puerto Rico: Puerto Rico " + line, ["PR"]), ("puerto rico", "Puerto Rico " + line, ["PR"]),
-                             ("00000", "ZIP 00000 is not in this file.", []), ("00802", "ZIP 00802 is not in this file.", [])):
-            got, = in_chromium(path, "--hash=tab=WH", FIND(q), d)
-            assert got == {"said": want, "lit": lit, "hash": "#tab=WH"}, (q, got)
-        guam, = in_chromium(path, FIND("96910"), d)
-        second, third = in_chromium(path, FIND("96813"), FIND("99501"), d, FIND("00000"), d)                      # one line lit at a time: the last Find's
+        loop, guam, rest = in_chromium(path + "#tab=WH", "--dump=" + loop_js, "--dump=" + guam_js, "--dump=" + rest_js)
+    assert len(loop) == len(cases), loop
+    for (q, want, lit), got in zip(cases, loop):
+        assert got == {"said": want, "lit": lit, "hash": "#tab=WH"}, (q, got)
+    second, third = rest                                                                                           # one line lit at a time: the last Find's
     assert second["lit"] == ["AK"] and third["lit"] == [], (second, third)
     assert guam["said"].startswith("ZIP 96910, Washington · ") and guam["said"].endswith("It has no area of its own on the map.") and guam["lit"] == [] and "sel=" in guam["hash"], guam
 
@@ -2544,9 +2553,17 @@ def test_a_persons_label_is_on_their_own_zips_or_beside_them_with_a_line_never_o
     import shapely
     wh_ = [("WH", "plan", "Northeast", "c12w"), ("WH", "plan", "Northeast", "compact")]
     views = [(tab, mode, area, "c12w") for tab in ("NATIONAL", "REGIONAL") for mode in ("plan", "compare") for area in ("CA", "NY NJ PA", "NJ", "TX")] + wh_ + wh_
-    steps = [s for tab, mode, area, wh in views for s in (f"--hash=tab={tab}&mode={mode}&area={area.replace(' ', '%20')}&firm=both&wh={wh}", "--sleep=1200", "--dump=window.planTest.labels()")]
+    def batch(part):
+        # wait in the page for each view's labels to be placed; reduced motion skips the camera animation (the page's own prefers-reduced-motion path)
+        spec = [[f"tab={tab}&mode={mode}&area={area.replace(' ', '%20')}&firm=both&wh={wh}", 2 if mode == "compare" else 1] for tab, mode, area, wh in part]
+        return ("--dump=(async () => { const mm = window.matchMedia.bind(window); window.matchMedia = (q) => /prefers-reduced-motion/.test(q) ? {matches: true} : mm(q);"
+                + " const out = []; for (const [h, maps] of " + json.dumps(spec) + ") {"
+                + " const hc = new Promise((r) => window.addEventListener('hashchange', r, {once: true})); location.hash = h; await hc;"
+                + " let busy = false; for (let n = 0; n < 500; n++) { busy = busy || document.body.dataset.map === 'busy';"
+                + " if (busy && document.body.dataset.map === 'idle' && window.planTest.labels().length === maps) break; await new Promise((r) => setTimeout(r, 20)); }"
+                + " if (!busy) throw new Error('the map never drew ' + h); out.push(window.planTest.labels()); } return out; })()")
     with built() as (_, path):
-        p, got = page_data(path), in_chromium(path, *steps[:-6], size="1440x900") + in_chromium(path, *steps[-6:], size="1366x768")
+        p, got = page_data(path), in_chromium(path, batch(views[:-2]), size="1440x900")[0] + in_chromium(path, batch(views[-2:]), size="1366x768")[0]
     owns = node_engine(f"['c12w', 'compact'].map((wh) => E.run({{...{DEFAULTS}, wh}}).own.map((a) => [...a]))", page=p)
     if owns is None:
         return
