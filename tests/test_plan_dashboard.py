@@ -36,6 +36,8 @@ import subprocess
 import sys
 import tempfile
 
+import numpy as np
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
@@ -978,6 +980,39 @@ those designed dec hold this page can differ mostly because in zips s here recor
 smaller cover many states have
 """.split())      # the last lines: the words of the WH plans' descriptions, and the decisions' and open items', plain English
 CODE_TOKENS = {"b", "bprime", "c", "njn", "njr", "w"}                  # the option codes' letters (B, B', C, NJN, NJR, b12w, c12w): named, not a pattern that lets any short word through
+
+
+def test_the_two_people_of_a_transfer_wear_colours_far_enough_apart():
+    """Owner, 2026-12-29 (Changes: a ZIP in its New owner's colour, outlined in the colour of who holds it today): in New Jersey, regional, the two were olive and teal.  The transfers are the page's engine's, under the suggested choices, every single
+    option and California's with Texas': one person of the plan holds a ZIP today that another owns in New.  Every pair is at least APART in OKLab on each channel; `transfers` (Python, any set of choices) has the same pairs; and no more
+    people who coincide or touch wear one colour than look.colouring alone leaves, of the plan or of all."""
+    if not have_geo():
+        return
+    far = lambda a, b: float(np.linalg.norm(pdash.oklab(a) - pdash.oklab(b)))
+    assert np.allclose([pdash.oklab(c) for c in ("#FFFFFF", "#FF0000", "#0000FF")], [[1, 0, 0], [0.62796, 0.22486, 0.12585], [0.45201, -0.03246, -0.31153]], atol=2e-4), "OKLab's own values of white, red and blue"
+    assert far("#6B8E23", "#008368") < 0.12 < pdash.APART == 0.2, "olive on teal, the pair that was hard to see, is under the floor"
+    plain, colouring = [], pdash.look.colouring
+    pdash.look.colouring = lambda ids, near, palette: plain.append((near, colouring(ids, near, palette))) or dict(plain[-1][1])
+    try:
+        page = pdash.payload(geo_(), RUN)
+    finally:
+        pdash.look.colouring = colouring
+    plan = set(pdash.for_sharing(page)["inPlan"])
+    got = node_engine("""(() => { const D = %s, ids = (g) => P.groups.find((x) => x.id === g).options.filter((o) => !o.off).map((o) => o.id), plan = new Set(%s);
+      const sets = [...P.groups.flatMap((g) => ids(g.id).map((o) => ({...D, [g.id]: o}))), ...ids('ca').flatMap((ca) => ids('tx').map((tx) => ({...D, ca, tx})))].map((c) => E.run(c));
+      return P.channels.map((_, ci) => { const H = E.holdersOf('both', ci), out = new Set();
+        for (const r of sets) for (let z = 0; z < P.zips.length; z++) { const o = r.own[ci][z]; if (o >= 0) for (const k of H[z] || []) if (k !== o && plan.has(k)) out.add(Math.min(k, o) + ' ' + Math.max(k, o)); }
+        return [...out].map((s) => s.split(' ').map(Number)); }); })()""" % (DEFAULTS, json.dumps(sorted(plan))), page=page)
+    if got is None:
+        return
+    for ci, c in enumerate(pdash.CHANNELS):
+        pairs, col, (near, was) = {tuple(p) for p in got[ci]}, page["colour"][c], plain[ci]
+        assert len(pairs) > 5
+        close = {(page["keys"][a], page["keys"][b], col[a], col[b], round(far(col[a], col[b]), 3)) for a, b in pairs if far(col[a], col[b]) < pdash.APART}
+        assert not close, (c, close)
+        assert pairs == pdash.transfers(page, c, plan), (c, pairs ^ pdash.transfers(page, c, plan))
+        alike = lambda of: [sum(of[a] == of[b] for a in who for b in near[a] & who) for who in (plan & set(near), set(near))]
+        assert all(x <= y for x, y in zip(alike(col), alike(was))) and set(col) <= {*pdash.PLAN_COLOURS, "#9A9A9A"}, (c, alike(col), alike(was))
 
 
 def test_no_name_is_in_a_committed_file_only_key_placeholders():

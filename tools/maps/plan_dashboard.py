@@ -31,6 +31,7 @@ import argparse
 import collections
 import csv
 import gzip
+import itertools
 import os
 import re
 import sys
@@ -62,6 +63,9 @@ TARGET, BAND, WH_SETTLED, NATIONAL_TARGET = 1.25e9, 0.15, 1.0e9, 11   # per pers
 MAX_BYTES = dash.MAX_BYTES
 # One colour per person: the brand's data colours without the two oranges (open is orange: dashboard.py's Open class, #EC602F), alike hues apart in the list.
 PLAN_COLOURS = ["#4F00CA", "#42ACF6", "#008368", "#C053EF", "#4CD6BB", "#3562FF", "#D6336C", "#6B8E23", "#0B6E99", "#7A4B2A"]
+# The least OKLab distance between the two people of a transfer: Changes outlines a ZIP in the colour of who holds it today, on its New owner's.  The palette's 45 pairs are 0.11 to 0.48 apart; the ten under 0.2 (olive on teal 0.11,
+# teal on steel 0.12, blue on violet 0.17, mint on sky 0.17) are the ones a thin outline is lost on.  OKLab, not CIEDE2000, which has teal on steel (28) clearer than mint on teal (25): a thin line is seen by its lightness.
+APART = 0.2
 OPEN_CHAR, NONE_CHAR = "~", "-"                           # a ledger's OPEN, a ZIP the ledger does not hold
 
 # The choices (owner, 2026-12-09, #153/#154: "instead of the 'R' codes lets use last names"): id, label, default, then (option id, short name, plain words, the old code, ledger kind).
@@ -465,10 +469,46 @@ def core(folder, state_ids, shaped=None, results=None, sales=None, zip_sales=Non
         "groups": groups, "sets": [list(t) for t in sets], "rule5": RULE}
 
 
+def oklab(colour):
+    """OKLab (L, a, b) of a "#RRGGBB" colour."""
+    c = np.array([int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)])
+    c = np.where(c > 0.04045, ((c + 0.055) / 1.055) ** 2.4, c / 12.92)
+    lms = np.cbrt(np.array([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566], [0.0883024619, 0.2817188376, 0.6299787005]]) @ c)
+    return np.array([[0.2104542553, 0.7936177850, -0.0040720468], [1.9779984951, -2.4285922050, 0.4505937099], [0.0259040371, 0.7827717662, -0.8086757660]]) @ lms
+
+
+def transfers(data, c, plan):
+    """{(a, b)}, two key indices, the lower first: under some set of choices one of them, of `plan`, holds today in channel `c` a ZIP that the other owns in New.  The owner by the steps of plan_dashboard.js's `run`."""
+    sets = [*map(set, data["sets"]), set()]                # sets[-1]: nobody
+    choices = [[o for o in g["options"] if "off" not in o] for g in data["groups"] if any(c in {**o["replace"], **o["add"]} for o in g["options"])]
+    split = [o for opts in choices for o in opts if c in o.get("t", ())]
+    today, out = 2 + len(FIRMS), set()
+    rows = {r: plan & set().union(*(sets[h] for h in r[2:today]))                             # {what decides a ZIP's owner and holders: the holders}, so ZIPs alike are looked at once
+            for r in set(zip(data["zst"], data["held"], *(data["today"][f][c] for f in FIRMS), *(o["t"][c] for o in split))) if r[0] >= 0}
+    for pick in itertools.product(*choices):
+        at = collections.defaultdict(set)                  # state -> the people assigned
+        for o in ({"replace": {}, "add": {c: [(k, sts) for k, role, sts in data["base"] if role == c]}}, *pick):
+            gone = o["replace"].get(c, ())
+            for s in list(at) if gone == "all" else gone:
+                at.pop(s, None)
+            for k, sts in o["add"].get(c, ()):
+                for s in sts:
+                    at[s].add(k)
+        ledgers, on = [(i, o) for i, o in enumerate(split, today) if any(o is p for p in pick)], set().union(*at.values())
+        for r, holders in rows.items():
+            s = r[0]
+            i, o = next(((i, o) for i, o in ledgers if r[i] != NONE_CHAR or s in o["dom"]), (0, None))
+            own = (on & {o["people"][int(r[i], 36)]} if r[i] not in (OPEN_CHAR, NONE_CHAR) else ()) if o else at[s] if len(at[s]) == 1 else at[s] & sets[r[1]]
+            if len(own) == 1:                              # else open, or shared
+                out.update((min(a, b), max(a, b)) for b in own for a in holders - own)
+    return out
+
+
 def colours(geo, data):
-    """{channel: [colour per key]}: people who coincide or touch (by the states they are assigned in any option, or hold today) wear different colours
-    as far as PLAN_COLOURS goes (look.colouring); a key with no place in the channel gets grey (it may still be picked on another tab)."""
-    index = {s["id"]: i for i, s in enumerate(data["states"])}
+    """{channel: [colour per key]}: the two people of a transfer (`transfers`) wear colours at least APART, and people who coincide or touch (by the states they are assigned in any option, or hold today) different ones,
+    as far as PLAN_COLOURS goes: look.colouring for the latter, then one person's colour at a time, the change that helps most; a key with no place in the channel gets grey (it may still be picked on another tab)."""
+    alike = {(a, b) for a in PLAN_COLOURS for b in PLAN_COLOURS if np.linalg.norm(oklab(a) - oklab(b)) < APART}
+    plan, index = set(for_sharing(data)["inPlan"]), {s["id"]: i for i, s in enumerate(data["states"])}
     adj = collections.defaultdict(set)
     for a, b in sm.state_adjacency(geo.states):
         adj[index[a]].add(index[b])
@@ -489,7 +529,16 @@ def colours(geo, data):
                         where[k].add(data["zst"][z])
         reach = {k: set(ss).union(*(adj[s] for s in ss)) for k, ss in where.items()}
         near = {k: {j for j, t in where.items() if j != k and reach[k] & t} for k in where}
-        col = look.colouring(dict.fromkeys(sorted(near)), near, PLAN_COLOURS)
+        col, pairs = look.colouring(dict.fromkeys(sorted(near)), near, PLAN_COLOURS), transfers(data, c, plan)
+        same = lambda col: [sum(col[k] == col[j] for k in who for j in near[k] & who) for who in (plan & near.keys(), near.keys())]
+        most = same(col)                                   # neighbours of one colour, of the plan (the simple page shows no one else) and of all: no more than without the transfers
+        bad = lambda col: (sum((col[a], col[b]) in alike for a, b in pairs), *(max(0, n - m) for n, m in zip(same(col), most)))
+        while any(now := bad(col)):
+            used = collections.Counter(col.values())
+            then, _, i, k = min((bad({**col, k: x}), used[x], i, k) for k in col for i, x in enumerate(PLAN_COLOURS))
+            if then >= now:
+                break
+            col[k] = PLAN_COLOURS[i]
         out[c] = [col.get(k, "#9A9A9A") for k in range(len(data["keys"]))]
     return out
 
