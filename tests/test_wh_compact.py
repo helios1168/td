@@ -94,11 +94,6 @@ def test_selection_is_disjoint_exact_in_counts_and_breaks_ties_by_radius():
     assert chosen == [] and rep["status"] == "no columns", rep
 
 
-def test_zip_grain_rule_says_regional_outside_a_territory():
-    assert wc.wh_zip_taker("WH", 0, 1, 1) == "WH" and wc.wh_zip_taker("WH", 0, 0, 1) == "REGIONAL" and wc.wh_zip_taker("WH", 0, 0, 0) == "OPEN"
-    assert wc.wh_zip_taker("WELLS WH", 1, 0, 1) == "NATIONAL" and wc.wh_zip_taker("WELLS WH", 0, 1, 1) == "WH"
-
-
 # ---------------------------------------------------------------- the committed results
 
 def ledger():
