@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 
 from tests import test_dashboard as page_
 
@@ -58,3 +59,19 @@ def test_a_map_that_fails_while_the_picture_is_taken_is_an_error():
     for busy in (0, 700):
         code, out, _, left = shot(f"--eval=setInterval(() => {{ const end = performance.now() + {busy}; while (performance.now() < end); document.body.dataset.map = 'failed'; }}, 200)", png="a.png")
         assert code == 1 and "the map did not start" in out and "a.png" in out and "TIMED OUT" not in out and not left, (busy, code, out, left)
+
+
+def test_a_large_output_is_whole_when_its_reader_is_slow_and_the_exit_code_is_the_same():
+    """8 MB of a `dump:` through a pipe whose reader stops for 3 s after the first of it: all of it and the lines after it are there, with exit 0, and exit 1 when a later step is an error."""
+    if page_.chromium() is None:
+        return
+    node, script = page_.chromium()
+    for more, code, last in (([], 0, "requests not local: []"), (["--eval=nothing.here"], 1, "ERROR: ReferenceError")):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "page.html"), "w") as f:
+                f.write(PAGE)
+            p = subprocess.Popen([node, script, os.path.join(d, "page.html"), "-", "--size=800x600", "--dump='x'.repeat(8e6)", *more], cwd=d, stdout=subprocess.PIPE, text=True, env={**os.environ, "TMPDIR": d})
+            out = p.stdout.read(1)
+            time.sleep(3)
+            out += p.stdout.read()
+            assert p.wait(60) == code and out.startswith('dump: "' + "x" * 8_000_000 + '"\n') and out.splitlines()[1].startswith(last), (more, p.returncode, len(out), out[-200:])

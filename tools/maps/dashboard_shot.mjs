@@ -121,4 +121,4 @@ try {
   proc.removeAllListeners('exit').kill('SIGKILL');
   await once(proc, 'exit');
 }
-process.exit(code);
+process.stdout.write('', () => process.exit(code));       // once a pipe has taken all that was written: exit() drops the rest
