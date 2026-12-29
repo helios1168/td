@@ -2090,8 +2090,10 @@ def test_the_impact_of_a_choice_ties_to_the_footer_and_the_tables_differences_fo
     """Owner, 2026-12-09: an "Impact of this choice" panel in every tab: per channel the $ moved, the people, the in-band change and the open change; per person their role before and after and $ in each channel.
     The tie: the panel's $ per channel is the table's (what the people own + what is shared, not yet split) less the default's, its open change is the footer's, and together they add up to 0; for Texas
     national (R105 regional -> national, the national count 10 -> 11, TX bank $ becomes open) and for CA-4N-SWAP (R47 national -> regional, R108 regional -> national) and both at once.
-    The engine's ties run under the WH plans c12w (12 territories, California one) and compact (11, partial coverage: part of the WH $ goes to regional), the page's under the default (c12w)."""
-    if not have_run():
+    The engine's ties run under the WH plans c12w (12 territories, California one) and compact (11, partial coverage: part of the WH $ goes to regional), the page's under the default (c12w).  LINK (Texas national:
+    R105 regional now, national in the plan): from All, or from the WH tab, the person link in the impact panel goes to a tab where R105 has a place (as the bottom table's rows and Find do), with
+    the selection kept and the card open; before, All dropped the selection silently."""
+    if not have_geo() or chromium() is None:
         return
     def ties(wh):
         """The engine's impact numbers for each change, the WH plan `wh` pinned in the defaults and in the changed runs."""
@@ -2125,12 +2127,16 @@ def test_the_impact_of_a_choice_ties_to_the_footer_and_the_tables_differences_fo
     d = ("--dump=({blocks: [...document.querySelectorAll('#impact-body table.imp:not(.people)')].map((t) => ({id: t.dataset.block, ch: [...t.querySelectorAll('tr[data-ch]')].map((r) => [r.dataset.ch, +r.dataset.d]), open: +t.querySelector('tr[data-open]').dataset.d,"
          " openAfter: t.querySelector('tr[data-open] td:nth-child(3)').textContent})), people: [...document.querySelectorAll('#impact-body table.people tbody tr')].map((r) => [r.dataset.k, r.children[1].textContent.replace(/\\s+/g, ' ').trim()]),"
          " foot: document.querySelector('#foot').textContent.replace(/\\s+/g, ' '), sum: document.querySelector('#impact-sum').textContent, isOpen: document.querySelector('#impact').open,"
-         " movers: document.querySelector('#movers').textContent.replace(/\\s+/g, ' ')})")
+         " movers: document.querySelector('#movers').textContent.replace(/\\s+/g, ' '), hash: location.hash, side: document.querySelector('#side-body').textContent.replace(/\\s+/g, ' '),"
+         " sel: document.querySelector('#side-body .close') !== null, link: document.querySelector('#impact-body table.people tr[data-k=R105] .who')?.dataset.go})")
     sleep = "--sleep=1500"
+    link = "#impact-body table.people tr[data-k=R105] .who"
     with tempfile.TemporaryDirectory() as tmp:
         path = build_plan(tmp, NAMES)                                                                  # the repo's results: B' is built there
-        none, txp, swp, bothp, tab_wh, tab_all = in_chromium(path, "--hash=tab=NATIONAL", sleep, d, "--hash=tx=national", d, "--hash=ca=Bprime&tab=REGIONAL", d, "--hash=tx=national&ca=Bprime", d,
-                                                               "--hash=tx=national&tab=WH", d, "--hash=tx=national&tab=ALL", d)
+        none, swp, bothp, tab_all, all_, tab_wh, wh, txp, nat = in_chromium(
+            path, "--hash=tab=NATIONAL", sleep, d, "--hash=ca=Bprime&tab=REGIONAL", d, "--hash=tx=national&ca=Bprime", d,
+            "--hash=tx=national&tab=ALL", d, CLICK(link), d, "--hash=tx=national&tab=WH", d, CLICK(link), d,
+            "--hash=tx=national", d, "--hash=tx=national&tab=NATIONAL", CLICK(link), d)
     assert not none["blocks"] and "none, all suggested" in none["sum"] and not none["isOpen"], none["sum"]
     for page_, want in ((txp, tx), (swp, swap), (tab_wh, tx), (tab_all, tx)):
         b = page_["blocks"][0]
@@ -2143,6 +2149,11 @@ def test_the_impact_of_a_choice_ties_to_the_footer_and_the_tables_differences_fo
     assert all(abs(c[1] - w[1]) < 0.01 for c, w in zip(bothp["blocks"][0]["ch"], both["ch"])), "the 'all together' block is the default against all the choices"
     for m in ("R105", "R47", "R108", "NEW-N", "R36", "NEW-4", "NEW-5"):
         assert m in none["movers"], (m, none["movers"])                                          # the note lists who changes channel (or role) under which choice
+    # the person link in the panel (REVIEWER): R105 from All and from a tab they have no place on
+    for got, tab in ((all_, "NATIONAL"), (wh, "NATIONAL"), (nat, None)):
+        assert got["sel"] and "sel=R105" in got["hash"] and (tab is None or f"tab={tab}" in got["hash"] or tab == "NATIONAL" and "tab=" not in got["hash"]), got
+        assert "R105" in got["side"], got["side"]
+    assert "tab=ALL" not in all_["hash"] and "tab=WH" not in wh["hash"], (all_["hash"], wh["hash"])
 
 
 OLD_WH = ["b12w", "b12", "a12", "b10"]
@@ -2482,21 +2493,6 @@ def test_a_wh_plan_id_found_under_two_dates_stops_the_build():
 
 
 CLICK = lambda sel_: f"--eval=document.querySelector({json.dumps(sel_)}).click()"
-
-
-def test_an_impact_panel_person_link_opens_their_card_from_all_and_from_a_tab_they_have_no_place_on():
-    """Texas national: R105 (regional now, national in the plan).  From All, or from the WH tab, the person link in the impact panel goes to a tab where R105 has a place (as the bottom table's rows and Find do),
-    with the selection kept and the card open; before, All dropped the selection silently."""
-    if not have_geo() or chromium() is None:
-        return
-    d = "--dump=({hash: location.hash, side: document.querySelector('#side-body').textContent.replace(/\\s+/g, ' '), sel: document.querySelector('#side-body .close') !== null, link: document.querySelector('#impact-body table.people tr[data-k=R105] .who')?.dataset.go})"
-    link = "#impact-body table.people tr[data-k=R105] .who"
-    with built(NAMES) as (_, path):
-        all_, wh, nat = in_chromium(path, "--hash=tx=national&tab=ALL", CLICK(link), d, "--hash=tx=national&tab=WH", CLICK(link), d, "--hash=tx=national&tab=NATIONAL", CLICK(link), d)
-    for got, tab in ((all_, "NATIONAL"), (wh, "NATIONAL"), (nat, None)):
-        assert got["sel"] and "sel=R105" in got["hash"] and (tab is None or f"tab={tab}" in got["hash"] or tab == "NATIONAL" and "tab=" not in got["hash"]), got
-        assert "R105" in got["side"], got["side"]
-    assert "tab=ALL" not in all_["hash"] and "tab=WH" not in wh["hash"], (all_["hash"], wh["hash"])
 
 
 def test_changes_only_hover_keeps_the_area_block_of_the_labels():
