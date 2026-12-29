@@ -94,6 +94,35 @@ def test_after(): print("SKIP  a line of its own")
             assert f"{word} {i}\n" * 40 + f"PASS  {name}.py::test_{i}  (" in ran and ran.count(f"{word} {i}\n") == 40, (name, i)
 
 
+def test_a_test_that_never_ends_is_a_failure_and_the_run_goes_on():
+    """With a limit of 3 s: a test that hangs with a child in a session of its own, one deaf to the Ctrl-C, and a process that does not exit after its last test are each a FAIL that names
+    them, with where they hung; the other tests of their files run, in another process; nothing is left running."""
+    hang = """import signal, subprocess, sys, threading
+def child():
+    p = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGINT, signal.SIG_IGN); print(1, flush=True); time.sleep(100)"],
+                         stdout=subprocess.PIPE, start_new_session=True)
+    p.stdout.readline(); span(f"{p.pid}", 0); span(f"{os.getpid()}", 0)
+def test_hangs(): child(); time.sleep(100)
+def test_deaf(): signal.signal(signal.SIGINT, signal.SIG_IGN); child(); time.sleep(100)
+def test_one(): pass
+def test_two(): pass
+"""
+    stays = "import threading\ndef test_stays(): span(f'{os.getpid()}', 0); threading.Thread(target=time.sleep, args=(100,)).start()\n"
+    with tempfile.TemporaryDirectory() as d:
+        p = runner(d, {"test_hang.py": hang, "test_stays.py": stays, "test_c.py": "def test_c(): span('c', 1)\n"}, "-j", "3", LIMIT=3.0, GRACE=1.0)
+        try:
+            out = p.communicate(timeout=60)[0]
+        finally:
+            p.kill()
+        pids = [n for n in os.listdir(os.path.join(d, "log")) if n != "c"]
+    alive = subprocess.run(["ps", "-o", "pid=,command=", "-p", ",".join(pids)], capture_output=True, text=True).stdout
+    assert p.returncode == 1 and "\n4 passed, 3 failed, 0 skipped\nfailures:\n" in out and len(pids) == 5 and not alive, (out, pids, alive)
+    assert set(out.split("failures:\n")[1].split()) == {"test_hang.py::test_hangs", "test_hang.py::test_deaf", "test_stays.py::(exit)"}, out
+    for name in ("test_hang.py::test_hangs", "test_hang.py::test_deaf", "test_stays.py::(exit)"):
+        assert re.search(rf"^it did not end in 3 s: its process was ended\nFAIL  {re.escape(name)}  \([3-9]\.\ds\)$", out, re.M), (name, out)
+    assert "in test_hangs\n" in out, out
+
+
 def test_a_ctrl_c_or_a_kill_ends_every_worker_and_what_it_started():
     """Two tests at once, each with a child in a session of its own that ignores the Ctrl-C, one of them deaf to it too: SIGINT or SIGTERM to the runner ends all of them, and the runner
     with an error.  The workers take a Ctrl-C also when the run was started in the background, where SIGINT is ignored."""

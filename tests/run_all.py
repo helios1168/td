@@ -13,7 +13,9 @@ Run from the repo root:
 
 Files run beside each other, each in a process of its own (never two files in one: HiGHS's
 thread pool is the process's, AGENTS.md trap 18), the longest first by the last run's seconds; a
-file with much left gets more processes.  A test's output is printed whole when it ends.
+file with much left gets more processes.  A test's output is printed whole when it ends.  One that
+does not end in LIMIT seconds is a FAIL: its process and what it started are ended, and the rest of
+its file runs in a new one (with -j 1 there is no limit).
 
 Exit status is nonzero if any test fails.  Also works under `pytest tests`.
 """
@@ -30,6 +32,7 @@ JOBS = 14                           # processes at once (-j N): of 18 cores, som
 BROWSERS = 8                        # of them on tests that drive Chromium: with the GPU 8 took 10.4 s for what 1 did in 8.2 s
 ALONE: dict = {}                    # {"file::test": why}: run at the end with nothing beside them
 JOIN = 30.0                         # s of work left for each: under it a file gets no further process
+LIMIT = 600.0                       # s for one test, and for a process to end after its last: the slowest took 152 s on a busy machine
 GRACE = 10.0                        # s a stopped test has to end what it started
 SECONDS = os.path.join(tempfile.gettempdir(), "td_test_seconds.json")   # the last run's, for all worktrees
 
@@ -69,7 +72,7 @@ def _work(path, todo, done):
     for fd in (todo, done):
         os.set_inheritable(fd, False)
     tests = _tests(_load(path))
-    with os.fdopen(todo) as names, os.fdopen(done, "w") as out:
+    with os.fdopen(todo) as names, os.fdopen(done, "w", closefd=False) as out:      # open until the process has ended: the runner waits for that
         for name in map(str.strip, names):
             os.lseek(1, 0, os.SEEK_SET)
             os.ftruncate(1, 0)
@@ -124,26 +127,33 @@ def _in_processes(todo, seconds, jobs, results):
                 feed(live[-1])
             if not live:
                 return
-            for out in select.select([w.out for w in live], [], [])[0]:
-                w = next(w for w in live if w.out is out)
-                line, name = out.readline(), w.name
+            oldest = min(live, key=lambda w: w.t0)
+            ready = select.select([w.out for w in live], [], [], max(0.0, oldest.t0 + LIMIT - time.time()))[0]
+            late = not ready
+            for w in [w for w in live if w.out in ready] or [oldest]:
+                if late:
+                    _stop([w.proc])
+                line, name = "" if late else w.out.readline(), w.name
                 said = os.pread(w.log.fileno(), os.fstat(w.log.fileno()).st_size, 0).decode(errors="replace")
                 if line.endswith("\n"):
                     print(said, end="", flush=True)
                     results.append((full(w.group, name), *json.loads(line)))
                     feed(w)
                     continue
-                code = w.proc.wait()                           # it ended: told to, or in a test
-                live.remove(w)
                 with contextlib.suppress(ProcessLookupError, PermissionError):
                     os.killpg(w.proc.pid, signal.SIGKILL)      # what its tests left running
-                if name or code:                               # (it can also die on its way out, after its tests)
+                code = w.proc.wait()                           # it ended: told to, or in a test
+                live.remove(w)
+                if name or code or late:                       # (it can also die, or hang, on its way out, after its tests)
                     name = name or "(exit)"
-                    said += f"its process died: {signal.Signals(-code).name if code < 0 else f'exit code {code}'}\n"
+                    said += f"it did not end in {LIMIT:g} s: its process was ended\n" if late else \
+                        f"its process died: {signal.Signals(-code).name if code < 0 else f'exit code {code}'}\n"
                     results.append((full(w.group, name), time.time() - w.t0, said))
                     print(f"{said}FAIL  {full(w.group, name)}  ({results[-1][1]:.1f}s)", flush=True)
     finally:
         if live:
+            for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+                signal.signal(s, signal.SIG_IGN)
             _stop([w.proc for w in live])
 
 
@@ -161,8 +171,6 @@ def _under(pids):
 def _stop(procs):
     """End the workers and all they started, also in sessions of their own: a Ctrl-C, so that a test's
     `finally` ends what it started, and after GRACE a kill."""
-    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        signal.signal(s, signal.SIG_IGN)
     seen, end = _under(p.pid for p in procs), time.time() + GRACE
     for p in procs:
         with contextlib.suppress(ProcessLookupError, PermissionError):
