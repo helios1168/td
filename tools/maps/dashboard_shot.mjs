@@ -34,9 +34,11 @@ const [file, hash = ''] = page.split('#');
 const url = (/^[a-z]+:\/\//.test(file) ? file : pathToFileURL(resolve(file)).href) + (hash ? '#' + hash : '');
 const [W, H] = (steps.find((a) => a.startsWith('--size=')) || '--size=1920x1080').slice(7).split('x').map(Number);
 const profile = mkdtempSync(join(tmpdir(), 'td-shot-'));
+// On a Mac the GPU draws the map: the software renderer, used elsewhere, takes about 13 cores for one browser.  No fallback: a map that does not start is said below, with the renderer asked for.
+const GL = process.platform === 'darwin' ? ['--use-angle=metal'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 // port 0: the browser takes a free port and writes it to its profile folder, so two at once never share one; the pipe is not read: the
 // browser ends by itself when it closes, however this script ended (a kill -9 included)
-const proc = spawn(exe, ['--headless', '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--remote-debugging-port=0', '--remote-debugging-pipe',
+const proc = spawn(exe, ['--headless', '--no-sandbox', ...GL, '--remote-debugging-port=0', '--remote-debugging-pipe',
   `--user-data-dir=${profile}`, `--window-size=${W},${H}`, '--hide-scrollbars', 'about:blank'], {stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe']});
 proc.on('exit', (c, s) => { console.log('ERROR: the browser ended:', s || c); process.exit(1); });          // by itself: its own end below is not waited for
 // In the page, before its scripts: keep the maps it makes and whether each is at rest (it drew all it was asked to, and no camera moves).  The page's own mark is not
@@ -94,6 +96,7 @@ try {
     } else continue;
     await drawn();
   }
+  if (await run('document.body.dataset.map') === 'failed') { code = 1; console.log(`the map did not start (renderer asked for: ${GL.join(' ')})`); }
   if (png !== '-') await sleep(400);
   if (png !== '-') { writeFileSync(png, Buffer.from((await S('Page.captureScreenshot', {format: 'png'})).data, 'base64')); console.log('wrote', resolve(png)); }
   const outside = requests.filter((u) => !/^(file|blob|data|about):/.test(u));
