@@ -2445,3 +2445,28 @@ Session readings, not the owner's words (they replace the 2026-12-23 readings on
 Owner, 2026-12-28: "why do the zips look off up close? there are gaps between neighboring zips for some reason. Use the cartographic geographic boundaries and fill in each zip with its appropriate color."
 
 - **Display shapes are 2020 cartographic, by the owner's instruction** (the Census publishes the ZCTA cartographic file for 2020 only; its CONUS codes are those of the 2025 file). The 2025 rule of `AGENTS.md` trap 22 holds for everything measured: contiguity, area, dollars and a ZIP's state still come from the 2025 shapes. This replaces the 2026-12-23 reading "White land on the simple page's map": no state land is white for having no ZIP, on either page; the sea and the Great Lakes are not in the state file.
+
+### 2026-12-29: a ZIP with no state gets its state in 04 (tools/snowflake/04_assigned_coverage.sql, 08_seat_fit.sql, tools/maps/scenario_maps.py, dashboard.js, #156)
+
+Owner, 2026-12-23: "lets fix those zips now"; 2026-12-29, asked "Should I fix the no-state ZIPs at the source? ... It needs one more -All run from you": "yes".
+
+- **The rule, in one place (04, step 3a):** a main-map cell with no state takes the one state the other cells of its ZIP name (either estimate), else, when no cell of the ZIP names one, the one state the territories have for the ZIP (either source, every channel). None, or two, stays blank. A state a cell names is never changed. 07, 08 and 09 read what 04 makes and 07's attribution is as it was. This replaces "Only `plan.html` has this" of 2026-12-23 for every run made from now on; the WH designs stay on their old data.
+- **It is the plan pages' rule:** on the 2026-12-08 run the two agree on every ZIP, and `plan.html` and `wifi_scenarios.html` built on that run's CSVs with the new states are byte for byte the same as before. The pages read WH and FI territories only and 04 every channel: the IFA layout of 2026-12-15 has the same state for all 42,411 ZIPs both have.
+- **Not in it:** a Hawaii, Alaska or Puerto Rico ZIP whose cell names CA, WA or FL keeps that state, a separate question to the owner. Such a rule goes first in the `COALESCE` of step 3a.
+- **Hawaii and Puerto Rico are now a state of 07** (one ZIP each, 96804 and 00936, that named none). They stay OPEN when the sheet assigns nobody there. The run cannot show that: 07 lists only the assigned states that have a cell, and the sheet has slots for all 50 states, Hawaii too. If someone has Hawaii, the $46.1M becomes theirs and `gap_person.csv` says HI.
+- **08 makes no seat of Hawaii, Alaska or Puerto Rico** (session rule: who covers them is not decided). Without it HI and PR would be two new open seats that no neighbour borders. The seats are the ones they were; seven of nine (six of eight in CA1_R105R) have a little more $ (Alabama $18.2M the most), so ranks and the seat plan can move.
+- **Words:** the PDF's fill page and `dashboard.html` say "no CONUS state" where they said "no state", as the $ left there are Hawaii's and Puerto Rico's.
+
+07, 08 and 09 run in DuckDB on the 2026-12-08 run's CSVs (keys for names; the rebuild without the rule gives the run's `gap_cell`, `gap_person` and `gap_summary` back row for row, to the cent), $MM before -> after:
+
+| | OPEN | NATIONAL | WH | REGIONAL | cells with no state |
+|---|---|---|---|---|---|
+| CA1_R105N and CA2_R105N, CRBG | 5,217.6 -> 4,896.1 | 8,954.2 -> 8,997.5 | 3,660.0 -> 3,811.4 | 30,394.3 -> 30,521.1 | 401.1 -> 0 |
+| CA1_R105N and CA2_R105N, EQH | 5,146.9 -> 4,863.5 | 8,947.8 -> 8,978.1 | 3,640.8 -> 3,797.2 | 30,346.0 -> 30,442.7 | 363.8 -> 0 |
+| CA1_R105R, CRBG | 4,370.4 -> 4,041.5 | 8,954.2 -> 8,997.5 | 3,660.0 -> 3,811.4 | 31,241.6 -> 31,375.6 | 401.1 -> 0 |
+| CA1_R105R, EQH | 4,305.8 -> 4,015.4 | 8,947.8 -> 8,978.1 | 3,640.8 -> 3,797.2 | 31,187.0 -> 31,290.8 | 363.8 -> 0 |
+
+- Nobody loses a dollar. The most, CRBG: R131 685.5 -> 824.0 (WH, New York), R113 1,316.7 -> 1,359.7 (national), R125 1,068.7 -> 1,094.9, R33 781.9 -> 808.0, R72 266.1 -> 279.0.
+- 09's check `ZIP X LAYOUT CHANNEL WITH TWO RESOLVED VALUES ACROSS SOURCES` goes from 8, 8 and 9 (CA1_R105N, CA2_R105N, CA1_R105R) to 2 each: 96825 (Hawaii, its cell says CA) and 00917 (Puerto Rico, FL). It stays above 0 until that question is answered.
+- The run is older than R13's leaving the shortlist (2026-12-09), so the owner's next run differs by that too.
+- Tests: `sh 04_assigned_coverage_test.sh` (a run of its own for the states, worked by hand, six mutations; the TIE row now compares with the cells before step 3a, so it covers that join), `sh 08_seat_fit_test.sh` (an OPEN cell in HI, AK and PR, one mutation), `tests/test_scenario_maps.py`. Not run in Snowflake.

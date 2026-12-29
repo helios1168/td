@@ -27,6 +27,10 @@ use schema lr_strategy;
 --  TD_MAP_CELL        the main map's cells: EST_SOURCE, ZIP_CODE, STATE, DIST_CH, NEW_DIST, CHANNEL, NEW_TERR_CHANNEL,
 --                     FIT_CHANNEL, MM_OPP, N_HOLDERS,
 --                     HOLDER_STATUS: KEPT IN ROLE, KEPT OUT OF ROLE, NOT KEPT (OPEN), NO HOLDER TODAY.  No names.
+--                     STATE is the union's.  A cell with none (a building, a PO box) takes the one state the other cells of its ZIP name, else the one
+--                     the territories have for the ZIP, either source.  None, or two, stays NULL, and a state the union names is never changed (owner,
+--                     2026-12-23: "lets fix those zips now", and 2026-12-29, "yes" to doing it here).  So a Hawaii, Alaska or Puerto Rico ZIP whose
+--                     cell names CA, WA or FL keeps that state.
 --  TD_MAP_WHOLESALER  one row per wholesaler x EST_SOURCE: KEPT, ROLE, ASSIGNED_STATES, N_ZIPS, N_ZIPS_IN_ROLE, STATES, the
 --                     opportunity of their pieces OPP_MAIN = OPP_IN_ROLE + OPP_OUT_OF_ROLE, OPP_OVERLAP (in role, on in-role
 --                     pieces whose ZIP has N_ROLE_HOLDERS 2 or more), OPP_IN_ASSIGNED_STATES (NULL when none).  On the wholesaler's
@@ -78,8 +82,8 @@ FROM (SELECT source, LPAD(LEFT(TRIM(zip_code), 5), 5, '0') AS zip_code, COALESCE
 WHERE nm IS NOT NULL AND source IS NOT NULL
 GROUP BY source, zip_code, ch, nm;
 
---3 the main map's opportunity, once per cell, by SOURCE x ZIP x DIST_CH x NEW_DIST x CHANNEL
-CREATE OR REPLACE TEMPORARY TABLE ssdb_integration.lr_strategy.tmp_m_cell AS
+--3 the main map's opportunity, once per cell, by SOURCE x ZIP x DIST_CH x NEW_DIST x CHANNEL, with the state the cell's rows name
+CREATE OR REPLACE TEMPORARY TABLE ssdb_integration.lr_strategy.tmp_m_cell0 AS
 SELECT source, zip_code, MIN(st) AS st, dist_ch, new_dist, channel, ntc, SUM(opp) AS mm_opp
 FROM (SELECT source, LPAD(LEFT(TRIM(zip_code), 5), 5, '0') AS zip_code, MIN(NULLIF(UPPER(TRIM(state)), '')) AS st,
              COALESCE(UPPER(TRIM(dist_ch)), '') AS dist_ch, UPPER(TRIM(new_dist)) AS new_dist, UPPER(TRIM(channel)) AS channel,
@@ -91,6 +95,15 @@ FROM (SELECT source, LPAD(LEFT(TRIM(zip_code), 5), 5, '0') AS zip_code, MIN(NULL
                dist_ch, new_dist, file_new_dist, channel, new_terr_channel
       HAVING MAX(CASE WHEN mm_opp > 0 THEN mm_opp END) IS NOT NULL)
 GROUP BY source, zip_code, dist_ch, new_dist, channel, ntc;
+
+--3a the state of each cell, decided here and nowhere else: 07, 08 and 09 read what this makes.  The state the cell names, else the one its ZIP's other cells name
+--(either estimate), else, when no cell of the ZIP names one, the one its territories name (either source).  Two are none.  A rule that must win over the state a
+--cell names (by ZIP prefix, say) goes first in the COALESCE.
+CREATE OR REPLACE TEMPORARY TABLE ssdb_integration.lr_strategy.tmp_m_cell AS
+SELECT c.source, c.zip_code, COALESCE(c.st, CASE WHEN z.n = 0 THEN h.st WHEN z.n = 1 THEN z.st END) AS st, c.dist_ch, c.new_dist, c.channel, c.ntc, c.mm_opp
+FROM ssdb_integration.lr_strategy.tmp_m_cell0 c
+LEFT JOIN (SELECT zip_code, MIN(st) AS st, COUNT(DISTINCT st) AS n FROM ssdb_integration.lr_strategy.tmp_m_cell0 GROUP BY zip_code) z ON z.zip_code = c.zip_code
+LEFT JOIN (SELECT zip_code, MIN(st) AS st FROM ssdb_integration.lr_strategy.tmp_m_hold GROUP BY zip_code HAVING COUNT(DISTINCT st) = 1) h ON h.zip_code = c.zip_code;
 
 --3b the main map's sales rows, with whether the seller holds a territory and holds the sale's ZIP
 CREATE OR REPLACE TEMPORARY TABLE ssdb_integration.lr_strategy.tmp_m_sale AS
@@ -243,7 +256,7 @@ FROM sale GROUP BY source, who, wh
 UNION ALL
 SELECT 'TIE', o.source, 'TD_MAP_CELL MINUS THE UNION, MAIN MAP (N 1 = THEY DIFFER)', NULL,
        CASE WHEN ABS(COALESCE(c.opp, 0) - o.opp) > 0.5 OR COALESCE(c.n, 0) <> o.n THEN 1 ELSE 0 END, COALESCE(c.opp, 0) - o.opp, NULL, 1
-FROM (SELECT source, SUM(mm_opp) AS opp, COUNT(*) AS n FROM ssdb_integration.lr_strategy.tmp_m_cell GROUP BY source) o
+FROM (SELECT source, SUM(mm_opp) AS opp, COUNT(*) AS n FROM ssdb_integration.lr_strategy.tmp_m_cell0 GROUP BY source) o
 LEFT JOIN (SELECT est_source, SUM(mm_opp) AS opp, COUNT(*) AS n FROM ssdb_integration.lr_strategy.td_map_cell GROUP BY est_source) c
        ON c.est_source = o.source
 UNION ALL

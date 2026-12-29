@@ -190,7 +190,7 @@ function compute(sc = S.sc, lean = false) {      // the preliminary assignment: 
   for (const i of rows) {
     const u = C.u[i], s = C.s[i], c = C.c[i], k = C.k[i], z = C.z[i], inCh = ch < 0 || c === ch;
     D.est += u;
-    if (s < 0) { D.noState += u; continue; }                       // a cell with no state is in the estimate and on no map
+    if (s < 0) { D.noState += u; continue; }                       // a cell with no state, or Hawaii's or Puerto Rico's, is in the estimate and on no map
     if (inCh && !lean) {
       D.zc[z * NK + k] = Math.max(D.zc[z * NK + k], 0) + u;
       if (D.za[z] < 0 || u > D.zu[z]) { D.za[z] = C.a[i]; D.zu[z] = u; }
@@ -664,7 +664,7 @@ function renderTotals(D) {
     ${!D.today && S.ch === 'ALL' ? '' : `<div class="rung"><p><span><b>${pct(D.screen, D.focus)}</b> of ${esc(a.label)}, ${D.today ? 'every channel today' : 'all channels'}</span><span>${usd(D.focus)}</span></p><div class="track"><i class="on" style="width:${100 * D.screen / (D.focus || 1)}%"></i></div></div>`}
     <div class="rung"><p><span><b>${pct(D.screen, D.est)}</b> of the ${S.est} estimate</span><span>${usd(D.est)}</span></p>
       <div class="track"><i style="width:${100 * D.focus / (D.est || 1)}%"></i><i class="on" style="width:${100 * D.screen / (D.est || 1)}%"></i></div></div>
-    ${D.noState > 0.5 || D.noShape > 0.5 ? `<p class="small">${D.noState > 0.5 ? `${usd(D.noState)} of the estimate sits on cells with no state: in no focus, on no map. ` : ''}${D.noShape > 0.5 ? `${usd(D.noShape)} on screen is in ZIPs with no map shape.` : ''}</p>` : ''}
+    ${D.noState > 0.5 || D.noShape > 0.5 ? `<p class="small">${D.noState > 0.5 ? `${usd(D.noState)} of the estimate sits on cells with no CONUS state: in no focus, on no map. ` : ''}${D.noShape > 0.5 ? `${usd(D.noShape)} on screen is in ZIPs with no map shape.` : ''}</p>` : ''}
     <div class="classes"><h3>${D.today ? `Who holds each ZIP in ${S.of}’s ${S.tch} territories today` : 'What changes for each ZIP under the preliminary assignment'}</h3>
       ${D.today ? `<p class="small">A holder’s status is against the roster and seat plan 1 of the chosen scenario${scName() === S.sc ? '' : ` (${esc(S.sc)})`}.</p>` : ''}${stack}
       <div class="head"><span>${D.today ? 'Holder' : 'Class'}</span><span>$</span><span>of screen</span></div>

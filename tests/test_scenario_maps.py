@@ -511,14 +511,15 @@ def test_the_conus_fill_page_ties_to_every_unfilled_dollar():
     geo = fake_geo()
     sm._init(geo)
     off = [("S", "LOW", "ZZ9", None, "D", 3.0 * USD, "OPEN", None, "OPEN SEAT UNHELD", 0, None),          # no state
+           ("S", "LOW", "ZZ8", "HI", "D", 4.0 * USD, "OPEN", None, "OPEN SEAT UNHELD", 0, None),          # Hawaii: a state, and not on the map
            ("S", "LOW", "AA9", "AA", "D", 2.0 * USD, "REGIONAL", "R3", "GAP (HELD TODAY)", 0, None)]     # no ZCTA shape
     gd = sm.gap_prepare((CELL_COLS, fake_cells() + off), (PAIR_COLS, []), NAMES)
     fig = sm.draw_fill_page(gd, geo, "t", geo.geographies[0], "LOW")
     legend = " ".join(t.get_text() for t in fig.legends[0].get_texts())
-    assert "not on the map (no state, or no ZCTA shape)\n$5.0 MM unfilled" in legend, legend
+    assert "not on the map (no CONUS state, or no ZCTA shape)\n$9.0 MM unfilled" in legend, legend
     on_map = sum(float(t.get_text().split("$")[1].split()[0].replace(",", "")) for t in fig.legends[0].get_texts()
                  if t.get_text().split("\n")[0] in [c for c, *_ in sm.FILL_CLASSES])
-    assert abs(on_map + 5.0 - gd.fill_total["LOW"]) < 1e-9, (on_map, gd.fill_total["LOW"])
+    assert abs(on_map + 9.0 - gd.fill_total["LOW"]) < 1e-9, (on_map, gd.fill_total["LOW"])
 
 
 def test_off_map_round_off_is_not_a_negative_zero():

@@ -7,7 +7,8 @@ use schema lr_strategy;
 --lists who could take it, the regional people (role WIFI) whose assigned states border the seat (NEIGHBOUR) and the people with a territory piece in it (HOLDER),
 --ranked by the bargaining utility.  Everything is by key R<n> of td_holder_key, no name leaves.  It builds TD_SEAT_FIT, which uses sales and stays
 --in Snowflake, and ends on one result of masked ranks and checks.
---A seat is a state with an OPEN cell of TD_GAP_CELL (07) for an estimate EST_SOURCE, SEAT_MM_OPP the sum of its OPEN cells' MM_OPP.  Sales do not depend
+--A seat is a state with an OPEN cell of TD_GAP_CELL (07) for an estimate EST_SOURCE, SEAT_MM_OPP the sum of its OPEN cells' MM_OPP.  Hawaii, Alaska and Puerto
+--Rico are no seat: who covers them is not decided (DATASET_LOG 2026-12-23), their OPEN cells stay OPEN in 07 and are not in this file.  Sales do not depend
 --on the estimate: S(k,z) is the sales of person k in ZIP z, T(z) all sales in z, both firms' sales added (rows as 04 reads the main map, union CHANNEL
 --NATIONAL, WH or FI, amount not 0).  M(z) is the MM_OPP of the seat's OPEN cells in z.  With theta 0.40 and lambda 0.30, c1 = 1 - lambda = 0.70 and
 --c2 = theta * (1 - lambda) = 0.28 (owner's bargaining utility, DATASET_LOG)
@@ -93,7 +94,7 @@ SELECT zip_code, SUM(amt) AS t FROM ssdb_integration.lr_strategy.tmp_f_sale GROU
 --3 the seats: a state with an OPEN cell, per estimate, and its OPEN ZIPs with M(z)
 CREATE OR REPLACE TEMPORARY TABLE ssdb_integration.lr_strategy.tmp_f_seatzip AS
 SELECT est_source, state AS seat, zip_code, SUM(mm_opp) AS m
-FROM ssdb_integration.lr_strategy.tmp_f_gap WHERE channel = 'OPEN' AND state IS NOT NULL
+FROM ssdb_integration.lr_strategy.tmp_f_gap WHERE channel = 'OPEN' AND state NOT IN ('HI', 'AK', 'PR')
 GROUP BY est_source, state, zip_code;
 
 CREATE OR REPLACE TEMPORARY TABLE ssdb_integration.lr_strategy.tmp_f_seat AS

@@ -8,7 +8,7 @@
 # z0011 20 / Rex (B) z0023 60 / 'OPEN' seller z0001 20 / blank seller z0002 5 / a seller with no key z0020 25.  Not counted: an IFA row and a 0 row.
 # So T z0001 140, z0002 35, z0011 20, z0020 125, z0021 50, z0022 200, z0023 360.  A second run raises Eve's book (the DNASH order flips), a third adds
 # a kept person and a holder with no key and a seat nobody can take.  Mutations (c2, lambda, the share rule removed, the DNASH order reversed, the neighbour role filter back to
-# NATIONAL, WH or WIFI) must each fail the first checks.
+# NATIONAL, WH or WIFI, Hawaii, Alaska and Puerto Rico as seats) must each fail the first checks.
 # exclude_products (04's switch, FIXED by default): the product of every sale is INDEX but Mia's is NULL and the blank seller's is '' (kept by every list), and one
 # FIXED sale of Ann's (10 in z0001) is left out by the default.  A run with '' counts it: S(Ann, z0001) 50, T(z0001) 150, so the ME seat's U moves by c1 * 10 = 7 for Ann
 # and c2 * 10 = 2.8 for everyone else; 'RILA  VARIABLE' (a double space, no such product) is the same as ''.  Mutations (the filter off, the blank guard off) must fail.
@@ -29,10 +29,12 @@ INSERT INTO ssdb_integration.lr_strategy.hk_t SELECT source, UUID_STRING('6ba7b8
 FROM (VALUES ('A','ANN ZZQ',10), ('A','BOB ZZQ',20), ('A','DEE ZZQ',40), ('B','CY ZZQ',30), ('B','REX ZZQ',5), ('A','NICK ZZQ',45), ('A','EVE ZZQ',60)) v(source, nm, n);
 CREATE TABLE ssdb_integration.lr_strategy.adj_t (state_a TEXT, state_b TEXT);
 INSERT INTO ssdb_integration.lr_strategy.adj_t VALUES ('ME','NH'), ('NH','ME'), ('ME','CT'), ('CT','ME'), ('MA','RI'), ('RI','MA');
--- Bob holds in ME (kept, also a neighbour), Nick holds in ME (not kept, no neighbour), Ann holds in RI (a holder there, not a neighbour)
+-- Bob holds in ME (kept, also a neighbour), Nick holds in ME (not kept, no neighbour), Ann holds in RI (a holder there, not a neighbour).  Nick also holds in HI, AK and PR,
+-- which have an OPEN cell each and are no seat
 CREATE TABLE ssdb_integration.lr_strategy.piece_t (source TEXT, wholesaler TEXT, kept TEXT, role TEXT, zip_code TEXT, state TEXT, terr_channel TEXT, piece_in_role INTEGER);
 INSERT INTO ssdb_integration.lr_strategy.piece_t VALUES
-  ('A','Bob Zzq','Y','WH','z0001','ME','WH',1), ('A','BOB  zzq ','Y','WH','z0002','ME','WH',1), ('A','Nick Zzq','','WIFI','z0002','ME','FI',0), ('A','Ann Zzq','Y','NATIONAL','z0011','RI','WH',1);
+  ('A','Bob Zzq','Y','WH','z0001','ME','WH',1), ('A','BOB  zzq ','Y','WH','z0002','ME','WH',1), ('A','Nick Zzq','','WIFI','z0002','ME','FI',0), ('A','Ann Zzq','Y','NATIONAL','z0011','RI','WH',1),
+  ('A','Nick Zzq','','WIFI','z0096','HI','FI',0), ('A','Nick Zzq','','WIFI','z0097','AK','FI',0), ('A','Nick Zzq','','WIFI','z0098','PR','FI',0);
 CREATE TABLE ssdb_integration.lr_strategy.union_t (source TEXT, zip_code TEXT, channel TEXT, sales_wholesaler TEXT, actual_sales_amount DOUBLE, product_v2 TEXT DEFAULT 'INDEX');
 INSERT INTO ssdb_integration.lr_strategy.union_t (source, zip_code, channel, sales_wholesaler, actual_sales_amount) VALUES
   ('A','z0020','National','Ann Zzq',100), ('A','z0021','WH','ann  zzq ',50), ('A','z0001','FI','Ann Zzq',40), ('A','z0022','WH','Bob Zzq',200), ('A','z0001','FI','Bob Zzq',10),
@@ -47,7 +49,8 @@ CREATE TABLE ssdb_integration.lr_strategy.gap_t (scenario TEXT, est_source TEXT,
 INSERT INTO ssdb_integration.lr_strategy.gap_t VALUES
   ('S1','E1','z0001','ME','FI',100,'OPEN',NULL,'OPEN SEAT HELD',1,'R20'), ('S1','E1','z0002','ME','FI',40,'OPEN',NULL,'OPEN SEAT HELD',1,'R20'),
   ('S1','E1','z0002','ME','WH',20,'OPEN',NULL,'OPEN SEAT UNHELD',0,NULL), ('S1','E1','z0011','RI','FI',30,'OPEN',NULL,'OPEN SEAT HELD',1,'R10'),
-  ('S1','E1','z0099',NULL,'FI',500,'OPEN',NULL,'OPEN SEAT UNHELD',0,NULL),
+  ('S1','E1','z0099',NULL,'FI',500,'OPEN',NULL,'OPEN SEAT UNHELD',0,NULL), ('S1','E1','z0096','HI','FI',600,'OPEN',NULL,'OPEN SEAT UNHELD',0,NULL),
+  ('S1','E1','z0097','AK','FI',700,'OPEN',NULL,'OPEN SEAT UNHELD',0,NULL), ('S1','E2','z0098','PR','FI',800,'OPEN',NULL,'OPEN SEAT UNHELD',0,NULL),
   ('S1','E1','z0020','NH','WELLS FI',200,'NATIONAL','R10','COVERED',1,'R10'), ('S1','E1','z0021','NH','WELLS FI',100,'NATIONAL','R10','COVERED',1,'R10'),
   ('S1','E1','z0022','CT','WH',50,'WH','R20','COVERED',1,'R20'), ('S1','E1','z0022','CT','WH',80,'WH','R20 R50','OVERLAP',2,'R20 R50'),
   ('S1','E1','z0023','MA','FI',400,'REGIONAL','R5 R30','COVERED',1,'R30'),
@@ -197,6 +200,7 @@ sed -e 's/[$]lam/0/g' "$here/08_seat_fit.sql" > "$tmp/lam.sql"
 sed -e "s/WHEN g.class = 'COVERED' THEN CASE WHEN g.holders = p.k THEN 1 ELSE 0 END //" "$here/08_seat_fit.sql" > "$tmp/share.sql"
 sed -e "s/WHERE p.role = 'WIFI';/WHERE p.role IN ('NATIONAL', 'WH', 'WIFI');/" "$here/08_seat_fit.sql" > "$tmp/roles.sql"
 sed -e "s/ORDER BY CASE WHEN x.kind = 'NEIGHBOUR' THEN x.dnash END DESC/ORDER BY CASE WHEN x.kind = 'NEIGHBOUR' THEN x.dnash END ASC/" "$here/08_seat_fit.sql" > "$tmp/asc.sql"
+sed -e "s/ AND state NOT IN ('HI', 'AK', 'PR')/ AND state IS NOT NULL/" "$here/08_seat_fit.sql" > "$tmp/offmap.sql"
 # the filter off (the default run must fail), the blank-product guard off (the double-space run must fail)
 cut() { awk '/^ +AND .*[$]exclude_products/ { sub(/AND \(\(.*= ..\)/, "AND 1 = 1") } { print }' "$here/08_seat_fit.sql"; }
 cut > "$tmp/nofilter.sql"
@@ -213,7 +217,7 @@ for v in nofilter noguard; do
   [ $bad = 1 ] || { echo "08_seat_fit_test: mutation $v was not flagged"; exit 1; }
   echo "08_seat_fit_test: mutation $v flagged"
 done
-for v in c2 lam share asc roles; do
+for v in c2 lam share asc roles offmap; do
   cmp -s "$tmp/$v.sql" "$here/08_seat_fit.sql" && { echo "08_seat_fit_test: mutation $v changed nothing"; exit 1; }
   if { SQL08="$tmp/$v.sql" emit ''; checks_base; } | duckdb -bail -noheader -list > "$tmp/out" 2>&1; then
     echo "08_seat_fit_test: mutation $v was not flagged"; exit 1

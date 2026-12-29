@@ -922,7 +922,7 @@ BARGAIN = ("TO BARGAIN (overlap or held by another, no fill)", "#D0EAFD", None, 
 NO_FILL = ("COVERED (every cell, no fill)", "#F2F2F2", None, None)
 FILL_CAPTION = ("Every channel at once: a ZIP has the colour of its unfilled class (GAP or OPEN SEAT, any channel) with the most \\$MM; a ZIP with no unfilled \\$ is "
                 "TO BARGAIN if any cell is OVERLAP or HELD BY ANOTHER, else COVERED.\nLegend: ZIPs in that colour, the \\$MM of that class on this page; "
-                "the CONUS page adds the unfilled \\$MM not on the map (no state, or no ZCTA shape).")
+                "the CONUS page adds the unfilled \\$MM not on the map (no CONUS state, or no ZCTA shape).")
 
 
 USD_PER_MM = 1e6   # MM_OPP is in dollars despite its name (04's result, e.g. 41,337,760,848.76 for $41.3B): the pages show $MM
@@ -995,7 +995,7 @@ def draw_fill_page(gd, geo, title, g, est):
     total = sum(mm[c] for c, *_ in FILL_CLASSES)
     if g.name == "CONUS":                                  # the unfilled $ the map cannot show, so the page ties to gap_summary
         off = round(gd.fill_total.get(est, 0.0) - total, 6) + 0.0   # summation round-off is not a -0.0; a real negative still shows
-        handles.append(Patch(facecolor="white", edgecolor="white", label=f"not on the map (no state, or no ZCTA shape)\n${off:,.1f} MM unfilled"))
+        handles.append(Patch(facecolor="white", edgecolor="white", label=f"not on the map (no CONUS state, or no ZCTA shape)\n${off:,.1f} MM unfilled"))
     fig.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.752, 0.95), fontsize=9, frameon=False, handlelength=1.4, borderaxespad=0,
                labelspacing=0.9, title=f"where to fill, every channel · {est} estimate · {g.name}\nunfilled ${total:,.1f} MM", title_fontsize=9, alignment="left")
     fig.suptitle(title, fontsize=17, fontweight="bold", y=0.975)

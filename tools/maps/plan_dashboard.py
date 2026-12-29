@@ -341,7 +341,7 @@ def core(folder, state_ids, shaped=None, results=None, sales=None, zip_sales=Non
     zips = drawn + sorted(mapped - set(drawn))
     zix = {z: i for i, z in enumerate(zips)}
     zst = [-1] * len(zips)                                # a ZIP's state: its cells' (none: off the map), else a territory's, a WH plan's ledger, its shape's
-    ust = [-1] * len(zips)                                # the state of its $: its cells', else the one state the run's territories record for the ZIP; none, or two, is no state (07 leaves all of these with no state)
+    ust = [-1] * len(zips)                                # the state of its $: its cells', else the one state the run's territories record for the ZIP; none, or two, is no state (04 does this itself since 2026-12-29: here for the runs made before)
     recorded = collections.defaultdict(set)
     for r in rows_of(os.path.join(folder, "territory_today.csv")):
         recorded[r["ZIP_CODE"]].update({r["STATE"]} - {""})
