@@ -1025,9 +1025,10 @@ def test_by_sales_two_or_more_sold_is_dark_and_the_three_classes_count_from_the_
     held = {c: {k for f in P["firms"] for h in P["today"][f][c] if h >= 0 for k in P["sets"][h]} & set(P["inPlan"]) for c in CH}
     link = "&".join(f"{g}={o}" for g, o in alt.items())
     areas = ("", "CA", "MI")
-    views = [(t, 0, m, "both", a) for t in (*CH, "ALL") for m in ("today", "plan") for a in areas] + [("ALL", 1, "today", "both", "CA"), ("ALL", 1, "plan", "both", "MI"), ("WH", 0, "today", "EQH", "")]
+    views = [(t, 0, m, "both", a) for t in (*CH, "ALL") for m in ("today", "plan") for a in areas] + [("ALL", 1, "today", "both", "CA"), ("ALL", 1, "plan", "both", "MI"), ("WH", 0, "today", "EQH", ""),
+             ("REGIONAL", 0, "today", "CRBG", ""), ("REGIONAL", 0, "today", "EQH", "MI"), ("REGIONAL", 0, "plan", "EQH", "TX")]
     hash_ = lambda t, c, m, f, a: "--hash=" + "&".join([f"tab={t}&mode={m}&firm={f}", *([f"area={a}"] if a else []), *([link] if c else []), "by=sales"])
-    d = ("--dump=({col: window.planTest.col()[0], keys: [...document.querySelectorAll('#legend .key')].map((e) => [e.textContent, e.querySelector('.sw').style.background.includes('url(\"data:image/png')]),"
+    d = ("--dump=({col: window.planTest.col()[0], keys: [...document.querySelectorAll('#legend .key')].map((e) => [e.textContent, e.querySelector('.sw').style.background]),"
          " html: document.querySelector('#legend').innerHTML, hatch: typeof window.planTest.hatch})")
     seen = page_.in_chromium(path, *[s for v in views for s in (hash_(*v), d)])
     counts = {}
@@ -1043,10 +1044,10 @@ def test_by_sales_two_or_more_sold_is_dark_and_the_three_classes_count_from_the_
         shaped = [z for z in range(P["nShape"]) if in_(z)]
         counts[t, c, m, f, a] = tuple(sum(fn(want[z]) for z in shaped) for fn in (lambda c: c == GREY, lambda c: c not in (GREY, "#20113E"), lambda c: c == "#20113E"))
         n0, n1, n2 = counts[t, c, m, f, a]
-        assert v["col"] == want and v["hatch"] == "undefined" and "data:image/png" not in v["html"], (t, c, m, f, a)
-        assert not any(url for _, url in v["keys"]), v["keys"]
+        assert v["col"] == want and v["hatch"] == "undefined" and "data:image/png" not in v["html"] and "url(" not in v["html"], (t, c, m, f, a)
+        assert not any("url(" in bg or "data:image/png" in bg for _, bg in v["keys"]), v["keys"]
         dkey = f"Two or more{' of one channel' if t == 'ALL' else ''} sold there, {n2:,} {'ZIP' if n2 == 1 else 'ZIPs'} on the map"
-        assert v["keys"] == [["One colour per person: who sold there in 2025", False], *([[dkey, False]] if n2 else []), ["None of them sold there", False]], (t, c, m, f, a, n2, v["keys"])
+        assert v["keys"] == [["One colour per person: who sold there in 2025", "linear-gradient(90deg, rgb(79, 0, 202), rgb(66, 172, 246), rgb(0, 131, 104))"], *([[dkey, "rgb(32, 17, 62)"]] if n2 else []), ["None of them sold there", "rgb(218, 216, 223)"]], (t, c, m, f, a, n2, v["keys"])
     for t in (*CH, "ALL"):
         for a in areas:
             assert counts[t, 0, "today", "both", a] == counts[t, 0, "plan", "both", a], (t, a)
@@ -1062,6 +1063,43 @@ def test_by_sales_two_or_more_sold_is_dark_and_the_three_classes_count_from_the_
     reg_ks, all_ks = (sorted((k for k in who_ if own.get(dark_z, {}).get(k, 0) > 0), key=lambda k: (-own[dark_z][k], k)) for who_ in (reg_who, set(P["inPlan"])))
     assert len(reg_ks) >= 2 and reg_tip == f"<h3>ZIP {P['zips'][dark_z]}, {P['states'][P['zst'][dark_z]]['name']}</h3>" + lines(reg_ks) and "Held by" not in reg_tip and "hared" not in reg_tip, reg_tip
     assert all_tip == f"<h3>ZIP {P['zips'][dark_z]}, {P['states'][P['zst'][dark_z]]['name']}</h3>" + lines(all_ks) and "Held by" not in all_tip and "hared" not in all_tip, all_tip
+
+
+def test_by_sales_a_persons_label_is_on_their_own_colour_and_never_on_a_dark_or_anothers_zip():
+    """REVIEW (2026-12-28): by Sales, Regional, Current, California, R38's label crossed the dark ZIP 94920: R38 was its top seller, so the placement's own-ZIP check called it theirs, though two had sold there.  For Regional, Current and New, California, and National and Regional,
+    Current, the country: the words of every person's label cover no dark ZIP and no other person's colour (under 1 part in 100 of their box: the map rounds the shapes; dark under 2 parts in 1000), and the middle of the label, or the point its line starts from, is on a ZIP of the person's own
+    colour.  Light grey (nobody sold there) is the only ZIP that is nobody's: a dark ZIP blocks both the words and the anchor.  Colours are worked out here from the page's data and the shapes, by shapely, not from the map."""
+    got = pages()
+    if got is None:
+        return
+    import shapely
+    _, path, _, _ = got
+    P = page_.page_data(path)
+    CH, alt = P["channels"], {"ca": "Bprime", "tx": "national", "wh": "compact", "n": "N1", "g": "G2"}
+    own = own_sales(P)
+    roles = node_simple("(() => { const E = makeEngine(P); return [{}, %s].map((c) => Object.values(E.roles({...E.defaults(), ...c})).map((m) => [...m.keys()])); })()" % json.dumps(alt), P)
+    held = {c: {k for f in P["firms"] for h in P["today"][f][c] if h >= 0 for k in P["sets"][h]} & set(P["inPlan"]) for c in CH}
+    views = [("REGIONAL", "today", "CA"), ("REGIONAL", "plan", "CA"), ("NATIONAL", "today", "CA"), ("REGIONAL", "today", "")]
+    seen = page_.in_chromium(path, *[s for t, m, a in views for s in ("--hash=" + "&".join([f"tab={t}&by=sales", *(["mode=today"] if m == "today" else []), *([f"area={a}"] if a else [])]), "--dump=window.planTest.labels()[0]")])
+    geo = page_.geo_()
+    shapes = dash.lonlat(geo.zips[z] for z in P["zips"][:P["nShape"]])
+    tree = shapely.STRtree(shapes)
+    n_labels = 0
+    for (t, m, a), labels in zip(views, seen):
+        place = set(roles[0][CH.index(t)]) | held[t]
+        sold = {z: sorted((k for k, x in by.items() if k in place and x > 0), key=lambda k: (-by[k], k)) for z, by in own.items()}
+        colour = lambda ks: GREY if not ks else "#20113E" if len(ks) > 1 else P["colour"][t][ks[0]]
+        at = lambda pt: [colour(sold.get(z, [])) for z in tree.query(shapely.Point(pt), "intersects")]
+        for l in labels:
+            assert l["who"] is not None, (t, m, a, l)
+            n_labels += 1
+            own_colour = P["colour"][t][P["keys"].index(l["who"])]
+            box = shapely.box(l["box"][0][0], l["box"][1][1], l["box"][1][0], l["box"][0][1])
+            frac = {z: shapes[z].intersection(box).area / box.area for z in tree.query(box, "intersects")}
+            bad = {z: f for z, f in frac.items() if colour(sold.get(z, [])) not in (own_colour, GREY)}
+            assert sum(bad.values()) < 0.01 and sum(f for z, f in frac.items() if colour(sold.get(z, [])) == "#20113E") < 0.002, (t, m, a, l["text"], {P["zips"][z]: (colour(sold.get(z, [])), round(f, 3)) for z, f in bad.items() if f > 0.001})
+            assert own_colour in at(l["lead"][0] if l["lead"] else l["at"]), (t, m, a, l["text"], l["at"], l["lead"], at(l["lead"][0] if l["lead"] else l["at"]))
+    assert n_labels > 20, n_labels
 
 
 def test_by_sales_a_dark_zip_is_drawn_solid_dark_and_a_grey_zip_grey_in_current_and_new():
@@ -1088,7 +1126,7 @@ def test_by_sales_a_dark_zip_is_drawn_solid_dark_and_a_grey_zip_grey_in_current_
         dark = sum(n for c, n in seen[z_dark].items() if near(c, (0x20, 0x11, 0x3E)))
         inky = sum(n for c, n in seen[z_grey].items() if sum(c) < 3 * 110)
         grey = sum(n for c, n in seen[z_grey].items() if near(c, (0xDA, 0xD8, 0xDF)))
-        assert dark > 400 and inky == 0 and grey > 400, (mode, dark, inky, grey, seen[z_dark].most_common(4), seen[z_grey].most_common(4))
+        assert dark > 400 and inky == 0 and grey > 500, (mode, dark, inky, grey, seen[z_dark].most_common(4), seen[z_grey].most_common(4))
 
 
 def test_the_sales_switch_and_what_the_hover_text_says_in_sales_and_in_current():
@@ -1228,7 +1266,9 @@ def test_what_the_page_does_not_have_and_a_hash_that_asks_for_it_falls_back():
     P = page_.page_data(got[1])
     shown = ("--dump=({view: %s, ids: ['chgseg', 'labseg', 'c-filter', 'chips', 'impact', 'howto', 'side-body', 'names-note', 'rule', 'foot', 'w2'].filter((i) => { const e = document.getElementById(i); return e && e.getClientRects().length > 0; }),"
              " text: document.body.innerText, tabs: [...document.querySelectorAll('#tabs button')].map((b) => b.textContent), modes: [...document.querySelectorAll('#mode button')].map((b) => b.textContent)})" % VIEW)
-    fresh, asked, state, today, eqh, both, neither, crbg = page_.in_chromium(got[1], shown, "--hash=mode=compare&chg=1&by=company&who=R47&lab=0&wh=b12w", shown, "--hash=sel=st:TX", shown, "--hash=mode=today&tab=REGIONAL", shown, "--hash=mode=today&tab=REGIONAL&firm=EQH", shown, "--hash=mode=today&firm=both", shown, "--hash=mode=today&firm=neither", shown, "--hash=mode=today&firm=CRBG", shown)
+    wait = "--eval=(async () => { for (let n = 0; n < 300 && document.querySelector('#found').textContent; n++) await new Promise((r) => setTimeout(r, 50)); if (document.querySelector('#found').textContent) throw new Error('the note on #found never cleared'); })()"
+    fresh, asked, state, today, eqh, both, neither, crbg = page_.in_chromium(got[1], shown, "--hash=mode=compare&chg=1&by=company&who=R47&lab=0&wh=b12w", shown, "--hash=sel=st:TX", shown, "--hash=mode=today&tab=REGIONAL", shown, "--hash=mode=today&tab=REGIONAL&firm=EQH", shown,
+        wait, "--hash=mode=today&firm=both", shown, "--hash=mode=today&firm=neither", shown, "--hash=mode=today&firm=CRBG", shown)
     for v in (fresh, asked, state, today, eqh, both, neither, crbg):
         assert v["ids"] == [] and v["tabs"] == ["National", "WH", "Regional", "All"] and v["modes"] == ["Current", "New"], v["ids"]
         assert not [w for w in ("Compare", "Changes only", "Labels", "Impact", "CA1_R105R", "b12w", "In band") if w in v["text"]]
@@ -1329,7 +1369,7 @@ def test_about_the_numbers_has_every_dollar_and_the_caveats():
                   "Sales are each person's own 2025 sales (MADE UP, not real sales, excluding FIXED), of every firm type: they have no channel. Sales anyone else made in the same ZIPs are not in the tables.", "Current: what they sold in the ZIPs they hold today on the tab.", "New: what they sold in the ZIPs they get.",
                   "Kept: in the ZIPs that are in both. Gained: in the ones they get and do not hold today. Lost: in the ones they hold today and do not get.", "In the 48 states and DC the people on this page sold $", "What a person sold in ZIPs they do not hold today on the tab is in a line on their card.",
                   "With Colour by Territory, the text over a ZIP also has all sellers' 2025 sales there, in the tab's channel by the rule above (on All, in all three): no one person's. With Colour by Sales it has the people's own sales there, the most first, three at most.", "National and regional: $1.25B of opportunity each", "within 15% of the target", "CRBG estimate", "run_2026-12-08", "plans of 2026-12-08", "A ZIP held by two people counts in full for each",
-                  "share it inside the company only", "Only the people in the plan, under any option on this page, are on the map and in the tables; other people hold ZIPs today too", "Gained fromOnly people in the plan are named; a line under the list says how many of the ZIPs they hold are also held today by people not in the plan.", "and in Current when no one in the plan holds it, or, with one company chosen, no one of that company in the plan.", "Colour by Sales shows, ZIP by ZIP, who among the people on the tab sold there in 2025: one person's colour where one sold, light grey where none did, and dark where two or more did (on All, two or more of one channel). These sales have no channel, so it is the same map in Current and in New.", "open in any channel, else shared, else transition, else contested, else uncontested", "A ZIP can be in several channels, so the Total has no ZIP count", "no set of 12 reached $0.85B each", "Map library licence", "Hawaii and Puerto Rico are in no one's $ here"):
+                  "share it inside the company only", "Only the people in the plan, under any option on this page, are on the map and in the tables; other people hold ZIPs today too", "Gained fromOnly people in the plan are named; a line under the list says how many of the ZIPs they hold are also held today by people not in the plan.", "and in Current when no one in the plan holds it, or, with one company chosen, no one of that company in the plan.", "Colour by Sales shows, ZIP by ZIP, who among the people on the tab sold there in 2025. On a channel tab, a ZIP has one person's colour where one sold there, dark where two or more did, and light grey where none did. On All, it is dark where two or more of one channel sold there; otherwise it has the colour of the one who sold the most, and light grey where none did. These sales have no channel, so the map is the same in Current and in New, except that CRBG or EQH in Current shows that company's people only.", "open in any channel, else shared, else transition, else contested, else uncontested", "A ZIP can be in several channels, so the Total has no ZIP count", "no set of 12 reached $0.85B each", "Map library licence", "Hawaii and Puerto Rico are in no one's $ here"):
             assert w in v["text"], w
     assert "is outside the WH territories: it is with regional, or open" in compact["text"] and shut == {"open": False, "hash": "#tab=WH&tx=national&wh=compact"}, shut
     views = [(t, m, sales) for t in ("REGIONAL", "ALL") for m in ("today", "plan") for sales in ("", "&by=sales")]        # what it says of the text over a ZIP is what the text has: a ZIP where the most of those who hold regional ZIPs today sold
