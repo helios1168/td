@@ -1,7 +1,6 @@
 """tools/maps/ny_options.py (issue #154): the New York / New Jersey / Pennsylvania staffing options, at ZIP level, national and regional apart.
 
     $TD_REPO/.venv/bin/python3 tools/maps/ny_options.py [--data DIR] [--out results/ny/2026-12-08] [--figs docs/figures] [--only N2 G1]
-    from a PDF script:  ny_options.pages(pdf, run)   (the table first, then one map per option)
 
 Owner, 2026-12-08: "lets look at all options before settling on anything but be sure to note what your suggestions are anyways".  Inputs: the owner's 2026-12-08 run
 (gap_cell, territory_today, gap_person, gap_load, seat_plan; masked: R-keys and $ only), scenario CA1_R105R, the CRBG estimate, no fixed annuity; the WH plan b12w
