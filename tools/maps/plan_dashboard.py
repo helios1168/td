@@ -506,7 +506,7 @@ def transfers(data, c, plan):
 
 def colours(geo, data):
     """{channel: [colour per key]}: the two people of a transfer (`transfers`) wear colours at least APART, and people who coincide or touch (by the states they are assigned in any option, or hold today) different ones,
-    as far as PLAN_COLOURS goes: look.colouring for the latter, then one person's colour at a time, the change that helps most; a key with no place in the channel gets grey (it may still be picked on another tab)."""
+    as far as PLAN_COLOURS goes: look.colouring for the latter, then one person's colour at a time, the change that helps most, and a printed line on the pairs that are still under it; a key with no place in the channel gets grey (it may still be picked on another tab)."""
     alike = {(a, b) for a in PLAN_COLOURS for b in PLAN_COLOURS if np.linalg.norm(oklab(a) - oklab(b)) < APART}
     plan, index = set(for_sharing(data)["inPlan"]), {s["id"]: i for i, s in enumerate(data["states"])}
     adj = collections.defaultdict(set)
@@ -539,6 +539,9 @@ def colours(geo, data):
             if then >= now:
                 break
             col[k] = PLAN_COLOURS[i]
+        near_alike = [f"{data['keys'][a]} and {data['keys'][b]}" for a, b in sorted(pairs) if (col[a], col[b]) in alike]
+        if near_alike:                                     # the palette cannot do better: said, the page is still made
+            print(f"{c if c == 'WH' else c.title()}, Changes: {len(near_alike)} {'pair' if len(near_alike) == 1 else 'pairs'} of people may be hard to tell apart by colour: {', '.join(near_alike)}")
         out[c] = [col.get(k, "#9A9A9A") for k in range(len(data["keys"]))]
     return out
 

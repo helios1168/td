@@ -26,6 +26,7 @@ import csv
 import functools
 import gzip
 import importlib.util
+import io
 import itertools
 import json
 import os
@@ -1013,6 +1014,26 @@ def test_the_two_people_of_a_transfer_wear_colours_far_enough_apart():
         assert pairs == pdash.transfers(page, c, plan), (c, pairs ^ pdash.transfers(page, c, plan))
         alike = lambda of: [sum(of[a] == of[b] for a in who for b in near[a] & who) for who in (plan & set(near), set(near))]
         assert all(x <= y for x, y in zip(alike(col), alike(was))) and set(col) <= {*pdash.PLAN_COLOURS, "#9A9A9A"}, (c, alike(col), alike(was))
+
+
+def test_the_build_says_which_people_of_a_transfer_the_palette_cannot_tell_apart_and_goes_on():
+    """With a floor the palette cannot reach (0.4) the colours are still made, and one line a tab says how many of its transfers are under it and who, keys only, the ones that are; at the page's own floor nothing is said."""
+    if not have_geo():
+        return
+    page, floor, said = pdash.payload(geo_(), RUN), pdash.APART, {}
+    try:
+        for pdash.APART in (floor, 0.4):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                said[pdash.APART] = (pdash.colours(geo_(), page), out.getvalue().splitlines())
+    finally:
+        pdash.APART = floor
+    colour, lines = said[0.4]
+    far, plan = (lambda a, b: float(np.linalg.norm(pdash.oklab(a) - pdash.oklab(b)))), set(pdash.for_sharing(page)["inPlan"])
+    want = []
+    for c, tab in zip(pdash.CHANNELS, ("National", "WH", "Regional")):
+        under = [f"{page['keys'][a]} and {page['keys'][b]}" for a, b in sorted(pdash.transfers(page, c, plan)) if far(colour[c][a], colour[c][b]) < 0.4]
+        want += [f"{tab}, Changes: {len(under)} {'pair' if len(under) == 1 else 'pairs'} of people may be hard to tell apart by colour: {', '.join(under)}"] if under else []
+    assert said[floor] == (page["colour"], []) and lines == want and want, (said[floor][1], lines, want)
 
 
 def test_no_name_is_in_a_committed_file_only_key_placeholders():
