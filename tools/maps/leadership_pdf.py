@@ -9,8 +9,7 @@ states the message), big type, at most about five lines of text, $ rounded to $0
 10 California's staffing options (native: today as held, B suggested, A; `california_staffing`), 11 New York, New Jersey, Pennsylvania (native, two blocks of three rows: N0, N2 suggested, N1 and
 G0, G1 suggested, G3; `ny_staffing`), 12 open seats, 13 options being worked, 14 decisions and next steps, 15 appendix (divider), 16-19 the WH options (b12w, b12, b10, the comparison:
 wh_review_pdf.py's pages), 20 the full CA options table (a picture), 21-24 the CA option maps (B_today, B, A, C), 25 the full NY/NJ/PA options table (a picture), 26-32 the NY/NJ/PA option maps
-(N0, N1, N2, G0, G1, G2, G3), 33-36 the person tables per channel, 37 method and caveats.  The full tables and the maps are the committed PNGs of docs/figures (never ca_options.pages /
-ny_options.pages: their vector maps make a 34 MB PDF), a picture each, so a name cannot be swapped inside them: in the names build those slides say "keys shown; names on the dashboard".
+(N0, N1, N2, G0, G1, G2, G3), 33-36 the person tables per channel, 37 method and caveats.  The full tables and the maps are the committed PNGs of docs/figures, a picture each, so a name cannot be swapped inside them: in the names build those slides say "keys shown; names on the dashboard".
 Slides 10 and 11 are text, so a name is swapped there.
 Data: the owner's run folder `--run` (default $TD_REPO/data/safe/run_2026-12-08, the owner's run of 2026-12-08: gap_person, gap_cell, gap_summary, seat_plan, territory_today; keys and $ only) and `--results`
 (wh_grow.py's variants).  Scenario CA1_R105R, the CRBG estimate, no fixed annuity.  The four coverage classes are the dashboard's (dashboard.CLASSES: Uncontested = COVERED, Contested =

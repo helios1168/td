@@ -391,6 +391,10 @@ function makeEngine(P) {
     return moversCache = out;
   }
   // ---- floating labels.  A cluster is ZIPs of one state that lie within eps degrees of each other (single linkage); `centre(z)` is [lng, lat] or null (the page knows the shapes, the engine does not)
+  // The page's shapes are for looking at: which contested ZIPs are one area is worked out from P.mid, a point in each ZIP's measured shape (plan_dashboard.in_point; data with no shapes has none, then by `centre`); only where the label goes is the drawn shape's
+  const MID = [];
+  for (const [i, d] of (P.mid || []).entries()) MID.push(d + (MID[i - 2] || 0));
+  const measured = (z) => [MID[2 * z] / P.q, MID[2 * z + 1] / P.q];
   function clusters(zs, centre, eps = 0.5) {
     const grid = new Map(), parent = new Map(zs.map((z) => [z, z]));
     const find = (z) => { while (parent.get(z) !== z) { parent.set(z, parent.get(parent.get(z))); z = parent.get(z); } return z; };
@@ -421,7 +425,7 @@ function makeEngine(P) {
       if (kind) (groups.get(kind + '|' + s) || groups.set(kind + '|' + s, []).get(kind + '|' + s)).push(z);
     }
     const out = [];
-    for (const [id, zs] of groups) for (const part of clusters(zs, centre)) {
+    for (const [id, zs] of groups) for (const part of clusters(zs, P.mid ? measured : centre)) {
       const kind = id.split('|')[0], s = P.zst[part[0]], people = new Map(), inPart = new Set(part);
       const at = (k) => people.get(k) || people.set(k, {k, today: 0, plan: 0, shared: 0, sales: HAS_SALES ? 0 : null}).get(k);
       let total = 0;
@@ -808,7 +812,7 @@ function paint(v, animate) {
   if (changed) { v.busy = true; mapState(); }
   paintLabels(v);
 }
-const centre = (z) => ZMID[z] || null;           // a ZIP's own point, for the engine's clusters and labels (null: no shape)
+const centre = (z) => ZMID[z] || null;           // a ZIP's own point in the shape drawn, for the labels' places (null: no shape)
 function paintLabels(v) {                       // the floating labels of a view: the plan's (contested or shared areas, the option territories) or Today's (people short of target); the area behind a ZIP's tooltip is kept always
   const kind = kindOf(v), ci = CI(), on = ci >= 0 && (SIMPLE ? !ONE : labelsOn());
   const key = JSON.stringify([kind, S.tab, S.by, S.firm, S.mode, S.sel, S.who, S.area, chgOn(), on, choicesOf(), ZBOX.length]);       // everything the dimming reads too: a label is kept only where something is still bright

@@ -26,7 +26,7 @@ Hawaii, Alaska and Puerto Rico (2026-12-23) are in none of the above: OFF_MAP sa
 read by people outside the project: DECISIONS and OPEN_ITEMS are its first panel, and no word on screen may need the project to be read (tests/test_plan_dashboard.py scans it).  `sold` is the map's Sales colours.
 The simple page (2026-12-23) is made by the same `build`: the same payload with `simple` set, the same engine and map code, plan_simple.js and .css with them.  Its sales are `zsal` (zip_channel_sales): ALL 2025 sales in a ZIP, whoever
 sold them, by firm type, which the engine gives to the channels by the opportunity's own rule (`sal`, `salOpen`); and `sales`, a seller's own, of the people it shows only: it names and shows no one but those with a role under an option (for_sharing, 2026-12-24).
-Both pages draw display_shapes' ZIPs and states (the Census cartographic boundaries), to look at, never to measure: `geo` still says which ZIPs are drawn and everything that is worked out."""
+Both pages draw display_shapes' ZIPs and states (the Census cartographic boundaries), to look at, never to measure: `geo` still says which ZIPs are drawn and everything that is worked out, also which contested ZIPs are one area (`mid`)."""
 import argparse
 import collections
 import csv
@@ -494,8 +494,21 @@ def colours(geo, data):
     return out
 
 
+def in_point(shape):
+    """[x, y], whole 1/dash.Q degrees: the point inside a shape of dash.encode that the page's `inPoint` (plan_dashboard.js) gives, by the same steps on the same numbers."""
+    polys = [[np.cumsum(np.reshape(r, (-1, 2)), axis=0) / dash.Q for r in poly] for poly in shape]
+    poly = max(polys, key=lambda p: np.ptp(p[0][:, 1]))
+    y = (poly[0][:, 1].max() + poly[0][:, 1].min()) / 2
+    (ax, ay), (bx, by) = np.concatenate(poly).T, np.concatenate([np.roll(r, -1, axis=0) for r in poly]).T
+    m = (ay > y) != (by > y)
+    xs = np.sort(ax[m] + (y - ay[m]) * (bx[m] - ax[m]) / (by[m] - ay[m]))
+    k = 2 * np.argmax(xs[1::2] - xs[::2])
+    return [round((xs[k] + xs[k + 1]) / 2 * dash.Q), round(y * dash.Q)]
+
+
 def payload(geo, folder, names=None, run_label="", results=None, sales=None, products="", made_up=(), zip_sales=None):
-    """core() plus what needs the shapes: the states' boxes and label points, the colours, and the geometry it draws (the page's `geom`, embedded packed), which is display_shapes', not `geo`'s."""
+    """core() plus what needs the shapes: the states' boxes and label points, the colours, and the geometry it draws (the page's `geom`, embedded packed), which is display_shapes', not `geo`'s;
+    `mid`: the in_point of each drawn ZIP's shape in `geo`, x and y in turn, each the step from the ZIP before."""
     codes, every = sorted(geo.states), sorted(geo.zips)
     pts = shapely.point_on_surface(np.array([geo.zips[z] for z in every], dtype=object))
     inside = {z: codes[i] for z, i in zip(every, shapely.STRtree([geo.states[c] for c in codes]).nearest(pts))}      # the state of each shape, as dashboard.made_up_today
@@ -509,20 +522,22 @@ def payload(geo, folder, names=None, run_label="", results=None, sales=None, pro
     lost = [z for z in drawn if z not in shapes["zips"]] + [s["id"] for s in states if s["id"] not in shapes["states"]]
     if lost:
         raise SystemExit(f"{display_shapes.FILE}: no shape to draw for {len(lost)} of the run's ZIPs and states: {', '.join(lost[:20])}")
+    mid = [in_point(dash.encode(g)) for g in dash.lonlat(geo.zips[z] for z in drawn)]
     named = set(data["keys"]) | set(re.findall(r"\{(R\d+)\}", repr(([(o["name"], o["desc"]) for g in data["groups"] for o in g["options"]], DECISIONS))))              # the people on the page, and the ones the choices' names point at
     data.update(run=run_label, products=products, madeUp=list(made_up), names={k: str(names[k]) for k in sorted(named, key=keynum) if names and names.get(k)}, colour=colours(geo, data), q=dash.Q,
-                geom={"zips": [shapes["zips"][z] for z in drawn], "states": [shapes["states"][s["id"]] for s in states]})
+                geom={"zips": [shapes["zips"][z] for z in drawn], "states": [shapes["states"][s["id"]] for s in states]},
+                mid=np.diff(mid, axis=0, prepend=[[0, 0]]).ravel().tolist())
     return data
 
 
 def for_sharing(data):
     """The simple page's data (JSON-ready), from the detailed page's: `simple` set; `inPlan`, the people it shows (owner, 2026-12-24: "we only want to see the shortlisted people and that's it"): the key indices of everyone with a role in any
-    channel under at least one option on the page, one fixed set whatever the choices; nobody else's name, and the 2025 sales by seller (`sales`) of these people only (owner, 2026-12-24: "yes it should show each person's own sales").  No `sold`: nothing there is coloured by company."""
+    channel under at least one option on the page, one fixed set whatever the choices; nobody else's name, and the 2025 sales by seller (`sales`) of these people only (owner, 2026-12-24: "yes it should show each person's own sales").  No `sold`: nothing there is coloured by company; no `mid`: it has no areas."""
     on = [[o for o in g["options"] if "off" not in o] for g in data["groups"]]
     stays = lambda c, s: all(any(o["replace"].get(c) != "all" and s not in o["replace"].get(c, ()) for o in opts) for opts in on)      # a role of the scenario's own assignment that some option of every choice leaves there
     people = {k for k, c, sts in data["base"] if any(stays(c, s) for s in sts)} | {k for opts in on for o in opts for adds in o["add"].values() for k, _ in adds}
     keys, mine = {data["keys"][k] for k in people}, [r for r in zip(*data["sales"].values()) if r[0] in people]
-    return {**data, "simple": True, "inPlan": sorted(people), "names": {k: n for k, n in data.get("names", {}).items() if k in keys},
+    return {**{k: v for k, v in data.items() if k != "mid"}, "simple": True, "inPlan": sorted(people), "names": {k: n for k, n in data.get("names", {}).items() if k in keys},
             "sales": {c: [r[i] for r in mine] for i, c in enumerate("kzv")}, "sold": ""}
 
 

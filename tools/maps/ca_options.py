@@ -25,7 +25,6 @@ A ZIP code with $ that is no ZCTA rides with its anchor ZCTA (`wh_grow.prepare`)
 $ they hold today (a shared ZIP counts in full for each holder), KEPT_OF_NEW of the $ they have in the plan.  M1: `audit.district_pieces`, one piece per territory.
 
 Outputs: <out>/ledger_<option>.csv (ZIP, CHANNEL, PERSON, USD; B_today: HOLDERS), summary.csv, new_seed.txt; <figs>/<date>_ca_options_{B_today,B,A,C,Bprime,table}.png.
-`pages(pdf, run)` writes the table and the maps B_today, B, A, C and B′ as pages of an open PdfPages (`run`: a run folder of the owner's masked CSVs, or the dict `compute` returns).
 Keys and $ only: persons are R-keys and NEW-N."""
 import argparse
 import collections

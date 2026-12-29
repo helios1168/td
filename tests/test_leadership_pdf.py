@@ -394,7 +394,7 @@ def test_committed_deck():
         return
     raw = open(PDF, "rb").read()
     assert len(re.findall(rb"/Type\s*/Page\b", raw)) == len(ORDER), len(re.findall(rb"/Type\s*/Page\b", raw))
-    assert len(raw) < MAX_MB * 1e6, f"{len(raw) / 1e6:.1f} MB"                                  # the vector option maps (ca_options.pages) alone made 34 MB
+    assert len(raw) < MAX_MB * 1e6, f"{len(raw) / 1e6:.1f} MB"                                  # the vector option maps alone made 34 MB
 
 
 def test_full_build():
