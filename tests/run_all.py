@@ -20,8 +20,8 @@ its file runs in a new one (with -j 1 there is no limit).
 Exit status is nonzero if any test fails.  Also works under `pytest tests`.
 """
 from __future__ import annotations
-import argparse, collections, contextlib, ctypes, importlib.util, inspect, json, os, select, signal
-import subprocess, sys, tempfile, time, traceback, types
+import argparse, atexit, collections, contextlib, ctypes, importlib.util, inspect, json, os, select, signal
+import subprocess, sys, tempfile, threading, time, traceback, types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
@@ -77,10 +77,19 @@ def _slot(folder, n):
         time.sleep(0.1)
 
 
-def _work(path, todo, done, slots, n):
+def _watch(runner):
+    """In a worker: once the process `runner` is gone (a kill -9: nobody else can) end this one and its group."""
+    while os.getppid() == runner:
+        time.sleep(1)
+    os.killpg(0, signal.SIGKILL)
+
+
+def _work(path, todo, done, slots, n, runner):
     """A worker process: runs the tests of the file `path` that come by name on the pipe `todo`, and
     answers each with a line of JSON on `done`; with `slots` each waits for one of the `n` there and an
     empty line says that it starts.  Its stdout and stderr are one file, emptied before each test."""
+    threading.Thread(target=_watch, args=(runner,), daemon=True).start()
+    atexit.register(lambda: os.getppid() == runner or os.killpg(0, signal.SIGKILL))         # it ends by itself before `_watch` looks: what its tests left running
     signal.signal(signal.SIGINT, signal.default_int_handler)   # ignored in a run started with `&`: tests send it to themselves
     sys.argv = sys.argv[:1]
     sys.stdout.reconfigure(line_buffering=True)
@@ -103,7 +112,7 @@ def _start(group):
     (todo, to), (out, done) = os.pipe(), os.pipe()
     log = tempfile.TemporaryFile()
     proc = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--worker", group[0], str(todo), str(done),
-                             SLOTS if group[1] == "browser" else "", str(BROWSERS)],
+                             SLOTS if group[1] == "browser" else "", str(BROWSERS), str(os.getpid())],
                             pass_fds=(todo, done), stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                             start_new_session=True)
     os.close(todo), os.close(done)
@@ -212,7 +221,7 @@ def _stop(procs):
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == ["--worker"]:
-        return _work(argv[1], int(argv[2]), int(argv[3]), argv[4], int(argv[5]))
+        return _work(argv[1], int(argv[2]), int(argv[3]), argv[4], int(argv[5]), int(argv[6]))
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("-k", default="", help="only the tests with this text in file::test")
     ap.add_argument("-j", type=int, default=JOBS if os.name == "posix" else 1, help="processes at once (default %(default)s)")

@@ -1,5 +1,5 @@
 """tests/run_all.py on made-up test files in a temporary folder: every test runs once and is reported as one by one, the output of each whole and apart; the
-browser limit (two runs at once share it), the tests that run alone, a worker that dies, a test that never ends, and a Ctrl-C that leaves nothing running."""
+browser limit (two runs at once share it), the tests that run alone, a worker that dies, a test that never ends, and a Ctrl-C or a kill -9 that leaves nothing running."""
 import collections
 import json
 import os
@@ -9,6 +9,8 @@ import subprocess
 import sys
 import tempfile
 import time
+
+from tests import run_all
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BROWSER = "chromium"            # (apart from its bracket: the runner takes a test with the two together for a browser test)
@@ -167,3 +169,40 @@ def test_{0}():
             while (alive := subprocess.run(["ps", "-o", "pid=,command=", "-p", ",".join(pids)], capture_output=True, text=True).stdout) and time.time() < end:
                 time.sleep(0.1)
             assert len(pids) == 4 and p.returncode != 0 and not alive, (sig, pids, alive, out)
+
+
+def test_a_kill_9_ends_the_workers_too_and_frees_the_browser_slot():
+    """One slot for three runs.  A run whose worker waits for it, killed with -9 while another has it, leaves no process; so does the one that has it, whose test hangs with a child, or
+    ends by itself just then and leaves the child; the third run gets the slot within a few seconds."""
+    text = f"import subprocess\ndef test_b():\n    {BROWSER} = lambda: subprocess.Popen(['sleep', '100'])\n    {BROWSER}(); up = os.getppid(); span('has', 0)\n    %s\n"
+    waits = f"span('loaded', 0)\ndef test_b():\n    {BROWSER} = lambda: None\n    {BROWSER}()\n"
+
+    def until(what, seconds):
+        end = time.time() + seconds
+        while not what() and time.time() < end:
+            time.sleep(0.05)
+        return what()
+
+    for last in ("time.sleep(100)", "while os.getppid() == up: time.sleep(0.01)"):
+        with tempfile.TemporaryDirectory() as d:
+            runs, seen = [], set()
+            start = lambda x, text: runs.append(runner(os.path.join(d, x), {"test_b.py": text}, BROWSERS=1, SLOTS=os.path.join(d, "slots"))) or runs[-1]
+            left = lambda rows: run_all._under(p for p, _ in rows) & rows
+            try:
+                has = start("has", text % last)
+                assert until(lambda: "has" in spans(os.path.join(d, "has")), 20)
+                seen |= (of_has := run_all._under([has.pid]))
+                if "100" in last:
+                    waiting = start("waits", waits)
+                    assert until(lambda: len(spans(os.path.join(d, "waits")).get("loaded", [])) == 2, 20)       # by the runner and by its worker, which then waits
+                    seen |= (of_waiting := run_all._under([waiting.pid]))
+                    waiting.kill(), waiting.wait()
+                    assert len(of_waiting) == 2 and until(lambda: not left(of_waiting), 5) and left(of_has) == of_has, (of_waiting, left(of_waiting))
+                has.kill(), has.wait()
+                out = start("third", waits).communicate(timeout=10)[0]
+                assert len(of_has) == 3 and "\n1 passed, 0 failed, 0 skipped\n" in out and until(lambda: not left(of_has), 5), (of_has, left(of_has), out)
+            finally:
+                for p in runs:
+                    seen |= run_all._under([p.pid]) if p.poll() is None else set()
+                for pid, _ in left(seen):
+                    os.kill(pid, signal.SIGKILL)

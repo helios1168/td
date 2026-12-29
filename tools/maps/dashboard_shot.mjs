@@ -7,7 +7,7 @@
 //     --dump=<js expression>       print `dump: <its JSON>`            --sleep=<ms>
 //
 // It drives the browser over the DevTools protocol in real time and waits after every step for the page's own "the map has drawn" mark
-// (body[data-map=idle], or failed when it could not start: an error at the end, also when a later step clears it) and for its maps to be at rest (AT_REST): `chrome --screenshot --virtual-time-budget` cannot be used, the map's worker never answers
+// (body[data-map=idle], or failed when it could not start: an error whenever it says so, also when a later step clears it or during the picture) and for its maps to be at rest (AT_REST): `chrome --screenshot --virtual-time-budget` cannot be used, the map's worker never answers
 // under virtual time and the map comes out blank.  --no-sandbox: the GPU process does not start inside an agent sandbox; the page
 // is a local file and the last line printed lists every request that was not file:, blob: or data: (there must be none).
 import {spawn} from 'node:child_process';
@@ -60,7 +60,7 @@ const KEEP_MAPS = `(() => { const maps = globalThis.shotMaps = [], due = globalT
 const AT_REST = `(async () => { for (const _ of [1, 2]) { await new Promise((r) => requestAnimationFrame(r)); if (shotDue.size) return false; } const mark = document.body?.dataset.map;
   return mark === 'failed' || mark === 'idle' && globalThis.shotMaps.every((m) => !m.getContainer().getClientRects().length || m.shotRest && m.loaded() && !m.isMoving()); })()`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let ws, code = 0, failed = false;
+let ws, code = 0;
 try {
   let at;
   for (let i = 0; i < 300 && !at; i++) { await sleep(200); try { at = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').match(/^(\d+)\n(\/devtools\/.+)/); } catch {} }
@@ -74,7 +74,7 @@ try {
     if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); }
     else if (m.method === 'Runtime.consoleAPICalled') console.log('console.' + m.params.type + ':', m.params.args.map((a) => a.value ?? a.description ?? '').join(' '));
     else if (m.method === 'Runtime.exceptionThrown') { code = 1; console.log('EXCEPTION:', m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text); }
-    else if (m.method === 'Runtime.bindingCalled') failed = true;
+    else if (m.method === 'Runtime.bindingCalled') { code = 1; console.log(`the map did not start (renderer asked for: ${GL.join(' ')})`); }
     else if (m.method === 'Network.requestWillBeSent') requests.push(m.params.request.url);
   });
   const send = (method, params = {}, sessionId) => new Promise((res, rej) => { pending.set(++id, (m) => m.error ? rej(new Error(method + ': ' + m.error.message)) : res(m.result)); ws.send(JSON.stringify({id, method, params, sessionId})); });
@@ -108,9 +108,8 @@ try {
     } else continue;
     await drawn();
   }
-  if (failed) { code = 1; console.log(`the map did not start (renderer asked for: ${GL.join(' ')})`); }
   if (png !== '-') await sleep(400);
-  if (png !== '-') { writeFileSync(png, Buffer.from((await S('Page.captureScreenshot', {format: 'png'})).data, 'base64')); console.log('wrote', resolve(png)); }
+  if (png !== '-') { writeFileSync(png, Buffer.from((await S('Page.captureScreenshot', {format: 'png'})).data, 'base64')); console.log('wrote', resolve(png)); await run('0'); }     // (its answer comes after a `failed` said during the capture)
   const outside = requests.filter((u) => !/^(file|blob|data|about):/.test(u));
   if (outside.length) code = 1;
   console.log('requests not local:', JSON.stringify(outside));

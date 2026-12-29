@@ -17,13 +17,13 @@ setTimeout(() => {}, 90000);                            // (a timer of the page 
 </script>"""
 
 
-def shot(*steps, **env):
-    """(exit code, what it printed, its `dump:` values, the profile folders left) of the script on PAGE."""
+def shot(*steps, png="-", **env):
+    """(exit code, what it printed, its `dump:` values, the profile folders left) of the script on PAGE, with a picture `png`."""
     node, script = page_.chromium()
     with tempfile.TemporaryDirectory() as d:
         with open(os.path.join(d, "page.html"), "w") as f:
             f.write(PAGE)
-        r = subprocess.run([node, script, os.path.join(d, "page.html"), "-", "--size=800x600", *steps], capture_output=True, text=True, timeout=120, env={**os.environ, "TMPDIR": d, **env})
+        r = subprocess.run([node, script, os.path.join(d, "page.html"), png, "--size=800x600", *steps], cwd=d, capture_output=True, text=True, timeout=120, env={**os.environ, "TMPDIR": d, **env})
         return r.returncode, r.stdout + r.stderr, [json.loads(ln[6:]) for ln in r.stdout.splitlines() if ln.startswith("dump: ")], [n for n in os.listdir(d) if n.startswith("td-shot-")]
 
 
@@ -49,3 +49,12 @@ def test_a_map_that_failed_is_an_error_also_when_a_later_step_clears_it_and_no_p
     for steps, env, said in ((["--eval=nothing.here"], {}, "ERROR: ReferenceError"), ([], {"TD_CHROME": "/usr/bin/false"}, "ERROR: the browser ended: 1")):
         code, out, _, left = shot(*steps, **env)
         assert code == 1 and said in out and not left, (steps, code, out, left)
+
+
+def test_a_map_that_fails_while_the_picture_is_taken_is_an_error():
+    """The mark `failed` 0.2 s after the last step, while the script settles for the picture (0.4 s), and at the end of 0.7 s in which the page is busy and the picture waits for it: exit 1, with the picture."""
+    if page_.chromium() is None:
+        return
+    for busy in (0, 700):
+        code, out, _, left = shot(f"--eval=setInterval(() => {{ const end = performance.now() + {busy}; while (performance.now() < end); document.body.dataset.map = 'failed'; }}, 200)", png="a.png")
+        assert code == 1 and "the map did not start" in out and "a.png" in out and "TIMED OUT" not in out and not left, (busy, code, out, left)
