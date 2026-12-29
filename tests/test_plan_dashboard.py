@@ -26,6 +26,7 @@ import csv
 import functools
 import gzip
 import importlib.util
+import itertools
 import json
 import os
 import pathlib
@@ -2060,6 +2061,27 @@ def test_a_floating_labels_text_is_the_hover_tooltips_block_and_its_numbers_tie_
         assert l["text"].split("\n")[0].startswith("Contested today · " if l["kind"] == "contested" else "Shared, not yet split · ") and l["state"] in l["text"].split("\n")[0], l["text"]
         assert l["lines"] <= 6, l["text"]
     assert any("sales $" in l["text"] for l in labels) and (any(l["text"].endswith(" more") for l in labels) or all(l["n"] <= 4 for l in labels))
+
+
+def test_the_contested_areas_group_zips_by_the_measured_shapes_not_the_drawn_ones():
+    """Review (2026-12-28, #153): the areas followed the drawn shapes, which also take empty land: the label of 86001's area said $8.1MM, not $29.0MM.  Regional, Plan, the suggested choices: with its labels placed by the drawn shapes, as
+    the page does, the page's data gives the areas that the page's own `inPoint` gives on the run's measured shapes (geo.zips): 204, as before the display shapes.  `mid` is that point of every ZIP drawn, to the nearest 1/Q degree."""
+    if not have_geo():
+        return
+    p = pdash.payload(geo_(), RUN)
+    measured = [dash.encode(g) for g in dash.lonlat(geo_().zips[z] for z in p["zips"][:p["nShape"]])]
+    rule = re.search(r"^const ring = .*?^};\n", pathlib.Path(JS).read_text(encoding="utf-8"), re.S | re.M).group(0)
+    areas = lambda shapes, page: node_engine(f"""(() => {{ {rule}
+      const at = P.shapes.map((g) => inPoint(shape(g))), run = (bare) => E.run({DEFAULTS}, bare);
+      return {{at, areas: E.areas(run(false), run(true), 2, (z) => at[z] || null).map((c) => [c.zs.map((z) => P.zips[z]), c.total, E.areaText(c)])}}; }})()""", page={**page, "shapes": shapes})
+    got, want = areas(p["geom"]["zips"], p), areas(measured, {k: v for k, v in p.items() if k != "mid"})
+    if got is None:
+        return
+    sedona = lambda r: [text.split("\n")[0] for zips, _, text in r["areas"] if "86001" in zips]
+    assert len(want["areas"]) == 204 and sedona(want) == ["Contested today · AZ · $29.0MM"], (len(want["areas"]), sedona(want))
+    assert got["areas"] == want["areas"], (len(got["areas"]), sedona(got))
+    x, y = (list(itertools.accumulate(p["mid"][i::2])) for i in (0, 1))
+    assert len(x) == len(y) == p["nShape"] and all(abs(a - p["q"] * u) < 0.501 and abs(b - p["q"] * v) < 0.501 for a, b, (u, v) in zip(x, y, want["at"]))
 
 
 def test_labels_are_on_in_plan_and_compare_off_in_today_have_a_toggle_and_the_wh_territories_tie_to_the_table():
