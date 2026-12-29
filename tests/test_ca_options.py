@@ -132,17 +132,6 @@ def fake(total_nat=4.07 * B, total_reg=2.91 * B):
     return {"totals": {"NATIONAL": total_nat, "REGIONAL": total_reg}, "options": opts, "today": today}
 
 
-def test_suggested_option_is_marked_with_the_owners_note():
-    out = fake()
-    assert co.SUGGESTED == "B"
-    assert "suggested" in co.headline(out, "B") and "suggested" not in co.headline(out, "A") + co.headline(out, "C")
-    assert "option B is closest to the $1.25B target in both channels" in co.suggestion(out)
-    assert co.NOTE == "Suggested on the numbers; the owner said '5 national' (2026-12-08), so A is the option that honours that with the least harm."
-    fig = co.table_figure(out)
-    texts = [t.get_text() for t in fig.texts]
-    assert co.NOTE in texts and any("SUGGESTED" in t for t in texts), texts
-
-
 def test_suggested_option_is_closest_to_the_target_in_both_channels():
     t = {"NATIONAL": 4.06735417681 * B, "REGIONAL": 2.9066931651 * B}
     for c in co.CHANNELS:

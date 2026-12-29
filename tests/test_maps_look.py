@@ -25,11 +25,6 @@ def _load():
     return mod
 
 
-def test_look_parses_as_python_39():
-    # the lower bound: the runtime is 3.12, the 3.9 grammar is the stricter parse
-    _tree()
-
-
 def test_look_imports_nothing_from_td():
     roots = set()
     for node in ast.walk(_tree()):
