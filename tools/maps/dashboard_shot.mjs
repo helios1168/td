@@ -11,7 +11,7 @@
 // under virtual time and the map comes out blank.  --no-sandbox: the GPU process does not start inside an agent sandbox; the page
 // is a local file and the last line printed lists every request that was not file:, blob: or data: (there must be none).
 import {spawn} from 'node:child_process';
-import {existsSync, mkdtempSync, readdirSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync} from 'node:fs';
 import {homedir, tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -33,15 +33,19 @@ if (!exe) { console.error('no headless Chromium: set TD_CHROME to a chrome or ch
 const [file, hash = ''] = page.split('#');
 const url = (/^[a-z]+:\/\//.test(file) ? file : pathToFileURL(resolve(file)).href) + (hash ? '#' + hash : '');
 const [W, H] = (steps.find((a) => a.startsWith('--size=')) || '--size=1920x1080').slice(7).split('x').map(Number);
-const port = 9300 + Math.floor(Math.random() * 600);
-const proc = spawn(exe, ['--headless', '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', `--remote-debugging-port=${port}`,
-  `--user-data-dir=${mkdtempSync(join(tmpdir(), 'td-shot-'))}`, `--window-size=${W},${H}`, '--hide-scrollbars', 'about:blank'], {stdio: 'ignore'});
+const profile = mkdtempSync(join(tmpdir(), 'td-shot-'));
+// port 0: the browser takes a free port and writes it to its profile folder, so two at once never share one; the pipe is not read: the
+// browser ends by itself when it closes, however this script ended (a kill -9 included)
+const proc = spawn(exe, ['--headless', '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--remote-debugging-port=0', '--remote-debugging-pipe',
+  `--user-data-dir=${profile}`, `--window-size=${W},${H}`, '--hide-scrollbars', 'about:blank'], {stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe']});
+proc.on('exit', (c, s) => { console.log('ERROR: the browser ended:', s || c); process.exit(1); });          // by itself: its own end below is not waited for
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let ws, code = 0;
 try {
-  let info;
-  for (let i = 0; i < 60 && !info; i++) { await sleep(200); try { info = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); } catch {} }
-  ws = new WebSocket(info.webSocketDebuggerUrl);
+  let at;
+  for (let i = 0; i < 300 && !at; i++) { await sleep(200); try { at = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').match(/^(\d+)\n(\/devtools\/.+)/); } catch {} }
+  if (!at) throw new Error(`the browser did not start: no DevToolsActivePort in ${profile} after 60 s`);
+  ws = new WebSocket(`ws://127.0.0.1:${at[1]}${at[2]}`);
   await new Promise((r) => ws.addEventListener('open', r));
   let id = 0;
   const pending = new Map(), requests = [];
