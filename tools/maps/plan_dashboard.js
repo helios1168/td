@@ -523,8 +523,9 @@ function writeHash(push) {
 }
 function present(k, tab = S.tab) {              // does the person have a place on the page (on the tab): a role in the plan, or ZIPs held today?
   if (tab === 'ALL') return false;
-  if (SIMPLE) return inPlan(k) && (NOW.per[CHS.indexOf(tab)].has(k) || E.todayBy('both', CHS.indexOf(tab)).has(k));       // its person view is one channel, today and the plan together
-  return S.mode !== 'today' && CHS.some((_, ci) => NOW.per[ci].has(k)) || S.mode !== 'plan' && CHS.some((_, ci) => E.todayBy('both', ci).has(k));
+  const ci = CHS.indexOf(tab);
+  if (SIMPLE) return inPlan(k) && (NOW.per[ci].has(k) || E.todayBy('both', ci).has(k));       // its person view is one channel, today and the plan together
+  return S.mode !== 'today' && NOW.per[ci].has(k) || S.mode !== 'plan' && E.todayBy('both', ci).has(k);
 }
 const goTo = (k) => { const key = P.keys[k], tab = present(k) ? S.tab : CHS.find((c) => present(k, c)); return tab && tab !== S.tab ? `tab=${tab}&sel=${key}` : `sel=${key}`; };       // select a person from anywhere: on All (or a tab they have no place on) in the first channel where they do, as Find does
 const placed = (k) => CHS.some((_, ci) => NOW.per[ci].has(k)) || E.heldZ.has(k);       // does the person have a place anywhere: a role under the choices, or ZIPs held today?
@@ -533,7 +534,7 @@ function commit(push) {                         // one colouring at a time (Sale
   NOW = E.run(choicesOf());
   if (SIMPLE) { PLAN = SIM.people(NOW); $('find-list').innerHTML = [...PLAN].map((k) => `<option value="${esc(label(k))}">`).join(''); }       // before anything asks who is in the plan
   const {key} = sel();
-  if (key !== undefined && !present(key)) S.sel = '';
+  if (key !== undefined && (S.tab === 'ALL' || !(SIMPLE ? [S.tab] : CHS).some((c) => present(key, c)))) S.sel = '';       // the detailed page's card shows every channel, so a selection is let go only when the person has no place in any channel this mode; the simple page's person view is its tab's
   const picked = [...whoSet()], gone = picked.filter((k) => !placed(k));
   if (gone.length) { S.who = picked.filter(placed).map((k) => P.keys[k]).join(','); NOTE += `${NOTE && '. '}${gone.map(label).join(', ')} left the filter: no place under these choices`; }
   const w = whoSet(), now = sel().key;
@@ -1304,7 +1305,7 @@ function impactBlock(title, x, id) {
   </tbody></table>
     <p class="small" data-sum="${sumD}">$ is what the channel's people own or share (the list's “people share” total less $ no one owns); open is $ no one can cover. The channel changes and open add up to ${signed(sumD) === '–' ? '$0' : signed(sumD)}: $ only moves. WH total (territories and outside them): ${money(x.wh.before)} → ${money(x.wh.after)}.</p>
     ${x.people.length ? `<table class="imp people" data-block="${esc(id)}"><thead><tr><th class="l">Person</th><th class="l">Role</th><th class="l">$ before → after</th></tr></thead><tbody>${x.people.slice(0, 12).map((p) =>
-      `<tr data-k="${esc(P.keys[p.k])}"><td class="l"><button class="who" data-go="${goTo(p.k)}" title="${esc(P.keys[p.k])}">${esc(label(p.k))}</button><div class="sub">${esc(P.keys[p.k])}</div></td><td class="l">${p.roles0.join() === p.roles1.join() ? roleText(p.roles1) : `${roleText(p.roles0)} → <b>${roleText(p.roles1)}</b>`}</td><td class="l">${CHS.map((c, i) => p.before[i] === null && p.after[i] === null ? '' : `<div>${CH_TAB[c]} ${fromTo(p.before[i], p.after[i])}</div>`).join('')}</td></tr>`).join('')}</tbody></table>${more > 0 ? `<p class="small">and ${more} more whose $ changes less.</p>` : ''}` : '<p class="small">No role or $ changes.</p>'}`;
+      `<tr data-k="${esc(P.keys[p.k])}"><td class="l"><button class="who" data-k="${esc(P.keys[p.k])}" title="${esc(P.keys[p.k])}">${esc(label(p.k))}</button><div class="sub">${esc(P.keys[p.k])}</div></td><td class="l">${p.roles0.join() === p.roles1.join() ? roleText(p.roles1) : `${roleText(p.roles0)} → <b>${roleText(p.roles1)}</b>`}</td><td class="l">${CHS.map((c, i) => p.before[i] === null && p.after[i] === null ? '' : `<div>${CH_TAB[c]} ${fromTo(p.before[i], p.after[i])}</div>`).join('')}</td></tr>`).join('')}</tbody></table>${more > 0 ? `<p class="small">and ${more} more whose $ changes less.</p>` : ''}` : '<p class="small">No role or $ changes.</p>'}`;
 }
 function renderImpact() {
   const ch = choicesOf(), off = P.groups.filter((g) => ch[g.id] !== g.default), key = JSON.stringify(ch);
@@ -1321,6 +1322,7 @@ function renderImpact() {
   $('impact-sum').textContent = `Impact of this choice${off.length ? `: ${off.length} away from the suggested` : ': none, all suggested'}`;
   d.open = IMPACT_OPEN === null ? off.length > 0 : IMPACT_OPEN;
   $('impact-body').innerHTML = IMPACT.html + `<div class="small" id="movers">${MOVERS || 'Choices that move a person across channels: …'}</div>`;
+  for (const b of $('impact-body').querySelectorAll('.who[data-k]')) b.dataset.go = goTo(P.keys.indexOf(b.dataset.k));       // the link depends on the tab and the mode: worked out on every draw, not kept in IMPACT
 }
 function moversNote() {                         // computed once, after the first paint: each option against the suggested ones
   const by = new Map();
