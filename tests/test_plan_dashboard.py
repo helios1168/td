@@ -2102,7 +2102,7 @@ def test_the_impact_of_a_choice_ties_to_the_footer_and_the_tables_differences_fo
     The engine's ties run under the WH plans c12w (12 territories, California one) and compact (11, partial coverage: part of the WH $ goes to regional), the page's under the default (c12w).  LINK (Texas national:
     R105 regional now, national in the plan): from All, or from the WH tab, the person link in the impact panel goes to a tab where R105 has a place (as the bottom table's rows and Find do), with
     the selection kept and the card open; before, All dropped the selection silently."""
-    if not have_geo() or chromium() is None:
+    if not have_run():
         return
     def ties(wh):
         """The engine's impact numbers for each change, the WH plan `wh` pinned in the defaults and in the changed runs."""
@@ -2132,6 +2132,8 @@ def test_the_impact_of_a_choice_ties_to_the_footer_and_the_tables_differences_fo
     assert default == "c12w", default                # the page's default WH plan: the page part below is the default's; the engine part runs under both
     ties("compact")
     tx, swap, both = ties(default)
+    if not have_geo() or chromium() is None:
+        return
     # the page: the same numbers in the panel, the footer's open, in every tab (here the WH and All tabs), and the person's card with every channel
     d = ("--dump=({blocks: [...document.querySelectorAll('#impact-body table.imp:not(.people)')].map((t) => ({id: t.dataset.block, ch: [...t.querySelectorAll('tr[data-ch]')].map((r) => [r.dataset.ch, +r.dataset.d]), open: +t.querySelector('tr[data-open]').dataset.d,"
          " openAfter: t.querySelector('tr[data-open] td:nth-child(3)').textContent})), people: [...document.querySelectorAll('#impact-body table.people tbody tr')].map((r) => [r.dataset.k, r.children[1].textContent.replace(/\\s+/g, ' ').trim()]),"
