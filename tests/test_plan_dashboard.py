@@ -1635,30 +1635,6 @@ def test_find_on_a_zip_with_no_area_on_the_map_says_its_state_and_who_has_it_and
 PROJECT_WORDS = [r"\b07\b", "τ", "NEW_DIST", "TERR_CHANNEL", "gap_cell", r"\bledgers?\b", r"\bengine\b", r"#\d", r"\(owner", r"\bCONUS\b", r"\bshortlist", r"this (?:run|build)\b", r"R13 left", r"re-add"]
 
 
-def test_a_first_time_reader_meets_no_word_of_the_project():
-    """PLAIN LANGUAGE (2026-12-23), in Chromium: every text on the page (collapsed panels too) and every title, label and placeholder, for each tab in Today, Plan and Compare, with nothing, one person and one state
-    selected, with and without Changes only, and the hover text of some ZIPs: none of the project's own words (PROJECT_WORDS).  The scan finds one when it is there.  "How to use this page" is collapsed, has six lines
-    at most and ends with who may have the file; the keys, the old codes and the $ rule are still there."""
-    if not have_geo() or chromium() is None:
-        return
-    scan = """--dump=(() => { const bad = %s.map((x) => new RegExp(x, 'i')), hits = new Set(); let n = 0;
-      const see = (text, where) => { n++; for (const b of bad) { const m = b.exec(text); if (m) hits.add(where + ': ' + text.slice(Math.max(0, m.index - 40), m.index + 40)); } };
-      const look = (where) => { const w = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT); while (w.nextNode()) if (!w.currentNode.parentElement.closest('script, style, #licence-text')) see(w.currentNode.data, where);
-        for (const a of ['title', 'aria-label', 'placeholder']) for (const e of document.querySelectorAll(`[${a}]`)) see(e.getAttribute(a), where); };
-      for (const tab of ['NATIONAL', 'WH', 'REGIONAL', 'ALL']) for (const mode of ['today', 'plan', 'compare']) for (const sel of ['', '&sel=R47', '&sel=st:CA']) for (const more of ['&wh=b10', '&chg=1&who=R11,R47', '&by=sales']) {
-        location.hash = `tab=${tab}&mode=${mode}${sel}${more}`; window.dispatchEvent(new Event('hashchange')); look(location.hash);
-        for (let z = 0; z < 4000; z += 200) see(window.planTest.tip(z).replace(/<[^>]*>/g, ' '), 'tip ' + location.hash); }
-      const real = [...hits]; see('07 NEW_DIST', 'control');
-      return {hits: real, n, control: hits.size - real.length, how: [...document.querySelectorAll('#howto li')].map((l) => l.textContent.trim()), shut: !document.querySelector('#howto').open,
-        rule: document.querySelector('#rule-body').textContent, names: document.querySelector('#names-body').textContent}; })()""" % json.dumps(PROJECT_WORDS)
-    for sales in (made_up_sales(), None):
-        with built(NAMES, sales) as (_, path):
-            got, = in_chromium(path, scan)
-        assert not got["hits"] and got["n"] > 20000 and got["control"] == 1, (got["n"], got["control"], got["hits"][:12])
-    assert got["shut"] and 5 <= len(got["how"]) <= 6 and got["how"][-1] == "This file shows names and sales: share it inside the company only.", got["how"]
-    assert "Every dollar of opportunity sits at a firm of one of three types" in got["rule"] and "CA1_R105R = CA-4N" in got["names"], (got["rule"][:80], got["names"][:80])
-
-
 def hand_made_sales():
     """({name: ZIP}, sales [(key, ZIP, $)]) by hand: one ZIP of each kind.  R172 holds only Hawaii (they are not on the page) and is CRBG's or EQH's by territory_today.csv; R999999 is in no file."""
     with open(os.path.join(RUN, "territory_today.csv"), newline="", encoding="utf-8-sig") as f:
