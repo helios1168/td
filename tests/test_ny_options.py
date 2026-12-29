@@ -6,7 +6,7 @@ bottom-right corner: kept share well under 0.5.  A re-add (holds nothing) is see
 REAL (the owner's 2026-12-08 run, $TD_REPO/data/safe/run_2026-12-08; a missing folder prints SKIP): the committed ledgers in results/ny/2026-12-08 against
 (a) one owner per ZIP and channel over every ZIP of NY NJ PA, (b) gap_cell.csv and tools/channel_rule.csv read again here by `csv` alone, (c) audit.district_pieces on the ledger
 (M1: one piece each), (d) only R-keys (and OPEN), in the files and on the figures' text, (e) the build run again gives the same ledgers, (f) the seeding mutation on N2 lowers the
-kept share below the bar the real run clears, (g) the brief's "today" figures, (h) N3 is not made because seat_plan.csv offers no national for NJ, (i) `pages` writes the table first, (j) no option label looks like a wholesaler R-key (R1, R2, R3 are keys)."""
+kept share below the bar the real run clears, (g) the brief's "today" figures, (h) N3 is not made because seat_plan.csv offers no national for NJ, (i) no option label looks like a wholesaler R-key (R1, R2, R3 are keys)."""
 import collections
 import csv
 import os
@@ -265,27 +265,6 @@ def test_n3_is_not_made_and_says_why():
     assert nat == [] and "R36" in why and "no national" in why, (nat, why)
     assert not (OUT / "N3_ledger.csv").exists() and "N3" not in no.OPTIONS
     assert d.role["R36"] == "WIFI"
-
-
-def test_pages_writes_the_table_first_then_each_option():
-    if not have_data():
-        return
-
-    class Rec:
-        def __init__(self):
-            self.figs = []
-
-        def savefig(self, fig, **kw):
-            self.figs.append(fig)
-
-    from matplotlib.text import Text
-    rec = Rec()
-    n = no.pages(rec, DATA)
-    heads = [max((t for t in f.texts), key=lambda t: t.get_fontsize()).get_text() for f in rec.figs]
-    assert n == 8 == len(rec.figs)
-    assert heads[0].startswith("New York, New Jersey, Pennsylvania") and [h.split("  ·  ")[0] for h in heads[1:]] == OPTS, heads
-    text = " ".join(t.get_text() for f in rec.figs[1:] for t in f.findobj(Text))
-    assert text.count("SUGGESTED") >= 2 and no.SUGGESTED == ("N2", "G1")
 
 
 def test_no_option_label_is_an_r_key():

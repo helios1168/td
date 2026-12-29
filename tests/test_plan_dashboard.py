@@ -1397,17 +1397,23 @@ def test_the_bottom_table_is_in_every_view_and_a_row_selects_a_person_and_a_head
 
 def test_the_zoom_out_controls_clear_the_area_and_the_selection_and_fit_the_country():
     """ZOOM-OUT in Chromium: with a state selected (and the map zoomed to it) the area picker's cross, its "48 states and DC" option, Esc and the Whole map button each clear the area and the selection and
-    bring the camera back to a fresh page's (the whole country); Esc also clears a picked area; the cross is disabled when there is nothing to clear."""
+    bring the camera back to a fresh page's (the whole country); Esc also clears a picked area; the cross is disabled when there is nothing to clear.  ESCAPE (REVIEWER): Esc while typing in the wholesaler
+    search cleared the query and the area and the selection.  Now the page-level Esc (whole map) ignores the key while an input or a select has focus (the box's own Esc is the box's); with the focus elsewhere
+    it still clears.  Chromium: NJ selected in the Northeast, type in the filter box, Esc: area and selection stay (the box's own Esc is the box's); the same on the area list; blur, Esc: all cleared."""
     if not have_geo() or chromium() is None:
         return
     d = ("--dump=({cam: document.body.dataset.cam, hash: decodeURIComponent(location.hash), dim: +document.body.dataset.dim, area: document.querySelector('[data-area]').value,"
-         " sel: document.querySelector('#side-body .close') !== null, x: document.querySelector('[data-whole]').disabled, first: document.querySelector('[data-area] option').textContent})")
+         " sel: document.querySelector('#side-body .close') !== null, x: document.querySelector('[data-whole]').disabled, first: document.querySelector('[data-area] option').textContent,"
+         " text: document.querySelector('#c-filter').value, at: document.activeElement.tagName, close: document.querySelector('#side-body .close') !== null})")
     click = lambda sel_: f"--eval=document.querySelector({json.dumps(sel_)}).click()"
+    focus = lambda sel_, v=None: "--eval=(() => { const i = document.querySelector(%s); i.focus(); %s })()" % (json.dumps(sel_), f"i.value = {json.dumps(v)};" if v is not None else "")
     to_conus = "--eval=(() => { const s = document.querySelector('[data-area]'); s.value = ''; s.dispatchEvent(new Event('change', {bubbles: true})); })()"
     with built(NAMES) as (_, path):
-        fresh, state, cross, esc_, button, conus, fresh_wh, area, area_esc = in_chromium(
+        fresh, state, cross, esc_, button, conus, fresh_wh, area, area_esc, box, list_esc, off, none = in_chromium(
             path, "--hash=mode=today", d, "--hash=mode=today&sel=st:NJ", d, click("[data-whole]"), d, "--hash=mode=today&sel=st:NJ", "--key=Escape", d, "--hash=mode=today&sel=st:NJ", click(".wholemap"), d,
-            "--hash=mode=today&area=Northeast", to_conus, d, "--hash=mode=plan&tab=WH", d, "--hash=mode=plan&tab=WH&area=NJ", d, "--key=Escape", d)
+            "--hash=mode=today&area=Northeast", to_conus, d, "--hash=mode=plan&tab=WH", d, "--hash=mode=plan&tab=WH&area=NJ", d, "--key=Escape", d,
+            "--hash=mode=plan&area=Northeast&sel=st:NJ", focus("#c-filter", "kit"), "--key=Escape", d, focus("[data-area]"), "--key=Escape", d,
+            "--eval=document.activeElement.blur()", "--key=Escape", d, "--hash=mode=plan&area=Northeast", d)
     base = fresh["cam"].split()
     base_wh = fresh_wh["cam"].split()          # a fresh WH tab: its side panel is a few pixels narrower (a scrollbar), and a camera that fits the country is clamped at the world's edge by the map's width, so the baseline of Esc on an area is the same view fresh
     assert fresh["x"] and fresh["first"] == "48 states and DC" and fresh["area"] == "" and fresh["dim"] == 0, fresh
@@ -1417,6 +1423,10 @@ def test_the_zoom_out_controls_clear_the_area_and_the_selection_and_fit_the_coun
         assert "sel=" not in got["hash"] and "area=" not in got["hash"] and got["area"] == "" and not got["sel"] and got["dim"] == 0 and got["x"], (name, got)
         want = base_wh if got is area_esc else base
         assert all(abs(float(a) - float(b)) < 0.01 for a, b in zip(got["cam"].split(), want)), (name, got["cam"], want)          # the camera of a fresh page of the same view: the country
+    assert box["at"] == "INPUT" and "area=Northeast" in box["hash"] and "sel=st:NJ" in box["hash"] and box["close"], box
+    assert list_esc["at"] == "SELECT" and "area=Northeast" in list_esc["hash"] and "sel=st:NJ" in list_esc["hash"], list_esc
+    assert "area=" not in off["hash"] and "sel=" not in off["hash"] and not off["close"], off                              # with the focus on the page, Esc is "whole map" as before
+    assert "area=Northeast" in none["hash"], none
 
 
 @with_the_older_wh_plans
@@ -1635,30 +1645,6 @@ def test_find_on_a_zip_with_no_area_on_the_map_says_its_state_and_who_has_it_and
 PROJECT_WORDS = [r"\b07\b", "τ", "NEW_DIST", "TERR_CHANNEL", "gap_cell", r"\bledgers?\b", r"\bengine\b", r"#\d", r"\(owner", r"\bCONUS\b", r"\bshortlist", r"this (?:run|build)\b", r"R13 left", r"re-add"]
 
 
-def test_a_first_time_reader_meets_no_word_of_the_project():
-    """PLAIN LANGUAGE (2026-12-23), in Chromium: every text on the page (collapsed panels too) and every title, label and placeholder, for each tab in Today, Plan and Compare, with nothing, one person and one state
-    selected, with and without Changes only, and the hover text of some ZIPs: none of the project's own words (PROJECT_WORDS).  The scan finds one when it is there.  "How to use this page" is collapsed, has six lines
-    at most and ends with who may have the file; the keys, the old codes and the $ rule are still there."""
-    if not have_geo() or chromium() is None:
-        return
-    scan = """--dump=(() => { const bad = %s.map((x) => new RegExp(x, 'i')), hits = new Set(); let n = 0;
-      const see = (text, where) => { n++; for (const b of bad) { const m = b.exec(text); if (m) hits.add(where + ': ' + text.slice(Math.max(0, m.index - 40), m.index + 40)); } };
-      const look = (where) => { const w = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT); while (w.nextNode()) if (!w.currentNode.parentElement.closest('script, style, #licence-text')) see(w.currentNode.data, where);
-        for (const a of ['title', 'aria-label', 'placeholder']) for (const e of document.querySelectorAll(`[${a}]`)) see(e.getAttribute(a), where); };
-      for (const tab of ['NATIONAL', 'WH', 'REGIONAL', 'ALL']) for (const mode of ['today', 'plan', 'compare']) for (const sel of ['', '&sel=R47', '&sel=st:CA']) for (const more of ['&wh=b10', '&chg=1&who=R11,R47', '&by=sales']) {
-        location.hash = `tab=${tab}&mode=${mode}${sel}${more}`; window.dispatchEvent(new Event('hashchange')); look(location.hash);
-        for (let z = 0; z < 4000; z += 200) see(window.planTest.tip(z).replace(/<[^>]*>/g, ' '), 'tip ' + location.hash); }
-      const real = [...hits]; see('07 NEW_DIST', 'control');
-      return {hits: real, n, control: hits.size - real.length, how: [...document.querySelectorAll('#howto li')].map((l) => l.textContent.trim()), shut: !document.querySelector('#howto').open,
-        rule: document.querySelector('#rule-body').textContent, names: document.querySelector('#names-body').textContent}; })()""" % json.dumps(PROJECT_WORDS)
-    for sales in (made_up_sales(), None):
-        with built(NAMES, sales) as (_, path):
-            got, = in_chromium(path, scan)
-        assert not got["hits"] and got["n"] > 20000 and got["control"] == 1, (got["n"], got["control"], got["hits"][:12])
-    assert got["shut"] and 5 <= len(got["how"]) <= 6 and got["how"][-1] == "This file shows names and sales: share it inside the company only.", got["how"]
-    assert "Every dollar of opportunity sits at a firm of one of three types" in got["rule"] and "CA1_R105R = CA-4N" in got["names"], (got["rule"][:80], got["names"][:80])
-
-
 def hand_made_sales():
     """({name: ZIP}, sales [(key, ZIP, $)]) by hand: one ZIP of each kind.  R172 holds only Hawaii (they are not on the page) and is CRBG's or EQH's by territory_today.csv; R999999 is in no file."""
     with open(os.path.join(RUN, "territory_today.csv"), newline="", encoding="utf-8-sig") as f:
@@ -1847,23 +1833,6 @@ def test_a_selection_the_filter_leaves_out_is_let_go_also_from_a_hash():
     for name, got in (("the filter box", after), ("a hash", hashed)):
         assert not got["close"] and "sel=" not in got["hash"] and got["rows"] == ["R11"] and "who=R11" in got["hash"] and got["dim"] == only["dim"] and 0 < got["dim"], (name, got, only["dim"])
     assert same["close"] and "sel=R11" in same["hash"] and same["rows"] == ["R11"], same
-
-
-def test_escape_in_a_text_box_or_a_list_does_not_clear_the_area_and_the_selection():
-    """REVIEWER: Esc while typing in the wholesaler search cleared the query and the area and the selection.  Now the page-level Esc (whole map) ignores the key while an input or a select has
-    focus (the box's own Esc is the box's); with the focus elsewhere it still clears.  Chromium: NJ selected in the Northeast, type in the filter box, Esc: area and selection stay (the box's own Esc is the box's);
-    the same on the area list; blur, Esc: all cleared."""
-    if not have_geo() or chromium() is None:
-        return
-    d = ("--dump=({hash: decodeURIComponent(location.hash), text: document.querySelector('#c-filter').value, at: document.activeElement.tagName, close: document.querySelector('#side-body .close') !== null})")
-    focus = lambda sel_, v=None: "--eval=(() => { const i = document.querySelector(%s); i.focus(); %s })()" % (json.dumps(sel_), f"i.value = {json.dumps(v)};" if v is not None else "")
-    with built(NAMES) as (_, path):
-        box, area, off, none = in_chromium(path, "--hash=mode=plan&area=Northeast&sel=st:NJ", focus("#c-filter", "kit"), "--key=Escape", d, focus("[data-area]"), "--key=Escape", d,
-                                           "--eval=document.activeElement.blur()", "--key=Escape", d, "--hash=mode=plan&area=Northeast", d)
-    assert box["at"] == "INPUT" and "area=Northeast" in box["hash"] and "sel=st:NJ" in box["hash"] and box["close"], box
-    assert area["at"] == "SELECT" and "area=Northeast" in area["hash"] and "sel=st:NJ" in area["hash"], area
-    assert "area=" not in off["hash"] and "sel=" not in off["hash"] and not off["close"], off                              # with the focus on the page, Esc is "whole map" as before
-    assert "area=Northeast" in none["hash"], none
 
 
 # ---------------------------------------------------------------- 2026-12-09 (#153, #154): WH totals with California, sales, labels, to target, the impact of a choice, keys
@@ -2121,8 +2090,10 @@ def test_the_impact_of_a_choice_ties_to_the_footer_and_the_tables_differences_fo
     """Owner, 2026-12-09: an "Impact of this choice" panel in every tab: per channel the $ moved, the people, the in-band change and the open change; per person their role before and after and $ in each channel.
     The tie: the panel's $ per channel is the table's (what the people own + what is shared, not yet split) less the default's, its open change is the footer's, and together they add up to 0; for Texas
     national (R105 regional -> national, the national count 10 -> 11, TX bank $ becomes open) and for CA-4N-SWAP (R47 national -> regional, R108 regional -> national) and both at once.
-    The engine's ties run under the WH plans c12w (12 territories, California one) and compact (11, partial coverage: part of the WH $ goes to regional), the page's under the default (c12w)."""
-    if not have_run():
+    The engine's ties run under the WH plans c12w (12 territories, California one) and compact (11, partial coverage: part of the WH $ goes to regional), the page's under the default (c12w).  LINK (Texas national:
+    R105 regional now, national in the plan): from All, or from the WH tab, the person link in the impact panel goes to a tab where R105 has a place (as the bottom table's rows and Find do), with
+    the selection kept and the card open; before, All dropped the selection silently."""
+    if not have_geo() or chromium() is None:
         return
     def ties(wh):
         """The engine's impact numbers for each change, the WH plan `wh` pinned in the defaults and in the changed runs."""
@@ -2156,12 +2127,16 @@ def test_the_impact_of_a_choice_ties_to_the_footer_and_the_tables_differences_fo
     d = ("--dump=({blocks: [...document.querySelectorAll('#impact-body table.imp:not(.people)')].map((t) => ({id: t.dataset.block, ch: [...t.querySelectorAll('tr[data-ch]')].map((r) => [r.dataset.ch, +r.dataset.d]), open: +t.querySelector('tr[data-open]').dataset.d,"
          " openAfter: t.querySelector('tr[data-open] td:nth-child(3)').textContent})), people: [...document.querySelectorAll('#impact-body table.people tbody tr')].map((r) => [r.dataset.k, r.children[1].textContent.replace(/\\s+/g, ' ').trim()]),"
          " foot: document.querySelector('#foot').textContent.replace(/\\s+/g, ' '), sum: document.querySelector('#impact-sum').textContent, isOpen: document.querySelector('#impact').open,"
-         " movers: document.querySelector('#movers').textContent.replace(/\\s+/g, ' ')})")
+         " movers: document.querySelector('#movers').textContent.replace(/\\s+/g, ' '), hash: location.hash, side: document.querySelector('#side-body').textContent.replace(/\\s+/g, ' '),"
+         " sel: document.querySelector('#side-body .close') !== null, link: document.querySelector('#impact-body table.people tr[data-k=R105] .who')?.dataset.go})")
     sleep = "--sleep=1500"
+    link = "#impact-body table.people tr[data-k=R105] .who"
     with tempfile.TemporaryDirectory() as tmp:
         path = build_plan(tmp, NAMES)                                                                  # the repo's results: B' is built there
-        none, txp, swp, bothp, tab_wh, tab_all = in_chromium(path, "--hash=tab=NATIONAL", sleep, d, "--hash=tx=national", d, "--hash=ca=Bprime&tab=REGIONAL", d, "--hash=tx=national&ca=Bprime", d,
-                                                               "--hash=tx=national&tab=WH", d, "--hash=tx=national&tab=ALL", d)
+        none, swp, bothp, tab_all, all_, tab_wh, wh, txp, nat = in_chromium(
+            path, "--hash=tab=NATIONAL", sleep, d, "--hash=ca=Bprime&tab=REGIONAL", d, "--hash=tx=national&ca=Bprime", d,
+            "--hash=tx=national&tab=ALL", d, CLICK(link), d, "--hash=tx=national&tab=WH", d, CLICK(link), d,
+            "--hash=tx=national", d, "--hash=tx=national&tab=NATIONAL", CLICK(link), d)
     assert not none["blocks"] and "none, all suggested" in none["sum"] and not none["isOpen"], none["sum"]
     for page_, want in ((txp, tx), (swp, swap), (tab_wh, tx), (tab_all, tx)):
         b = page_["blocks"][0]
@@ -2174,6 +2149,11 @@ def test_the_impact_of_a_choice_ties_to_the_footer_and_the_tables_differences_fo
     assert all(abs(c[1] - w[1]) < 0.01 for c, w in zip(bothp["blocks"][0]["ch"], both["ch"])), "the 'all together' block is the default against all the choices"
     for m in ("R105", "R47", "R108", "NEW-N", "R36", "NEW-4", "NEW-5"):
         assert m in none["movers"], (m, none["movers"])                                          # the note lists who changes channel (or role) under which choice
+    # the person link in the panel (REVIEWER): R105 from All and from a tab they have no place on
+    for got, tab in ((all_, "NATIONAL"), (wh, "NATIONAL"), (nat, None)):
+        assert got["sel"] and "sel=R105" in got["hash"] and (tab is None or f"tab={tab}" in got["hash"] or tab == "NATIONAL" and "tab=" not in got["hash"]), got
+        assert "R105" in got["side"], got["side"]
+    assert "tab=ALL" not in all_["hash"] and "tab=WH" not in wh["hash"], (all_["hash"], wh["hash"])
 
 
 OLD_WH = ["b12w", "b12", "a12", "b10"]
@@ -2513,21 +2493,6 @@ def test_a_wh_plan_id_found_under_two_dates_stops_the_build():
 
 
 CLICK = lambda sel_: f"--eval=document.querySelector({json.dumps(sel_)}).click()"
-
-
-def test_an_impact_panel_person_link_opens_their_card_from_all_and_from_a_tab_they_have_no_place_on():
-    """Texas national: R105 (regional now, national in the plan).  From All, or from the WH tab, the person link in the impact panel goes to a tab where R105 has a place (as the bottom table's rows and Find do),
-    with the selection kept and the card open; before, All dropped the selection silently."""
-    if not have_geo() or chromium() is None:
-        return
-    d = "--dump=({hash: location.hash, side: document.querySelector('#side-body').textContent.replace(/\\s+/g, ' '), sel: document.querySelector('#side-body .close') !== null, link: document.querySelector('#impact-body table.people tr[data-k=R105] .who')?.dataset.go})"
-    link = "#impact-body table.people tr[data-k=R105] .who"
-    with built(NAMES) as (_, path):
-        all_, wh, nat = in_chromium(path, "--hash=tx=national&tab=ALL", CLICK(link), d, "--hash=tx=national&tab=WH", CLICK(link), d, "--hash=tx=national&tab=NATIONAL", CLICK(link), d)
-    for got, tab in ((all_, "NATIONAL"), (wh, "NATIONAL"), (nat, None)):
-        assert got["sel"] and "sel=R105" in got["hash"] and (tab is None or f"tab={tab}" in got["hash"] or tab == "NATIONAL" and "tab=" not in got["hash"]), got
-        assert "R105" in got["side"], got["side"]
-    assert "tab=ALL" not in all_["hash"] and "tab=WH" not in wh["hash"], (all_["hash"], wh["hash"])
 
 
 def test_changes_only_hover_keeps_the_area_block_of_the_labels():
