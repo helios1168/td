@@ -6,8 +6,8 @@
 //     --eval=<js>                  run it in the page                  --key=Tab,Tab,Enter   press keys
 //     --dump=<js expression>       print `dump: <its JSON>`            --sleep=<ms>
 //
-// It drives the browser over the DevTools protocol in real time and waits for the page's own "the map has drawn" mark
-// (body[data-map=idle], or failed when it could not start) after every step: `chrome --screenshot --virtual-time-budget` cannot be used, the map's worker never answers
+// It drives the browser over the DevTools protocol in real time and waits after every step for the page's own "the map has drawn" mark
+// (body[data-map=idle], or failed when it could not start) and for its maps to be at rest (AT_REST): `chrome --screenshot --virtual-time-budget` cannot be used, the map's worker never answers
 // under virtual time and the map comes out blank.  --no-sandbox: the GPU process does not start inside an agent sandbox; the page
 // is a local file and the last line printed lists every request that was not file:, blob: or data: (there must be none).
 import {spawn} from 'node:child_process';
@@ -39,6 +39,14 @@ const profile = mkdtempSync(join(tmpdir(), 'td-shot-'));
 const proc = spawn(exe, ['--headless', '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--remote-debugging-port=0', '--remote-debugging-pipe',
   `--user-data-dir=${profile}`, `--window-size=${W},${H}`, '--hide-scrollbars', 'about:blank'], {stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe']});
 proc.on('exit', (c, s) => { console.log('ERROR: the browser ended:', s || c); process.exit(1); });          // by itself: its own end below is not waited for
+// In the page, before its scripts: keep the maps it makes and whether each is at rest (it drew all it was asked to, and no camera moves).  The page's own mark is not
+// enough right after a step: it says idle until the page has taken the step, and while the labels it has just placed are not drawn yet.
+const KEEP_MAPS = `(() => { const maps = globalThis.shotMaps = []; let lib;
+  Object.defineProperty(globalThis, 'maplibregl', {configurable: true, get: () => lib, set(v) { const M = v.Map; lib = v;
+    v.Map = class extends M { constructor(o) { super(o); maps.push(this); this.on('render', () => { this.shotRest = false; }); this.on('idle', () => { this.shotRest = true; }); } }; }}); })()`;
+// Two frames first: what a step asked of a map is being drawn by then, and the page has seen its new sizes (its ResizeObserver).
+const AT_REST = `(async () => { for (const _ of [1, 2]) await new Promise((r) => requestAnimationFrame(r)); const mark = document.body?.dataset.map;
+  return mark === 'failed' || mark === 'idle' && globalThis.shotMaps.every((m) => !m.getContainer().getClientRects().length || m.shotRest && m.loaded() && !m.isMoving()); })()`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let ws, code = 0;
 try {
@@ -62,14 +70,19 @@ try {
   const S = (m, p) => send(m, p, sessionId);
   for (const d of ['Runtime', 'Page', 'Network']) await S(d + '.enable');
   await S('Emulation.setDeviceMetricsOverride', {width: W, height: H, deviceScaleFactor: 1, mobile: false});
+  await S('Page.addScriptToEvaluateOnNewDocument', {source: KEEP_MAPS});
   await S('Page.navigate', {url});
   const run = async (expression) => { const r = await S('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true}); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
-  const drawn = async () => { for (let t = 0; t < 240; t++) { await sleep(250); try { if (await run('["idle", "failed"].includes(document.body.dataset.map)')) return; } catch {} } code = 1; console.log('TIMED OUT waiting for the map to draw'); };
+  const drawn = async () => {
+    const end = Date.now() + 60000;
+    while (Date.now() < end) { try { if (await Promise.race([run(AT_REST), sleep(end - Date.now())])) return; } catch {} await sleep(25); }
+    code = 1; console.log('TIMED OUT waiting for the map to draw');
+  };
   const press = async (key) => { const p = {key, code: key, windowsVirtualKeyCode: {Tab: 9, Enter: 13, Escape: 27}[key] || 0}; await S('Input.dispatchKeyEvent', {type: 'keyDown', ...p}); await S('Input.dispatchKeyEvent', {type: 'keyUp', ...p}); };
   await drawn();
   for (const a of steps) {
     const v = a.slice(a.indexOf('=') + 1);
-    if (a.startsWith('--hash=')) await run(`location.hash = ${JSON.stringify(v)}`);
+    if (a.startsWith('--hash=')) await run(`new Promise((r) => { const was = location.href; location.hash = ${JSON.stringify(v)}; if (location.href === was) r(); else addEventListener('hashchange', () => r(), {once: true}); })`);       // (the page's own listener is first)
     else if (a.startsWith('--eval=')) await run(v);
     else if (a.startsWith('--dump=')) console.log('dump:', JSON.stringify(await run(v)));
     else if (a.startsWith('--sleep=')) await sleep(+v);
@@ -79,10 +92,9 @@ try {
       await S('Input.dispatchMouseEvent', {type: 'mouseMoved', x: +x, y: +y});
       if (click) for (const type of ['mousePressed', 'mouseReleased']) await S('Input.dispatchMouseEvent', {type, x: +x, y: +y, button: 'left', clickCount: 1});
     } else continue;
-    await sleep(400);
     await drawn();
   }
-  await sleep(400);
+  if (png !== '-') await sleep(400);
   if (png !== '-') { writeFileSync(png, Buffer.from((await S('Page.captureScreenshot', {format: 'png'})).data, 'base64')); console.log('wrote', resolve(png)); }
   const outside = requests.filter((u) => !/^(file|blob|data|about):/.test(u));
   if (outside.length) code = 1;
