@@ -1594,10 +1594,10 @@ def test_find_on_a_hawaii_or_alaska_zip_or_name_says_it_is_off_the_map_and_point
     line = "is off the map. Its $ are on the “Off the map” line at the bottom of the page."
     read = "({said: document.querySelector('#found').textContent, lit: [...document.querySelectorAll('#offmap [data-off]')].filter((e) => getComputedStyle(e).backgroundColor === 'rgb(250, 148, 84)').map((e) => e.dataset.off), hash: location.hash})"
     ask = ("const found = document.querySelector('#found'), i = document.querySelector('#c-find');"
-           " const cancel = () => document.getAnimations().filter((a) => a.effect && a.effect.target && a.effect.target.closest && a.effect.target.closest('#offmap')).forEach((a) => a.cancel());"
-           " const ask = async (q) => { cancel(); found.textContent = ''; i.value = ''; i.value = q; i.dispatchEvent(new Event('change', {bubbles: true})); await new Promise((r) => setTimeout(r, 60)); return " + read + "; };")
+           " const ask = async (q) => { found.textContent = ''; i.value = ''; i.value = q; i.dispatchEvent(new Event('change', {bubbles: true})); await new Promise((r) => setTimeout(r, 60)); return " + read + "; };")
     reset = ("(async () => { history.replaceState(null, '', location.pathname + location.search); window.dispatchEvent(new HashChangeEvent('hashchange'));"
-             " await new Promise((r) => setTimeout(r, 100)); for (let n = 0; n < 100 && document.body.dataset.map !== 'idle'; n++) await new Promise((r) => setTimeout(r, 50)); })()")
+             " await new Promise((r) => setTimeout(r, 100)); for (let n = 0; n < 100 && document.body.dataset.map !== 'idle'; n++) await new Promise((r) => setTimeout(r, 50));"
+             " if (document.body.dataset.map !== 'idle') throw new Error('the map never went idle after the reset: ' + document.body.dataset.map); })()")
     cases = (("96813", "ZIP 96813 is in Hawaii: Hawaii " + line, ["HI"]), ("99501", "ZIP 99501 is in Alaska: Alaska " + line, ["AK"]), ("hawaii", "Hawaii " + line, ["HI"]), ("AK", "Alaska " + line, ["AK"]), ("00936", "ZIP 00936 is in Puerto Rico: Puerto Rico " + line, ["PR"]), ("puerto rico", "Puerto Rico " + line, ["PR"]),
              ("00000", "ZIP 00000 is not in this file.", []), ("00802", "ZIP 00802 is not in this file.", []))
     loop_js = "(async () => { " + ask + " const out = []; for (const q of " + json.dumps([q for q, _, _ in cases]) + ") out.push(await ask(q)); return out; })()"
@@ -2555,9 +2555,11 @@ def test_a_persons_label_is_on_their_own_zips_or_beside_them_with_a_line_never_o
         return ("--dump=(async () => { const mm = window.matchMedia.bind(window); window.matchMedia = (q) => /prefers-reduced-motion/.test(q) ? {matches: true} : mm(q);"
                 + " const out = []; for (const [h, maps] of " + json.dumps(spec) + ") {"
                 + " const hc = new Promise((r) => window.addEventListener('hashchange', r, {once: true})); location.hash = h; await hc;"
-                + " let busy = false; for (let n = 0; n < 500; n++) { busy = busy || document.body.dataset.map === 'busy';"
-                + " if (busy && document.body.dataset.map === 'idle' && window.planTest.labels().length === maps) break; await new Promise((r) => setTimeout(r, 20)); }"
-                + " if (!busy) throw new Error('the map never drew ' + h); out.push(window.planTest.labels()); } return out; })()")
+                + " let busy = false, done = false; for (let n = 0; n < 500; n++) { busy = busy || document.body.dataset.map === 'busy';"
+                + " const labels = window.planTest.labels();"
+                + " if (busy && document.body.dataset.map === 'idle' && labels.length === maps && labels.every((m) => m.length)) { done = true; break; } await new Promise((r) => setTimeout(r, 20)); }"
+                + " if (!done) throw new Error('the view never became idle with its labels: ' + h + ' (map ' + document.body.dataset.map + ', labels ' + JSON.stringify(window.planTest.labels().map((m) => m.length)) + ')');"
+                + " out.push(window.planTest.labels()); } return out; })()")
     with built() as (_, path):
         p, got = page_data(path), in_chromium(path, batch(views[:-2]), size="1440x900")[0] + in_chromium(path, batch(views[-2:]), size="1366x768")[0]
     owns = node_engine(f"['c12w', 'compact'].map((wh) => E.run({{...{DEFAULTS}, wh}}).own.map((a) => [...a]))", page=p)
@@ -2570,6 +2572,7 @@ def test_a_persons_label_is_on_their_own_zips_or_beside_them_with_a_line_never_o
     for (tab, mode, area, wh), maps in zip(views, got):
         ci, own = p["channels"].index(tab), owns[wh == "compact"]
         assert len(maps) == (2 if mode == "compare" else 1), (tab, mode, area)
+        assert all(m for m in maps), (tab, mode, area, [len(m) for m in maps])
         for i, labels in enumerate(maps):
             if mode == "compare" and i == 0:
                 whose = lambda z: {p["keys"][k] for f in p["firms"] for h in [p["today"][f][tab][z]] if h >= 0 for k in p["sets"][h]}
