@@ -1530,6 +1530,117 @@ def test_the_hover_text_of_changes_has_who_has_the_zip_and_who_gets_it_in_one_bo
     assert (changes["own"], changes["open"], changes["words"]) == (2, False, 4) and pressed["open"] and pressed["hash"] == "#area=CA&chg=1&ca=C" and re.fullmatch(r"#sel=R\d+&area=CA&chg=1&ca=C", person["hash"]) and person["own"] == 0, (changes, pressed, person)
 
 
+def test_the_labels_of_changes_say_the_pairs_and_every_large_one_of_an_area_has_its_place():
+    """Worked out here from SIM.changes: a transfer's label is "who has it today → who gets it" (of three or more, two "and 1 more") and "ZIPs, $", by Sales the own sales of who has it today; by Territory a gain nobody of the plan holds today is "New to" and the same; one a pair, for the area on screen.  In California and in New York, New
+    Jersey and Pennsylvania at 1366 x 950 every pair of $25MM or more has its label, of the whole country only pairs of the 6 biggest; every New owner of the area has their name, by Sales too.  A label's middle, or the start of its line, is on a ZIP of the pair (a name's: of the person), to a pixel.  No two boxes meet, nor a box and a state's name or a
+    button, and no line goes through a box.  The last names are 12 letters long: longer than most.  Three people of the plan have a ZIP that a fourth gets only where R36 has a role and not New Jersey's, which no set of choices gives: a page made here has it (a WH role, with no ZIP).  In Current and New a label is a person's name with no box."""
+    got = pages()
+    if got is None:
+        return
+    P, name = page_.page_data(got[1]), lambda k: f"Longname{P['keys'][k].lower()}" if P["keys"][k].startswith("R") else P["keys"][k]
+    views = [("NATIONAL", "CA", {}, ""), ("NATIONAL", "CA", {}, "sales"), ("REGIONAL", "CA", {}, ""), ("REGIONAL", "NY NJ PA", {}, ""), ("REGIONAL", "NY NJ PA", {}, "sales"), ("REGIONAL", "NY NJ PA", {"g": "G2"}, ""), ("NATIONAL", "", {}, ""), ("REGIONAL", "", {}, "")]
+    look = """--dump=(() => { const m = shotMaps[0], b = m.getCanvas().getBoundingClientRect(), px = (p) => { const q = m.project(p); return [q.x, q.y]; };
+      return {boxes: JSON.parse(document.body.dataset.boxes), over: [...document.querySelectorAll('.maplibregl-ctrl')].map((e) => e.getBoundingClientRect()).map((r) => [r.left - b.left, r.top - b.top, r.right - b.left, r.bottom - b.top]), white: m.getSource('plabels').serialize().data.features.filter((f) => f.properties.text && f.properties.white).length,
+        labels: window.planTest.labels()[0].map((l) => ({who: l.who, text: l.text, line: l.lead && l.lead.map(px), on: ((q) => m.queryRenderedFeatures([q.map((x) => x - 1), q.map((x) => x + 1)], {layers: ['zips']}).map((f) => f.id))(px(l.lead ? l.lead[0] : l.at))}))}; })()"""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "wifi_scenarios.html")
+        with open(got[1], encoding="utf-8") as f, open(path, "w", encoding="utf-8") as g:
+            g.write(re.sub(r"Ann Q(r\d+)z", r"Ann Longname\1", f.read()))
+        hashes = ["&".join([f"tab={t}&chg=1", *([f"area={a}"] if a else []), *([f"by={by}"] if by else []), *(f"{g}={o}" for g, o in c.items())]) for t, a, c, by in views] + ["tab=REGIONAL", "tab=REGIONAL&mode=today&area=CA", "tab=REGIONAL&area=CA&by=sales"]
+        seen = page_.in_chromium(path, *[s for h in hashes for s in (f"--hash={h}", look)], size="1366x950")
+        with_r36 = json.loads(json.dumps(P))
+        wh = next(g for g in with_r36["groups"] if g["id"] == "wh")
+        next(o for o in wh["options"] if o["id"] == wh["default"])["add"]["WH"].append([P["keys"].index("R36"), [0]])
+        with open(path, encoding="utf-8") as f, open(os.path.join(tmp, "r36.html"), "w", encoding="utf-8") as g:
+            before, data, after = re.split(r'(?<=id="data">)(.*?)(?=</script>)', f.read(), maxsplit=1, flags=re.S)
+            g.write(before + json.dumps({**with_r36, "names": json.loads(data)["names"]}) + after)
+        seen[len(views):len(views)] = page_.in_chromium(os.path.join(tmp, "r36.html"), f"--hash={hashes[3]}", look, size="1366x950")
+    pairs_of = lambda P, views: node_simple("""(() => { const E = makeEngine(P), S = makeSimple(P, E, {label: String, dot: () => '', channel: String, esc: String}), base = E.run(E.defaults(), true);
+      return %s.map(([t, a, c]) => { const now = E.run({...E.defaults(), ...c}), ci = P.channels.indexOf(t), at = a && ((z) => P.zst[z] >= 0 && a.split(' ').includes(P.states[P.zst[z]].id)); return {pairs: S.changes(now, base, ci, at || null).pairs.filter((p) => p.to !== null), own: [...now.own[ci]].map((k, z) => !at || at(z) ? k : -1)}; }); })()""" % json.dumps([v[:3] for v in views]), P)
+    want = pairs_of(P, views) + pairs_of(with_r36, views[3:4])
+    views.append(views[3])
+    hit, three = (lambda a, b: a[0] < b[2] and a[2] > b[0] and a[1] < b[3] and a[3] > b[1]), 0
+    for (tab, area, _, by), v, w in zip(views, seen, want):
+        pairs, where = sorted((p for p in w["pairs"] if p["from"] or not by), key=lambda p: -(p["own"] if by else p["opp"])), (tab, area, by)
+        def text(p):
+            ks = [name(k) for k in p["from"]]
+            who = " and ".join(ks) if len(ks) < 3 else f"{ks[0]}, {ks[1]} and {len(ks) - 2} more"
+            return (f"{who} → " if ks else "New to ") + name(p["to"]) + "\n" + (f"{money(p['own'])} sales" if by else f"{len(p['zs']):,} ZIP{'s' * (len(p['zs']) != 1)}, {money(p['opp'])}")
+        of, moves, names = {text(p): p for p in pairs}, [l for l in v["labels"] if l["who"] is None], [l for l in v["labels"] if l["who"] is not None]
+        shown = [l["text"] for l in moves]
+        assert len(of) == len(pairs) and len(set(shown)) == len(shown) and set(shown) <= set(of), (where, set(shown) - set(of))
+        large = {t for t, p in of.items() if p["opp"] >= 25e6}
+        assert large <= set(shown) and len(large) > 1 if area else 0 < len(shown) <= 6 and set(shown) <= {text(p) for p in pairs[:6]}, (where, large - set(shown), shown)
+        three += any(len(of[t]["from"]) > 2 for t in shown)
+        assert {l["who"] for l in names} == {P["keys"][k] for k in set(w["own"][:P["nShape"]]) if k >= 0} and all(l["text"] == name(P["keys"].index(l["who"])) for l in names), (where, [l["text"] for l in names])
+        for l in v["labels"]:
+            assert any(z in of[l["text"]]["zs"] if l["who"] is None else P["keys"][w["own"][z]] == l["who"] and w["own"][z] >= 0 for z in l["on"]), (where, l)
+        boxes = v["boxes"]["labels"]
+        assert len(boxes) == len(v["labels"]) == v["white"] and not [(a, b) for a, b in itertools.combinations(boxes, 2) if hit(a, b)] and not [(a, b) for a in boxes for b in v["boxes"]["states"] + v["over"] if hit(a, b)], (where, v["boxes"], v["over"])
+        for i, l in enumerate(v["labels"]):
+            along = [[l["line"][0][j] + (l["line"][1][j] - l["line"][0][j]) * n / 400 for j in (0, 1)] for n in range(401)] if l["line"] else []
+            assert not [boxes[k] for k in range(len(boxes)) if k != i and any(boxes[k][0] + 1 < x < boxes[k][2] - 1 and boxes[k][1] + 1 < y < boxes[k][3] - 1 for x, y in along)], (where, l)
+    assert three and all(v["labels"] and v["white"] == 0 and all(l["who"] and "\n" not in l["text"] for l in v["labels"]) for v in seen[len(views):]), (three, seen[len(views):])
+
+
+def test_a_pairs_label_its_row_in_the_list_and_the_legend_say_the_same_zips_and_dollars():
+    """All from the text on screen, California National, California Regional with ca=C and NY NJ PA Regional, by Territory and by Sales: each label of a transfer or a gain is one row of the list, by who has the ZIPs today and who gets them, with the same ZIPs and the same $ (by Sales the same own sales), as far as each is rounded; and
+    the rows' ZIPs are the legend's Outlined and White outline, their $ too."""
+    got = pages()
+    if got is None:
+        return
+    look = """--dump=({labels: window.planTest.labels()[0].filter((l) => l.who === null).map((l) => l.text.split('\\n')), keys: [...document.querySelectorAll('#legend .key')].map((e) => e.textContent), rows: [...document.querySelectorAll('#moves tbody tr')].map((r) => [...r.cells].map((c) => c.textContent))})"""
+    views = [f"chg=1&{v}{by}" for v in ("area=CA", "tab=REGIONAL&area=CA&ca=C", "tab=REGIONAL&area=NY NJ PA") for by in ("", "&by=sales")]
+    count, usd = (lambda s: int(s.replace(",", ""))), (lambda s: (-1 if "(" in s else 1) * float(re.sub(r"[^\d.]", "", s) or 0) * 1e6)
+    def same(label, cell):                                       # "$617.2MM" or "$450K" on the map, "$617.21" in the list
+        n, unit = re.fullmatch(r"\$(-?[\d.]+)(B|MM|K|)", label).groups()
+        return abs(float(n) * {"B": 1e9, "MM": 1e6, "K": 1e3, "": 1}[unit] - usd(cell)) <= {"B": 5e6, "MM": 5e4, "K": 500, "": 0.5}[unit] + 5e3 + 1
+    kinds = set()
+    for h, v in zip(views, page_.in_chromium(got[1], *[s for h in views for s in (f"--hash={h}", look)], size="1366x950")):
+        rows, sales = {}, "sales" in h
+        for from_, to, *cells in v["rows"]:
+            ks = re.split(", | and ", from_)
+            who = "New to " if from_ == "No one in the plan" else (from_ if len(ks) < 3 else f"{ks[0]}, {ks[1]} and {len(ks) - 2} more") + " → "
+            assert who + to not in rows, (h, who + to)
+            rows[who + to] = cells
+        assert v["labels"] and len({head for head, _ in v["labels"]}) == len(v["labels"]), (h, v["labels"])
+        kinds.add((sales, any(head.startswith("New to ") for head, _ in v["labels"])))
+        for head, said in v["labels"]:
+            zips, opp, own = rows[head]
+            n, label = re.fullmatch(r"()(\S+) sales" if sales else r"([\d,]+) ZIPs?, (\S+)", said).groups()
+            assert (sales or n == zips) and same(label, own if sales else opp), (h, head, said, rows[head])
+        for key, new in (("Outlined: moves from the person in the outline's colour", False), *([] if sales else [("White outline: gained, no one in the plan has it today", True)])):
+            mine, said = [c for head, c in rows.items() if head.startswith("New to ") == new and not head.endswith("→ No one")], next((k for k in v["keys"] if k.startswith(key)), key)[len(key):]
+            assert bool(mine) == bool(said), (h, key, said, mine)
+            if not mine:
+                continue
+            n, total = re.fullmatch(r"()?: (\S+)MM own sales" if sales else r": ([\d,]+) ZIPs?, (\S+)MM", said).groups()
+            assert (sales or count(n) == sum(count(c[0]) for c in mine)) and abs(usd(total) - sum(usd(c[2 if sales else 1]) for c in mine)) <= 5e3 * (len(mine) + 1) + 1, (h, key, said, mine)
+    assert kinds == {(False, False), (False, True), (True, False)}, kinds       # (National in California has no gain; by Sales no label is a gain's)
+
+
+def test_a_label_of_changes_is_drawn_in_a_white_box_of_the_size_the_layout_took_for_it():
+    """The picture itself, California, National: along each side of each box the page says it placed there is the thin dark border, to a pixel, and inside it white with the words, none of them on the border."""
+    got = pages()
+    if got is None:
+        return
+    from PIL import Image
+    node, shot = page_.chromium()
+    with tempfile.TemporaryDirectory() as tmp:
+        png = os.path.join(tmp, "map.png")
+        r = subprocess.run([node, shot, f"{got[1]}#area=CA&chg=1", png, "--size=1366x950", "--dump=[(({left, top}) => ({left, top}))(document.querySelector('#map').getBoundingClientRect()), JSON.parse(document.body.dataset.boxes).labels]"], capture_output=True, text=True, timeout=300)
+        assert r.returncode == 0, r.stdout + r.stderr
+        at, boxes = json.loads(next(line[6:] for line in r.stdout.splitlines() if line.startswith("dump: ")))
+        grey = Image.open(png).convert("L")
+    assert len(boxes) == 7, boxes
+    for b in boxes:
+        x0, y0, x1, y1 = (round(v + at["left" if i % 2 == 0 else "top"]) for i, v in enumerate(b))
+        ring = lambda d: [[(x, y) for x in range(x0 + 6, x1 - 6)] for y in (y0 + d, y1 - 1 - d)] + [[(x, y) for y in range(y0 + 6, y1 - 6)] for x in (x0 + d, x1 - 1 - d)]
+        for sides in zip(*(ring(d) for d in (-1, 0, 1))):          # the border: dark within a pixel of where the box ends, on all four sides
+            assert all(min(grey.getpixel(p) for p in ps) < 150 for ps in zip(*sides)), (b, [[grey.getpixel(p) for p in s][:9] for s in sides])
+        assert all(grey.getpixel(p) > 225 for s in ring(2) for p in s), (b, [min(grey.getpixel(p) for p in s) for s in ring(2)])
+
+
 def hand_pages(d, run, res, sales):
     """[(page, its data)] of the two pages built from a run made by hand in `d`, on the real shapes: wifi_scenarios.html, plan.html."""
     plan = pdash.build(page_.geo_(), run, os.path.join(d, "plan.html"), None, "by hand", res, None, "", ["2025 sales"], sales)

@@ -642,9 +642,10 @@ async function startMap(v) {
       {id: 'labels', type: 'symbol', source: 'labels', layout: {'text-field': ['get', 't'], 'text-font': ['Arial'], 'text-size': ['interpolate', ['linear'], ['zoom'], 3, 11, 7, 14], 'text-padding': 3},
         paint: {'text-color': '#20113E', 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.5}},
       // floating labels: the page places them (layoutLabels: biggest first, none over another, hidden below their zoom); the library's own collision does not stop overlaps with this build's text
+      ...(SIMPLE ? [{id: 'plead-case', type: 'line', source: 'plabels', filter: ['all', ['==', ['geometry-type'], 'LineString'], ['has', 'white']], paint: {'line-color': '#FFFFFF', 'line-width': 3.6}}] : []),       // (Changes: a dark line shows on a dark colour too)
       {id: 'plead', type: 'line', source: 'plabels', filter: ['==', ['geometry-type'], 'LineString'], paint: {'line-color': '#20113E', 'line-width': 1.2}},
       {id: 'plab', type: 'symbol', source: 'plabels', filter: ['==', ['geometry-type'], 'Point'], layout: {'text-field': ['get', 'text'], 'text-font': ['Arial'], 'text-size': 12, 'text-line-height': 1.2, 'text-allow-overlap': true, 'text-ignore-placement': true,
-                 'text-max-width': 40, 'text-justify': 'left'}, paint: {'text-color': '#20113E', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.6}}]}});
+                 'text-max-width': 40, 'text-justify': 'left', ...(SIMPLE ? {'icon-image': ['get', 'white'], 'icon-allow-overlap': true, 'icon-ignore-placement': true} : {})}, paint: {'text-color': '#20113E', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.6}}]}});
   m.touchZoomRotate.disableRotation();
   m.keyboard.disableRotation();
   m.addControl(new gl.NavigationControl({showCompass: false}), 'bottom-right');
@@ -888,10 +889,10 @@ function paint(v, animate) {
 const centre = (z) => ZMID[z] || null;           // a ZIP's own point in the shape drawn, for the labels' places (null: no shape)
 function paintLabels(v) {                       // the floating labels of a view: the plan's (contested or shared areas, the option territories) or Today's (people short of target); the area behind a ZIP's tooltip is kept always
   const kind = kindOf(v), ci = CI(), on = ci >= 0 && (SIMPLE ? !ONE : labelsOn());
-  const key = JSON.stringify([kind, S.tab, S.by, S.firm, S.mode, S.sel, S.who, S.area, chgOn(), on, choicesOf(), ZBOX.length]);       // everything the dimming reads too: a label is kept only where something is still bright
+  const key = JSON.stringify([kind, S.tab, S.by, S.firm, S.mode, S.sel, S.who, S.area, S.chg, on, choicesOf(), ZBOX.length]);       // everything the dimming reads too: a label is kept only where something is still bright
   if (v.lab && v.lab.key === key) return;
   const plan = !SIMPLE && kind === 'plan' && ci >= 0, areas = plan ? E.areas(NOW, BASE, ci, centre) : [], isDim = dimmer(kind), lit = (c) => isDim === null ? c.zs : c.zs.filter((z) => !isDim(z)), bright = (c) => lit(c).length > 0;
-  const list = !on ? [] : SIMPLE ? nameLabels(kind, isDim) : kind === 'today' ? E.gapLabels(NOW, BASE, ci, S.firm, centre).filter(bright).map((c) => ({at: c.at, text: c.text, tier: 1, sort: -c.need, k: c.k, zs: lit(c)}))
+  const list = !on ? [] : SIMPLE ? [...nameLabels(kind, isDim), ...(changesOn() ? moveLabels() : [])] : kind === 'today' ? E.gapLabels(NOW, BASE, ci, S.firm, centre).filter(bright).map((c) => ({at: c.at, text: c.text, tier: 1, sort: -c.need, k: c.k, zs: lit(c)}))
     : [...E.territories(NOW, ci, centre).filter(bright).map((c) => ({at: c.at, text: c.text, tier: 0, sort: -2e12 - c.usd, k: c.k, zs: lit(c)})), ...areas.filter(bright).map((c) => ({at: c.at, text: E.areaText(c), tier: c.total >= 5e8 ? 0 : c.total >= 1e8 ? 1 : 2, sort: -1e12 - c.total, zs: c.zs}))];       // the option territories first: a person's label has fewer places to go than an area's
   v.areaAt = new Map(areas.flatMap((c) => c.zs.map((z) => [z, c])));
   v.lab = {key, tab: S.tab, list: list.sort((a, b) => a.sort - b.sort), shown: null};
@@ -902,19 +903,47 @@ function nameLabels(kind, isDim) {              // the simple page's: each perso
   const ci = CI(), by = new Map(), best = new Map();
   for (let z = 0; z < NSHAPE; z++) {
     if (P.zst[z] < 0 || isDim && isDim(z)) continue;
-    const h = S.by ? [sellerOf(z)] : kind === 'plan' ? [NOW.own[ci][z]] : todayHolders(z), id = h[0] + '|' + P.zst[z];
+    const h = salesOn() ? [sellerOf(z)] : kind === 'plan' ? [NOW.own[ci][z]] : todayHolders(z), id = h[0] + '|' + P.zst[z];
     if (h.length === 1 && h[0] >= 0) (by.get(id) || by.set(id, []).get(id)).push(z);
   }
-  for (const [id, zs] of by) { const k = +id.split('|')[0]; if (S.by && zs.length < 5) continue; if (!best.has(k) || zs.length > best.get(k).length) best.set(k, zs); }
+  for (const [id, zs] of by) { const k = +id.split('|')[0]; if (salesOn() && zs.length < 5) continue; if (!best.has(k) || zs.length > best.get(k).length) best.set(k, zs); }
   return [...best].map(([k, zs]) => ({at: E.anchor(zs, () => 1, centre), text: label(k), tier: 3, sort: -zs.length, k, zs}));
 }
-const LABEL_ZOOM = [3, 4, 6, 0];             // a label's tier (by $) shows from this zoom; the simple page's names always
+let NEXT_TO = null;                             // each ZIP's neighbours along a side of its shape, made the first time Changes is opened
+function blocksOf(zs) {                         // the ZIPs that are on the map, in blocks that touch along a side
+  const {part, zipOf, twin} = sides(), left = new Set(zs.filter(centre)), out = [];
+  if (!NEXT_TO) { NEXT_TO = ZGEO.map(() => new Set()); twin.forEach((j, i) => { if (j >= 0) NEXT_TO[zipOf[part[i]]].add(zipOf[part[j]]); }); }
+  for (const z of left) { const block = [z]; left.delete(z); for (const a of block) for (const b of NEXT_TO[a]) if (left.delete(b)) block.push(b); out.push(block); }
+  return out;
+}
+function moveLabels() {                         // Changes: who gives ZIPs to whom, and by Territory who gets ZIPs none of the plan holds today: a label a pair, with its whole ZIPs and $ in the area (by Sales what those who have them today sold there), after the names and the biggest first
+  const inside = inArea(), usd = (p) => S.by ? p.own : p.opp, who = (ks) => ks.length > 2 ? `${ks.slice(0, 2).map(label).join(', ')} and ${ks.length - 2} more` : ks.map(label).join(' and ');
+  return SIM.changes(NOW, BASE, CI(), inside).pairs.filter((p) => p.to !== null && (p.from.length || !S.by)).sort((a, b) => usd(b) - usd(a)).map((p, i) => ({blocks: blocksOf(p.zs), sort: 1 + i,
+    text: `${p.from.length ? `${who(p.from)} → ` : 'New to '}${label(p.to)}\n${S.by ? `${money(p.own)} sales` : `${int(p.zs.length)} ${p.zs.length === 1 ? 'ZIP' : 'ZIPs'}, ${money(p.opp)}`}`,
+    tier: p.opp < 1e7 ? 5 : inside || i < 6 ? 3 : 4})).filter((l) => l.blocks.length);       // the whole country is crowded: its 6 biggest, the others closer up, the small ones closer still
+}
+function whiteBox(m, w, h) {                    // the picture behind a label of Changes, to the size layoutLabels gave it, two pixels to one
+  const id = `white ${w} ${h}`;
+  if (m.hasImage(id)) return id;
+  const c = Object.assign(document.createElement('canvas'), {width: 2 * w, height: 2 * h}).getContext('2d');
+  c.fillStyle = '#FFFFFF'; c.strokeStyle = DARK; c.lineWidth = 2; c.beginPath(); c.roundRect(1, 1, 2 * w - 2, 2 * h - 2, 6); c.fill(); c.stroke();
+  m.addImage(id, c.getImageData(0, 0, 2 * w, 2 * h), {pixelRatio: 2});
+  return id;
+}
+const LABEL_ZOOM = [3, 4, 6, 0, 5, 8];       // a label's tier (by $) shows from this zoom; the simple page's names always
 const INK = document.createElement('canvas').getContext('2d');
 INK.font = '12px Arial';                        // the floating labels' own type: how wide a line is
 const DOTS = [-1, 0, 1].flatMap((y) => [-1, -0.5, 0, 0.5, 1].map((x) => [x, y]));       // where a label's box is looked at, in half widths and heights
-const ROUND = [8, 24, 40, 56, 72, 88, 104, 120].flatMap((d) => [...Array(16).keys()].map((i) => [Math.cos(i * Math.PI / 8), Math.sin(i * Math.PI / 8), d]));       // places round a point, nearest first
+const ROUND = [...Array(16).keys()].map((i) => 8 + 16 * i).flatMap((d) => [...Array(16).keys()].map((i) => [Math.cos(i * Math.PI / 8), Math.sin(i * Math.PI / 8), d]));       // places round a point, nearest first (layoutLabels says how far)
+const through = ([p, q], b) => {                // does the line from p to q go through the box?
+  let from = 0, to = 1;
+  for (const i of [0, 1]) { const at = [b[i], b[i + 2]].map((v) => (v - p[i]) / (q[i] - p[i])); from = Math.max(from, Math.min(...at)); to = Math.min(to, Math.max(...at)); }
+  return from < to;
+};
+const cross = (a, b) => { const side = ([p, q], r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])); return side(a, b[0]) !== side(a, b[1]) && side(b, a[0]) !== side(b, a[1]); };
 // Greedy: in priority order a label is placed if all of it is in view, past its zoom, and its box meets none placed.  A person's label goes on their own ZIPs, as near the $-weighted centre as there is room: all but 2 dots of 15, else its
-// middle; with no such place it goes beside them with a short line to them, else it is dropped; it is never on a ZIP in another's colour.  A contested or shared area's: on the spot, below, above, beside it, two lines off, else beside it the same way.
+// middle; with no such place it goes beside them with a short line to them, else it is dropped; it is never on a ZIP in another's colour.  In Changes no line meets a label or a line, a line starts from any of their ZIPs, and a transfer's or gain's label goes on the block with the most of it in view, else beside it
+// on no one's colour, else on anyone's.  A contested or shared area's: on the spot, below, above, beside it, two lines off, else beside it the same way.
 function layoutLabels(v) {
   const m = v.map, lab = v.lab;
   if (!m || !lab || lab.tab !== S.tab || !m.areTilesLoaded()) return;       // (not another tab's list: a map that moves before it is painted, or Compare's closed one; and whose ZIP is under a label is read off the drawn map: once it is all there, on idle)
@@ -923,35 +952,47 @@ function layoutLabels(v) {
   let shownStates; try { shownStates = new Map(m.queryRenderedFeatures({layers: ['labels']}).map((f) => [f.properties.t, f.geometry.coordinates])); } catch (e) { shownStates = null; }       // the names the library placed (it drops one that meets another)
   const placed = ST.filter((s) => !shownStates || shownStates.has(s.id)).map((s) => { const p = m.project(s.pt); return [p.x - sw_ / 2, p.y - sh_ / 2, p.x + sw_ / 2, p.y + sh_ / 2]; })
     .filter((b) => b[2] >= 0 && b[0] <= W && b[3] >= 0 && b[1] <= H), states = placed.length;       // their boxes are taken first: a floating label goes below or above a name, or is dropped
-  const at0 = cv.getBoundingClientRect(), over = [...$(v.el).parentElement.querySelectorAll('.cap, .holders, .maplibregl-ctrl')].map((e) => e.getBoundingClientRect()).filter((r) => r.width).map((r) => [r.left - at0.left, r.top - at0.top, r.right - at0.left, r.bottom - at0.top]);       // the switches and buttons over the map: no label under them
-  for (const l of lab.list) {
-    if (zoom < LABEL_ZOOM[l.tier]) continue;
-    const p = m.project(l.at), lines = l.text.split('\n'), w = Math.max(...lines.map((t) => INK.measureText(t).width)) + 10, h = 14.5 * lines.length + 6;
+  const at0 = cv.getBoundingClientRect(), boxed = changesOn(), gap = boxed ? 3 : 0, far = !boxed ? 120 : S.area || zoom >= 5 ? 248 : 136, leads = [], over = [...$(v.el).parentElement.querySelectorAll('.cap, .holders, .maplibregl-ctrl')].map((e) => e.getBoundingClientRect()).filter((r) => r.width).map((r) => [r.left - at0.left, r.top - at0.top, r.right - at0.left, r.bottom - at0.top]);       // the switches and buttons over the map: no label under them
+  const spotsOf = (zs, p) => { const off = (q) => Math.hypot(q.x - p.x, q.y - p.y), cells = new Set();
+    return zs.map((z) => m.project(centre(z))).filter((q) => q.x > 0 && q.x < W && q.y > 0 && q.y < H).sort((a, b) => off(a) - off(b))
+      .filter((q) => { const c = Math.floor(q.x / 12) + ',' + Math.floor(q.y / 12); return !cells.has(c) && cells.add(c); }); };       // a point of each of their ZIPs in view, one in 12 px, the nearest to p first: a label's middle, or where its line starts
+  const place = (l) => {                         // false: it should be in view and has no place
+    if (zoom < LABEL_ZOOM[l.tier]) return true;
+    const [zs, seen] = l.blocks ? l.blocks.map((b) => [b, spotsOf(b, {x: W / 2, y: H / 2})]).reduce((a, b) => b[1].length > a[1].length ? b : a) : [l.zs], mean = (i) => seen.reduce((a, q) => a + q[i], 0) / seen.length;
+    const p = seen ? {x: mean('x'), y: mean('y')} : m.project(l.at), lines = l.text.split('\n'), wide = Math.max(...lines.map((t) => INK.measureText(t).width)) + 10, w = boxed ? Math.ceil(wide) : wide, h = 14.5 * lines.length + 6;
     const words = (x, y) => [[x - w / 2 + 4, y - h / 2 + 2], [x + w / 2 - 4, y + h / 2 - 2]];       // the box less its margin
-    const put = (x, y, ok = () => true, lead = null) => {
+    const put = (x, y, ok = () => true, lead = null, apart = true) => {
       const box = [x - w / 2, y - h / 2, x + w / 2, y + h / 2];
-      if (box[0] < 0 || box[2] > W || box[1] < 0 || box[3] > H || [...placed, ...over].some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]) || !ok(x, y)) return false;
+      const line = lead && [[lead.x, lead.y], [Math.max(box[0], Math.min(box[2], lead.x)), Math.max(box[1], Math.min(box[3], lead.y))]];
+      if (box[0] < 0 || box[2] > W || box[1] < 0 || box[3] > H || [...placed, ...over].some((b) => box[0] < b[2] + gap && box[2] > b[0] - gap && box[1] < b[3] + gap && box[3] > b[1] - gap)) return false;
+      if (boxed && (leads.some((o) => through(o, box) || line && apart && cross(o, line)) || line && [...placed.slice(states), ...over].some((b) => through(line, b))) || !ok(x, y)) return false;
       placed.push(box);
-      out.push({...l, at: m.unproject([x, y]).toArray(), box: words(x, y).map((q) => m.unproject(q).toArray()),
-                lead: lead && [lead, [Math.max(box[0], Math.min(box[2], lead.x)), Math.max(box[1], Math.min(box[3], lead.y))]].map((q) => m.unproject(q).toArray())});
+      if (line) leads.push(line);
+      out.push({...l, at: m.unproject([x, y]).toArray(), box: words(x, y).map((q) => m.unproject(q).toArray()), lead: line && line.map((q) => m.unproject(q).toArray()), ...(boxed ? {white: whiteBox(m, w, h)} : {})});
       return true;
     };
-    const kind = kindOf(v), area = l.k === undefined && new Set(l.zs), mine = (z) => area ? area.has(z) : SIMPLE && S.by ? sellerOf(z) === l.k : kind === 'plan' ? NOW.own[CI()][z] === l.k : todayHolders(z).includes(l.k);
-    const clear = (x, y) => m.queryRenderedFeatures(words(x, y), {layers: ['zips']}).every((f) => mine(f.id) || (SIMPLE && S.by ? !soldBy(f.id).length : !whoColour(f.id, kind)));       // no part of the words on a ZIP in another's colour (by Sales only light grey is nobody's: a dark ZIP blocks)
-    const inside = (x, y) => DOTS.filter(([i, j]) => mine(zipAt(v, [x + i * w / 2, y + j * h / 2]))).length > 12 && clear(x, y);
-    const round = (q) => ROUND.some(([cx, cy, d]) => put(q.x + cx * (w / 2 + d), q.y + cy * (h / 2 + d), clear, q));
-    if (area) { [[0, 0], [0, h], [0, -h], [w / 2 + 6, 0], [-w / 2 - 6, 0], [0, 2 * h], [0, -2 * h]].some(([dx, dy]) => put(p.x + dx, p.y + dy)) || round(p); continue; }
-    const far = (q) => Math.hypot(q.x - p.x, q.y - p.y), cells = new Set();
-    const spots = l.zs.map((z) => m.project(centre(z))).filter((q) => q.x > 0 && q.x < W && q.y > 0 && q.y < H).sort((a, b) => far(a) - far(b))
-      .filter((q) => { const c = Math.floor(q.x / 12) + ',' + Math.floor(q.y / 12); return !cells.has(c) && cells.add(c); });       // a point of each of their ZIPs in view, one in 12 px: a label's middle, or where its line starts
-    if (spots.length && !spots.some((q) => put(q.x, q.y, inside)) && !spots.some((q) => put(q.x, q.y, clear)) && p.x > 0 && p.x < W && p.y > 0 && p.y < H) round(spots[0]);       // (a line only from the view their centre is in: no label of California's people at the edge of Texas's)
+    const kind = kindOf(v), area = l.k === undefined && new Set(zs), mine = (z) => area ? area.has(z) : salesOn() ? sellerOf(z) === l.k : kind === 'plan' ? NOW.own[CI()][z] === l.k : todayHolders(z).includes(l.k);
+    const free = (at) => m.queryRenderedFeatures(at, {layers: ['zips']}).every((f) => mine(f.id) || seen && v.painted.dim[f.id] || (salesOn() ? !soldBy(f.id).length : !whoColour(f.id, kind)));
+    const clear = (x, y) => DOTS.every(([i, j]) => free([x + i * (w / 2 - 4), y + j * (h / 2 - 2)])) && free(words(x, y));       // no part of the words on a ZIP in another's colour (by Sales only light grey is nobody's: a dark ZIP blocks); the dots first, a look at a point takes a tenth of the time
+    const inside = (x, y) => { let off = 0; return DOTS.every(([i, j]) => mine(zipAt(v, [x + i * w / 2, y + j * h / 2])) || ++off < 3) && clear(x, y); };
+    const round = (qs, ok = clear, apart = true) => ROUND.some(([cx, cy, d]) => d <= far && qs.some((q) => put(q.x + cx * (w / 2 + d), q.y + cy * (h / 2 + d), ok, q, apart)));
+    if (area && !seen) { [[0, 0], [0, h], [0, -h], [w / 2 + 6, 0], [-w / 2 - 6, 0], [0, 2 * h], [0, -2 * h]].some(([dx, dy]) => put(p.x + dx, p.y + dy)) || round([p]); return true; }
+    const spots = spotsOf(zs, p), from = boxed ? spots.filter((_, i) => i % Math.ceil(spots.length / 24) === 0) : spots.slice(0, 1);
+    if (!spots.length || spots.some((q) => put(q.x, q.y, inside)) || spots.some((q) => put(q.x, q.y, clear))) return true;
+    if (!seen && !(p.x > 0 && p.x < W && p.y > 0 && p.y < H)) return true;       // (a person's: a line only from the view their centre is in: no label of California's people at the edge of Texas's)
+    return round(from) || seen && round(from, () => true) || boxed && (round(from, clear, false) || seen && round(from, () => true, false));
+  };
+  for (let n = 0, todo = lab.list; n < 4 && todo; n++) {       // Changes: a person with no place, and in an area a transfer or gain with none, goes first and all are placed again
+    placed.length = states; out.length = leads.length = 0;
+    const lost = todo.filter((l) => !place(l) && boxed && (l.k !== undefined || S.area));
+    todo = lost.length && [...lost, ...todo.filter((l) => !lost.includes(l))];
   }
   lab.out = out;
   const id = out.map((l) => l.text + l.at.map((x) => x.toFixed(3))).join('|') + zoom.toFixed(1);
   document.body.dataset[v.i ? 'boxes2' : 'boxes'] = JSON.stringify({states: placed.slice(0, states).map((b) => b.map(Math.round)), labels: placed.slice(states).map((b) => b.map(Math.round))});       // for the tests: no label's box meets a state name's
   if (lab.shown === id) return;
   lab.shown = id;
-  m.getSource('plabels').setData({type: 'FeatureCollection', features: out.flatMap((l) => [{type: 'Feature', properties: {text: l.text}, geometry: {type: 'Point', coordinates: l.at}}, ...(l.lead ? [{type: 'Feature', properties: {}, geometry: {type: 'LineString', coordinates: l.lead}}] : [])])});
+  m.getSource('plabels').setData({type: 'FeatureCollection', features: out.flatMap((l) => [{type: 'Feature', properties: {text: l.text, white: l.white}, geometry: {type: 'Point', coordinates: l.at}}, ...(l.lead ? [{type: 'Feature', properties: l.white ? {white: l.white} : {}, geometry: {type: 'LineString', coordinates: l.lead}}] : [])])});
   document.body.dataset[v.i ? 'shown2' : 'shown'] = out.length;
   v.busy = true; mapState();
 }
