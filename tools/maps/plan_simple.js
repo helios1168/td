@@ -7,10 +7,11 @@ function makeSimple(P, E, ui) {
   const HDR = ['Current', 'Kept', 'Gained', 'Lost', 'New', 'Net'];
   const esc = ui.esc, label = ui.label, dot = ui.dot;
   // $MM in accounting format: $ first, two decimals, thousands separators, a negative in parentheses; a value that rounds to
-  // zero is $0.00 (never $(0.00)).
+  // zero is $0.00 (never $(0.00)).  cents: the one rounding, to whole cents of $MM, a half away from zero, a negative's too.
+  const cents = (v) => Math.sign(v) * Math.round(Math.abs(v) / 1e4);
   function acct(v) {
-    const a = (Math.abs(v) / 1e6).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-    return v < 0 && a !== '0.00' ? `$(${a})` : '$' + a;
+    const c = cents(v), a = (Math.abs(c) / 100).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    return c < 0 ? `$(${a})` : '$' + a;
   }
   // ZIP counts: thousands separators, a negative in parentheses (the Net column's ZIPs).
   const cnt = (v) => (v < 0 ? `(${Math.round(-v).toLocaleString('en-US')})` : Math.round(v).toLocaleString('en-US'));
@@ -25,13 +26,13 @@ function makeSimple(P, E, ui) {
   // ownIn: what k sold in the units of ZIP z that are in channel ci under `res` (today: also the open ones).
   const ownIn = (res, k, ci, z, today) => (E.ownUnits(k).get(z) || []).reduce((a, v, d) => (E.unitIn(res, d, z, today) === ci ? a + v : a), 0);
   // comes: of the units of ZIP z that k has in channel ci in New, what stays, kept, and what comes to k, by from whom, got: plan and outside, what those who hold the unit today (in the channel it is in today) sold there, by people of the plan (k too, when it was k's in another channel) and by anyone else;
-  // nobody, all that was sold there where no one holds it today; self, what k sold in one that others hold and k does not (so in no Current).
-  function comes(now, base, plan, k, ci, z) {
+  // nobody, all that was sold there where no one holds it today; self, what k sold in one that others hold and k does not (so in no Current).  The open units too where no one has the ZIP.  With `from`, only of the units that are in channel `from` today: what goes from there to ci.
+  function comes(now, base, plan, k, ci, z, from) {
     const got = {plan: 0, outside: 0, nobody: 0, self: 0}, sold = (x, d) => (E.ownUnits(x).get(z) || [])[d] || 0;
     let kept = 0;
     P.zsal.u.forEach((u, d) => {
-      if (E.unitIn(now, d, z) !== ci) return;
       const was = E.unitIn(base, d, z, true), h = E.holdersOf('both', was)[z] || [];
+      if (E.unitIn(now, d, z, now.own[ci][z] < 0) !== ci || was !== (from ?? was)) return;
       if (!h.length) { got.nobody += u[z]; return; }
       for (const x of h) if (x === k && was === ci) kept += sold(k, d); else got[plan.has(x) ? 'plan' : 'outside'] += sold(x, d);
       got.outside += sold(-1 - was, d);            // (those who are not in the file: of their own they have nothing in it)
@@ -157,9 +158,9 @@ function makeSimple(P, E, ui) {
   const CAME = {plan: 'handed over by people in the plan', outside: 'handed over by people not in the plan', nobody: 'in ZIPs no one holds today', self: 'their own sales that did not count for them before'};       // (self: a wirehouse sale of theirs in a WH ZIP they hold can be regional's today, so not "in ZIPs they did not hold")
   const mm = (n) => `${acct(n * 1e4)}MM`;
   function inCents(usd) {                        // $ in whole cents of $MM that add up to their total's, the first as it is
-    const v = usd.map((x) => x / 1e4), cents = v.map(Math.round), sum = (a) => a.reduce((x, y) => x + y, 0), all = Math.round(sum(v));
-    for (let d; (d = Math.sign(all - sum(cents)));) cents[v.map((_, i) => i).slice(1).reduce((i, j) => (d * (v[j] - cents[j]) > d * (v[i] - cents[i]) ? j : i))] += d;
-    return cents;
+    const c = usd.map(cents), sum = (a) => a.reduce((x, y) => x + y, 0), all = cents(sum(usd)), left = (i) => usd[i] / 1e4 - c[i];
+    for (let d; (d = Math.sign(all - sum(c)));) c[c.map((_, i) => i).slice(1).reduce((i, j) => (d * left(j) > d * left(i) ? j : i))] += d;
+    return c;
   }
   function made(what, of, words) {               // "Lost $3.00MM of ...: $1.00MM to ..., $2.00MM ...", '' when there is nothing: the parts as shown add up to the total as shown, the table's; the first is left as it is, the legend can have it too
     const cents = inCents(Object.keys(words).map((w) => of[w])), all = total(cents);
@@ -240,5 +241,5 @@ function makeSimple(P, E, ui) {
     return `<div class="tscroll"><div class="pp"><div><h3>Opportunity and Sales Impact</h3><table class="pdf">${head}<tbody>${tr('Opportunity', t.opp, acct)}${tr('Sales', t.own, acct)}${tr('ZIPs', t.zip, cnt)}</tbody></table>${more}${shared}${elsewhere}${NO_SALES}</div>${list('Gained from', t.from, also)}${list('Lost to', t.to)}</div></div>`;
   }
 
-  return {people, steps, changes, sellers, moved, everyone, person, acct, mm, cnt, zips, names};
+  return {people, steps, changes, comes, sellers, moved, everyone, person, acct, cents, mm, cnt, zips, names};
 }
