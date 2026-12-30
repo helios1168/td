@@ -13,8 +13,8 @@ inline module script (library()), its worker and stylesheet gzip + base64), the 
 only, so every name, key and dollar of the page stays readable in its text) into one file.  `runs` is
 {scenario: {cell, pair, person, load, summary, seat, plan, today, cell_today}}, each the (columns, rows) table a run has (seat:
 seat_prepare's masked table, plan: plan_prepare's, today and cell_today: fetch_today's; any of these four may be None); the scenario
-is the key, a table's own SCENARIO column is not read.  `sales` is [(seller key, ZIP, $)] and `zip_sales` is [(ZIP, NEW_DIST, $)]
-(fetch_sales): they go into the page only.
+is the key, a table's own SCENARIO column is not read.  `sales` is [(seller key, ZIP, NEW_DIST, $)], or [(seller key, ZIP, $)] of a page made before
+2026-12-30, which has no firm type with the seller, and `zip_sales` is [(ZIP, NEW_DIST, $)] (fetch_sales): they go into the page only.
 Four views: the preliminary assignment (07's seven classes shown as four: CLASSES), each firm's territories today (the holder
 of SOURCE x ZIP x channel, 04's rule, by STATUS or by person) and the WH plan (issue #154: `plans` from load_plans(), the ledgers
 results/wh/2026-12-08/<plan>/wh_ledger.csv.gz, ZIP -> WH territory; the WH $ of each territory is worked out by the page from the run's own
@@ -285,6 +285,7 @@ def payload(geo, runs, names=None, products_label="products not recorded", run_l
     with a scenario bit mask (merged); dollars are to the cent, sales too (a $0.25 sale is a sale: the page rounds only what it shows);
     people are indices into `keys`, ZIPs into `zips`; `geom` is the shapes, which html() embeds apart from the rest.  `plans` (load_plans)
     adds the WH plan view's data (wh_payload): every ledger ZIP is in `zips` (drawn when it has a shape), a plan's territory R-keys in `keys`.
+    `sales` is `sales` {k, z, d, v}, one entry per seller x ZIP x firm type: d the index into `dists`, -1 a blank one; None when the rows have no firm type.
     `zip_sales` [(ZIP, NEW_DIST, $)] (fetch_sales) is `zipSales` {zip, dist, usd}, sorted, one entry per ZIP x firm type; None: no key."""
     scenarios = list(runs)
     dicts = lambda s, kind: [dict(zip((c.upper() for c in t[0]), r)) for r in t[1]] if (t := runs[s].get(kind)) else []
@@ -296,10 +297,11 @@ def payload(geo, runs, names=None, products_label="products not recorded", run_l
     today = {s: dicts(s, "today") for s in scenarios}                                           # today's WH and FI territory pieces
     tcells = {s: table(s, "cell_today") for s in scenarios}                                     # the opportunity by the cell's channel today
     plan = {s: [r for r in table(s, "plan") if str(r["PLAN"]) == "1"] for s in scenarios}       # seat plan 1: the optimum
-    sales = sorted(((str(k), str(z), num(v)) for k, z, v in sales or []), key=lambda r: (keynum(r[0]), r[1]))
+    sales = sorted(((str(k), str(z), *d, num(v)) for k, z, *d, v in sales or []), key=lambda r: (keynum(r[0]), r[1:-1]))
+    sold = [r for r in sales if r[0] and r[-1]]                                                 # with a seller key, and not $0
     keys = sorted({k for rs in cells.values() for r in rs for c in ("ASSIGNED", "HOLDERS") for k in keysets(r.get(c))}
                   | {r["HOLDER"] for kind in ("person", "load", "seat") for s in scenarios for r in table(s, kind) if r.get("HOLDER")}
-                  | {r["HOLDER"] for rs in (*today.values(), *plan.values()) for r in rs if r.get("HOLDER")} | {k for k, _, v in sales if k and v}
+                  | {r["HOLDER"] for rs in (*today.values(), *plan.values()) for r in rs if r.get("HOLDER")} | {r[0] for r in sold}
                   | {r[c] for s in scenarios for r in table(s, "pair") for c in ("HOLDER_A", "HOLDER_B")}
                   | {t for p in plans or () for _, t, *_ in p["rows"] if re.fullmatch(r"R\d+", t)}, key=keynum)
     kix = {k: i for i, k in enumerate(keys)}
@@ -308,7 +310,7 @@ def payload(geo, runs, names=None, products_label="products not recorded", run_l
     st_of = lambda r: six.get(st := str(r.get("STATE") or "").upper(), -2 if st else -1)          # -1: no state; -2: a state that is not on the map (04 gives Hawaii's, Alaska's and Puerto Rico's ZIPs theirs)
     mapped = {str(r["ZIP_CODE"]) for rs in (*cells.values(), *today.values()) for r in rs} | {r[0] for p in plans or () for r in p["rows"]}      # a ZIP with a cell, a piece or a place in a WH plan is on the map when it has a shape
     drawn = sorted(mapped & set(geo.zips))
-    zips = drawn + sorted(mapped - set(geo.zips) | {str(r["ZIP_CODE"]) for rs in tcells.values() for r in rs} - set(drawn) | {z for _, z, v in sales if v} - set(drawn))
+    zips = drawn + sorted(mapped - set(geo.zips) | {str(r["ZIP_CODE"]) for rs in tcells.values() for r in rs} - set(drawn) | {r[1] for r in sales if r[-1]} - set(drawn))
     zix = {z: i for i, z in enumerate(zips)}
     zst = [-1] * len(zips)                                    # a ZIP's state: its cells', else its pieces' (the first that names one)
     for rs in (*cells.values(), *tcells.values(), *today.values()):
@@ -353,6 +355,7 @@ def payload(geo, runs, names=None, products_label="products not recorded", run_l
         "summary": {s: [(e_of(r), CHANNELS.index(r["CHANNEL"]), DETAIL.index(r["ITEM"]), num(r.get("N_ZIPS"), 0), num(r["MM_OPP"]))
                         for r in table(s, "summary") if r.get("SECTION") == "CLASS"] for s in scenarios},
     }
+    sold_d = [intern(dists, r[2]) if r[2] else -1 for r in sold] if all(len(r) == 4 for r in sold) else None      # after the cells' firm types
     out = {k: [[m, *r] for m, r in merged(v)] for k, v in rows.items()}
     for name, cols in (("cells", "mezsducajh"), ("tc", "mezscu")):         # columnar: mask, est, zip, state, dist, usd, channel, assigned, 07's class, holders
         got = out.pop(name)
@@ -388,8 +391,8 @@ def payload(geo, runs, names=None, products_label="products not recorded", run_l
         geom={"zips": [encode(g) for g in lonlat(geo.zips[z] for z in drawn)], "states": [encode(ll[s]) for s in states]},
         today={"firms": firms, "chans": tch, "h": {f"{f}|{c}": [intern(sets, tuple(sorted(hold[f, c, i]))) if (f, c, i) in hold else -1 for i in range(len(zips))]
                                                     for f in firms for c in tch}},
-        sales={"k": [kix[k] for k, _, v in sales if k and v], "z": [zix[z] for k, z, v in sales if k and v], "v": [v for k, _, v in sales if k and v]},
-        salesNoKey=num(sum(v for k, _, v in sales if not k)),
+        sales={"k": [kix[r[0]] for r in sold], "z": [zix[r[1]] for r in sold], "d": sold_d, "v": [r[-1] for r in sold]},
+        salesNoKey=num(sum(r[-1] for r in sales if not r[0])),
         base=dict(sm.BASE_USD), beta=sm.BETA, rule={"source": RULE_SOURCE, "statements": RULE})
     if zip_sales is not None:                                 # every seller, keyless too: one entry per ZIP x firm type, sorted
         ztot = collections.defaultdict(float)
@@ -546,9 +549,9 @@ def made_up_today(geo, runs):
 
 
 def made_up_sales(runs, seed=153):
-    """Dev only: MADE-UP sales [(seller key, ZIP, $)], the same for a seed: each holder of today's territories (the first scenario's)
+    """Dev only: MADE-UP sales [(seller key, ZIP, NEW_DIST, $)], the same for a seed: each holder of today's territories (the first scenario's)
     sells in about half of their ZIPs with opportunity and a few without, and in a few ZIPs that are not theirs; some sales are negative
-    (returns) and a few have no key.  No real sale is read, here or anywhere an agent runs: the page says "made-up"."""
+    (returns) and a few have no key; each is split by firm type (split_sales).  No real sale is read, here or anywhere an agent runs: the page says "made-up"."""
     rnd, first = random.Random(seed), next(iter(runs))
     usd, mine = collections.Counter(), collections.defaultdict(set)
     for r in runs[first]["cell"][1]:
@@ -563,13 +566,18 @@ def made_up_sales(runs, seed=153):
                 out.append((k, z, round((0.03 * usd[z] or 20_000) * rnd.lognormvariate(0, 0.9) * (-0.2 if rnd.random() < 0.02 else 1))))
         for z in rnd.sample(market, min(len(market), len(mine[k]) // 40)):
             out.append((k, z, round(0.01 * usd[z] * rnd.lognormvariate(0, 0.9))))
-    return out + [("", z, round(0.01 * usd[z])) for z in rnd.sample(market, min(len(market), 40))]
+    return split_sales(runs, out + [("", z, round(0.01 * usd[z])) for z in rnd.sample(market, min(len(market), 40))])
 
 
 def made_up_zip_sales(runs, sales):
-    """Dev only: MADE-UP zip_sales [(ZIP, NEW_DIST, $)] for `sales` [(seller key, ZIP, $)]: each sale is split over the ZIP's firm
-    types by the ZIP's opportunity in the first scenario and estimate CRBG, and all to 'FI' where the ZIP has none; every split is
-    to the cent and adds up to the made-up sale exactly.  No real sale is read."""
+    """Dev only: MADE-UP zip_sales [(ZIP, NEW_DIST, $)]: the made-up `sales` by ZIP and firm type, whoever sold (split_sales)."""
+    return sm.by_zip(split_sales(runs, sales))
+
+
+def split_sales(runs, sales):
+    """Dev only: MADE-UP sales [(seller key, ZIP, $)] as [(seller key, ZIP, NEW_DIST, $)], one row for each: a sale is split over the ZIP's
+    firm types by the ZIP's opportunity in the first scenario and estimate CRBG, and all to 'FI' where the ZIP has none; every split is
+    to the cent and adds up to the made-up sale exactly.  A row that has its firm type stays as it is.  No real sale is read."""
     first = next(iter(runs))
     cols, rows = runs[first]["cell"]
     cols = [c.upper() for c in cols]
@@ -579,8 +587,11 @@ def made_up_zip_sales(runs, sales):
         if str(r[ei]).upper() == "CRBG":
             opp[str(r[zi])][str(r[di] or "").strip().upper()] += decimal.Decimal(str(r[ui] or 0))
     out = collections.defaultdict(lambda: decimal.Decimal(0))
-    for _, z, amt in sales:
-        z = str(z)
+    for k, z, *d, amt in sales:
+        k, z = str(k), str(z)
+        if d:
+            out[k, z, d[0]] += decimal.Decimal(str(amt))
+            continue
         cents = int((decimal.Decimal(str(amt)) * 100).quantize(decimal.Decimal(1), rounding=decimal.ROUND_HALF_UP))
         if not cents:
             continue
@@ -593,8 +604,8 @@ def made_up_zip_sales(runs, sales):
             floors[d] += 1
         for d, c in floors.items():
             if c:
-                out[z, d] += decimal.Decimal(sign * c) / 100
-    return [(z, d, float(v)) for (z, d), v in sorted(out.items()) if v]
+                out[k, z, d] += decimal.Decimal(sign * c) / 100
+    return [(*u, float(v)) for u, v in out.items() if v]
 
 
 def dev_geo(public, cache):
@@ -635,15 +646,18 @@ def latest_run(maps=sm.MAPS_DIR):
 
 
 def page_data(path):
-    """(names {key: name}, sales [(seller key, ZIP, $)], the page's payload) of a dashboard.html the run wrote: the one place its names and
-    2025 sales are, since neither is in a CSV.  Sales with no seller key come back as one row of their total on the page's first ZIP."""
+    """(names {key: name}, sales [(seller key, ZIP, NEW_DIST, $)], the page's payload) of a dashboard.html the run wrote: the one place its names and
+    2025 sales are, since neither is in a CSV.  Sales with no seller key come back as one row of their total on the page's first ZIP, with no firm type,
+    as is every row, [(seller key, ZIP, $)], of a page made before 2026-12-30."""
     with open(path, encoding="utf-8") as f:
         text = f.read()
     m = re.search(r'<script type="application/json" id="data">(.*?)</script>', text, re.S)
     try:
         p = json.loads(m.group(1))
         keys, zips, k, z, v = p["keys"], p["zips"], p["sales"]["k"], p["sales"]["z"], p["sales"]["v"]
-        sales = [(keys[a], zips[b], c) for a, b, c in zip(k, z, v)]
+        d = p["sales"].get("d")
+        d = [()] * len(k) if d is None else [([*p["dists"], ""][i],) for i in d]                 # -1, a blank firm type, is the last
+        sales = [(keys[a], zips[b], *t, c) for a, b, t, c in zip(k, z, d, v, strict=True)]
         if p["salesNoKey"]:
             sales.append(("", zips[0], p["salesNoKey"]))
         return dict(p["names"]), sales, p

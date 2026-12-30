@@ -16,7 +16,7 @@ An option ledger gives the owner of its ZIPs; where a state has several people o
 who holds it today when exactly one does, else it is "shared, not yet split" (the bargaining step, #149, decides those).
 Nothing here adds a name: `names` {key: name} comes from the caller (the owner's run), and without it people are keys R<n>; the page shows last names (first initial when two share one).  The choices
 are named area + what changes (GROUPS, with {R<n>} key placeholders the page fills).  Tab All colours each ZIP by its biggest change over the three channels (07's classes, the plan's owner in place of the assignee).
-Sales (#153, #154): none is in a CSV; `madeUp` (dashboard.py's list: "2025 sales" is made-up sales) and `products` come from the source page, so the sales note never calls made-up sales actual or says "FIXED left out" of an all-products build.  `sales` [(seller key, ZIP, $)] comes from the run's own dashboard.html (`dash.page_data`, --rebuild) or, in dev, `dev_sales` (made up); it is in the page only, as the names are,
+Sales (#153, #154): none is in a CSV; `madeUp` (dashboard.py's list: "2025 sales" is made-up sales) and `products` come from the source page, so the sales note never calls made-up sales actual or says "FIXED left out" of an all-products build.  `sales` [(seller key, ZIP, NEW_DIST, $)] comes from the run's own dashboard.html (`dash.page_data`, --rebuild) or, in dev, `dev_sales` (made up); it is in the page only, as the names are,
 and without it the page says "no sales in this file" and shows no 0.  Every WH total on the page is the full wirehouse $ (owner, 2026-12-09): the WH $ in WH territories plus the $ of NEW_DIST WH and Wells WH outside them, which goes to the
 regional person there (open if none; Wells WH under a national stays national's).  A ZIP is "in a WH territory" when the chosen WH plan's ledger holds it (per ZIP, owner, 2026-12-09, #155); a ZIP the ledger does not hold is not
 in one, it is no error.  WH plans are read from the ledgers: the four of GROUPS (results/wh/DATE/<id>) and every <variant> folder of a LATER date (results/wh/<date>/<variant>/wh_ledger.csv.gz) is a WH choice with no code change
@@ -282,7 +282,7 @@ def dev_runs(folder):
 
 
 def dev_sales(folder):
-    """MADE-UP sales [(seller key, ZIP, $)] of a dev folder (keys only), dashboard.made_up_sales on the base scenario's cells and territories: never a real sale."""
+    """MADE-UP sales [(seller key, ZIP, NEW_DIST, $)] of a dev folder (keys only), dashboard.made_up_sales on the base scenario's cells and territories: never a real sale."""
     return dash.made_up_sales(dev_runs(folder))
 
 
@@ -311,8 +311,8 @@ def zip_channel_sales(zip_sales, zix, sst):
 def core(folder, state_ids, shaped=None, results=None, sales=None, zip_sales=None):
     """The page's data without shapes and colours, as one JSON-ready dict (see plan_dashboard.js, makeEngine, for how each part is read): people are
     indices into `keys`, ZIPs into `zips` (the ones with a shape first: `shaped` {ZIP: the state its shape is in}), states into `states` (`state_ids`).  `results` is the folder
-    that holds ca/, ny/ and wh/ of DATE (default: the repo's results); a ledger that is not there makes its option `off` (shown, disabled, says why).  `sales` [(seller key, ZIP, $)] is the
-    2025 sales of the owner's run (the page only): `sales` {k, z, v} of the ZIPs the page has, `salesOff` the $ of the rest and `salesNoKey` of the rows with no seller key, whose ZIP is unknown always, whatever the row says (`dash.page_data` puts them on the page's first; Hawaii's, Alaska's and Puerto Rico's are in `offMap`), `sold` one digit per ZIP: whose sellers sell there; none: `sales` and `sold` are empty and the page says so.
+    that holds ca/, ny/ and wh/ of DATE (default: the repo's results); a ledger that is not there makes its option `off` (shown, disabled, says why).  `sales` [(seller key, ZIP, NEW_DIST, $)] is the
+    2025 sales of the owner's run (the page only): `sales` {k, z, d, v} of the ZIPs the page has, one entry per seller, ZIP and firm type (d the index into `dists`, -1 a blank or unknown one, or a ZIP with no state for its sales: in no channel; d is None when the rows are [(seller key, ZIP, $)], of a dashboard.html made before 2026-12-30), `salesOff` the $ of the rest and `salesNoKey` of the rows with no seller key, whose ZIP is unknown always, whatever the row says (`dash.page_data` puts them on the page's first; Hawaii's, Alaska's and Puerto Rico's are in `offMap`), `sold` one digit per ZIP: whose sellers sell there; none: `sales` and `sold` are empty and the page says so.
     `zip_sales` [(ZIP, NEW_DIST, $)] is ALL 2025 sales, whoever sold them (dashboard.html's `zipSales`): `zsal` (zip_channel_sales), None when there are none in the file."""
     ca_dir, ny_dir, wh_dir = ((os.path.join(results, d, DATE) for d in ("ca", "ny", "wh")) if results else (CA_DIR, NY_DIR, WH_DIR))
     extra = wh_extra(results or RESULTS)                    # WH plans of later dates: more WH choices, read as they are
@@ -375,25 +375,29 @@ def core(folder, state_ids, shaped=None, results=None, sales=None, zip_sales=Non
                     for z, s in bare[p3]:
                         if (z, c) not in has and s in LEDGER_STATES[gid]:
                             (rows if z in cstate else late[gid, oid, c]).append((z, c, who, ""))
-    sales = [(str(k), str(z), dash.num(v)) for k, z, v in sales or () if v]
+    dix = lambda d: None if not d else DISTS.index(d[0]) if d[0] in DISTS else -1
+    sales = [(str(k), str(z), dix(d), dash.num(v)) for k, z, *d, v in sales or () if v]
     off_sales = collections.Counter()                     # the off-map ZIPs' sales, on their own line like their $ (a sale with no seller key has no ZIP: page_data gives them any)
-    for k, z, v in sales:
+    for k, z, _, v in sales:
         if k and off_map(z):
             off_sales[off_map(z)] += v
-    any_sales, sales = bool(sales), [(k, z, v) for k, z, v in sales if not (k and off_map(z))]
+    any_sales, sales = bool(sales), [r for r in sales if not (r[0] and off_map(r[1]))]
     # The Sales colours, from every keyed seller, on the page or not (`on_page` below is the tables'): a company sells in a ZIP when one of its sellers' 2025 sales there add up to more than $0 (owner, 2026-11-19: any sale
     # above $0; dashboard.js `sold` is the same).  One digit per ZIP: 1 the first of FIRMS + 2 the second + 4 a seller whose company is not known; "" when no sale has a seller.  A sale with no key has no ZIP: not in it.
     company, net = read_company(folder), collections.Counter()
-    for k, z, v in sales:
+    for k, z, _, v in sales:
         if k and z in zix:
             net[k, z] += v
     sold = [0] * len(zips)
     for (k, z), v in net.items():
-        if v > 0:
+        if dash.num(v) > 0:                               # to the cent: firm types that cancel out are no sale
             sold[zix[z]] |= 1 << FIRMS.index(company[k]) if company.get(k) in FIRMS else 4
     keys = sorted({k for k, *_ in base} | {r[0] for r in today} | {p for rows in ledgers.values() for _, _, p, _ in rows or () if p != "OPEN"} | {TX_PERSON}, key=keynum)
     kix = {k: i for i, k in enumerate(keys)}
-    on_page = [(k, z, v) for k, z, v in sales if k in kix and z in zix and state[zix[z]] >= 0]       # a seller the page has no place for, or a ZIP it does not have or has in no state: counted in salesOff
+    on_page = collections.Counter()                       # (seller, ZIP, firm type) -> $; a seller the page has no place for, or a ZIP it does not have or has in no state: counted in salesOff
+    for k, z, d, v in sales:
+        if k in kix and z in zix and state[zix[z]] >= 0:
+            on_page[kix[k], zix[z], d if d is None or sst[zix[z]] >= 0 else -1] += v       # (no state for its sales: in no channel, as zsal's noState)
     for r in today:                                       # a person the run's gap_person does not have: the firm of their territory
         firm.setdefault(r[0], r[1])
     sets = {}
@@ -458,11 +462,11 @@ def core(folder, state_ids, shaped=None, results=None, sales=None, zip_sales=Non
         "pc": pc, "psets": [list(t) for t in psets], "pm": pm, "areas": [{"id": n, "states": [s for s in ss.split() if s in six]} for n, ss in AREAS],
         "oldCodes": [[c, next(o[1] for g in GROUPS if g[0] == "ca" for o in g[3] if o[0] == ca) + " + " + next(o[1] for g in GROUPS if g[0] == "tx" for o in g[3] if o[0] == tx)] for c, ca, tx in SCENARIO_CODES],
         "whHome": six.get(WH_HOME, -1), "optStates": sorted({six[x] for g in LEDGER_STATES.values() for x in g if x in six}),
-        "sales": {"k": [kix[k] for k, _, _ in on_page], "z": [zix[z] for _, z, _ in on_page], "v": [v for _, _, v in on_page]},
+        "sales": {"k": [k for k, _, _ in on_page], "z": [z for _, z, _ in on_page], "d": None if any(d is None for *_, d in on_page) else [d for *_, d in on_page], "v": [dash.num(v) for v in on_page.values()]},
         "zsal": None if zip_sales is None else zip_channel_sales(zip_sales, zix, sst),
-        "sold": "".join(map(str, sold)) if any(k for k, _, _ in sales) else "",
-        "salesOff": sum(v for k, _, v in sales if k) - sum(v for _, _, v in on_page),
-        "salesNoKey": sum(v for k, _, v in sales if not k),
+        "sold": "".join(map(str, sold)) if any(k for k, *_ in sales) else "",
+        "salesOff": dash.num(sum(v for k, *_, v in sales if k) - sum(on_page.values())),
+        "salesNoKey": dash.num(sum(v for k, *_, v in sales if not k)),
         "offMap": [{"id": s, "name": n, "zip3": [p for p, t in OFF_MAP.items() if t == s], "u": [round(off[s][d], 2) for d in DISTS], "sales": round(off_sales[s], 2) if any_sales else None} for s, n in OFF_NAME.items()],
         "decisions": [{"q": q, "group": gid, "area": area, "options": [{"id": o["id"], "tab": tab if isinstance(tab, str) else tab[o["id"]]} for g in groups if g["id"] == gid for o in g["options"] if only is None or o["id"] in only]}
                       for q, gid, tab, area, only in DECISIONS], "openItems": [list(i) for i in OPEN_ITEMS],
@@ -588,9 +592,9 @@ def for_sharing(data):
     on = [[o for o in g["options"] if "off" not in o] for g in data["groups"]]
     stays = lambda c, s: all(any(o["replace"].get(c) != "all" and s not in o["replace"].get(c, ()) for o in opts) for opts in on)      # a role of the scenario's own assignment that some option of every choice leaves there
     people = {k for k, c, sts in data["base"] if any(stays(c, s) for s in sts)} | {k for opts in on for o in opts for adds in o["add"].values() for k, _ in adds}
-    keys, mine = {data["keys"][k] for k in people}, [r for r in zip(*data["sales"].values()) if r[0] in people]
+    keys, mine = {data["keys"][k] for k in people}, [i for i, k in enumerate(data["sales"]["k"]) if k in people]
     return {**{k: v for k, v in data.items() if k != "mid"}, "simple": True, "inPlan": sorted(people), "names": {k: n for k, n in data.get("names", {}).items() if k in keys},
-            "sales": {c: [r[i] for r in mine] for i, c in enumerate("kzv")}, "sold": ""}
+            "sales": {c: a and [a[i] for i in mine] for c, a in data["sales"].items()}, "sold": ""}
 
 
 def build(geo, folder, out_path, names=None, run_label="", results=None, sales=None, products="", made_up=(), zip_sales=None):

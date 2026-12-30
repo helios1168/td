@@ -525,7 +525,7 @@ def test_own_sales_by_zip_by_hand_are_the_peoples_only_the_most_first():
     rows = [("R44", zips[0], 900), ("R85", zips[0], 10), ("R1", zips[0], 10), ("R85", zips[1], 5), ("R1", zips[1], 3), ("R1", zips[1], 3), ("R1", zips[2], 50), ("R1", zips[2], -80), ("R44", zips[3], 7), ("", zips[0], 40), ("R999999", zips[0], 60)]
     P = pdash.for_sharing(pdash.core(RUN, STATES, sales=rows))
     ix = P["keys"].index
-    assert sorted((P["keys"][k], P["zips"][z], v) for k, z, v in zip(*P["sales"].values())) == sorted(r for r in rows if r[0] in ("R1", "R85")) and P["sold"] == "", P["sales"]
+    assert sorted((P["keys"][k], P["zips"][z], v) for k, z, v in zip(*(P["sales"][c] for c in "kzv"))) == sorted((*u, sum(r[2] for r in rows if r[:2] == u)) for u in {r[:2] for r in rows} if u[0] in ("R1", "R85")) and P["sold"] == "" and P["sales"]["d"] is None, P["sales"]
     got = node_simple("(() => { const E = makeEngine(P); return [E.HAS_SALES, %s.map((z) => E.sellersAt(P.zips.indexOf(z))), [...E.ownSales(%d)].length]; })()" % (json.dumps(zips), ix("R1")), P)
     if got is None:
         return
@@ -564,7 +564,7 @@ def test_a_persons_own_sales_are_the_engines_plan_figure_and_the_payloads_rows_o
             if P["keys"][k].startswith("NEW"):
                 assert own is None and mine.setdefault(P["keys"][k], ["–"] * 6), (ch, P["keys"][k], own)
                 continue
-            current = sum(v for s, z, v in zip(*P["sales"].values()) if s == k and z in holds[k])
+            current = sum(v for s, z, v in zip(*(P["sales"][c] for c in "kzv")) if s == k and z in holds[k])
             assert abs(own[0] - current) < 0.005 and abs(own[4] - plan) < 0.005, (ch, area, P["keys"][k], own, current, plan)
             assert abs(own[1] + own[3] - own[0]) < 0.005 and abs(own[1] + own[2] - own[4]) < 0.005 and abs(own[4] - own[0] - own[5]) < 0.005, own
             mine[P["keys"][k]], seen = [*map(acct, own)], seen + (own[0] > 0 and own[4] > 0)
@@ -857,7 +857,7 @@ def test_the_bar_has_every_control_of_the_view_in_order_greyed_where_it_does_not
 def own_sales(P):
     """{ZIP index: {person: their own 2025 $ there}} of the page's data."""
     out = collections.defaultdict(lambda: collections.defaultdict(float))
-    for k, z, v in zip(*P["sales"].values()):
+    for k, z, v in zip(*(P["sales"][c] for c in "kzv")):
         out[z][k] += v
     return out
 
@@ -1009,7 +1009,7 @@ def test_who_is_named_and_coloured_follows_the_choices():
     CH, palette, r36 = P["channels"], [*pdash.PLAN_COLOURS, "#20113E"], P["keys"].index("R36")
     sets = [{}, *({g["id"]: o["id"]} for g in P["groups"] for o in g["options"] if "off" not in o and o["id"] != g["default"])]
     holds = {c: [{k for f in P["firms"] for h in [P["today"][f][c][z]] if h >= 0 for k in P["sets"][h]} for z in range(P["nShape"])] for c in CH}
-    zs = [z for z, ks in enumerate(holds["REGIONAL"]) if r36 in ks][::6] + [z for k, z, _ in zip(*P["sales"].values()) if k == r36 and z < P["nShape"]][::6]
+    zs = [z for z, ks in enumerate(holds["REGIONAL"]) if r36 in ks][::6] + [*dict.fromkeys(z for k, z in zip(P["sales"]["k"], P["sales"]["z"]) if k == r36 and z < P["nShape"])][::6]
     assert len(sets) == 11 and len(zs) > 100, (len(sets), len(zs))
     views = [(i, t, m, by) for i in range(len(sets)) for t in (*CH, "ALL") for m in ("mode=today", "mode=plan", "chg=1&area=NY NJ PA") for by in ("", "&by=sales") if t != "ALL" or "chg" not in m]
     hashes = [f"tab={t}&{m}{by}" + "".join(f"&{g}={o}" for g, o in sets[i].items()) for i, t, m, by in views]
@@ -1078,7 +1078,7 @@ def test_colour_by_sales_is_one_colour_per_person_and_dark_where_two_or_more_sol
         assert v["col"] == want, (t, c, m, f, a, sum(x != y for x, y in zip(v["col"], want)))
         in_ = lambda z: P["zst"][z] >= 0 and (not a or P["states"][P["zst"][z]]["id"] == a)
         top = {z: ks[0] for z, ks in sold.items() if ks}
-        usd = sum(x for k, z, x in zip(*P["sales"].values()) if k in who and in_(z))
+        usd = sum(x for k, z, x in zip(*(P["sales"][c] for c in "kzv")) if k in who and in_(z))
         assert abs(v["usd"] - usd) < 0.005 and v["n"] == sum(map(in_, top)) > 0 and usd > 0, (t, c, m, f, a, v["usd"], usd, v["n"])
         n_dark = sum(want[z] == "#20113E" and in_(z) for z in range(P["nShape"]))
         dkey = f"Two or more{' of one channel' if t == 'ALL' else ''} sold there, {n_dark:,} {'ZIP' if n_dark == 1 else 'ZIPs'} on the map"
@@ -1852,7 +1852,7 @@ def test_about_the_numbers_has_every_dollar_and_the_caveats():
     about = [page_.CLICK("[data-notes]"), d]
     P = page_.page_data(got[1])
     ours = people(P)
-    own = sum(v for k, z, v in zip(*P["sales"].values()) if k in ours and P["zst"][z] >= 0)
+    own = sum(v for k, z, v in zip(*(P["sales"][c] for c in "kzv")) if k in ours and P["zst"][z] >= 0)
     (legend, said), = page_.in_chromium(got[1], "--hash=tab=ALL&by=sales", "--dump=[+document.querySelector('#own-note').dataset.usd, document.querySelector('#own-note').textContent]")
     assert own > 1e9 and round(legend * 100) == round(own * 100) and said.startswith(f"Their own 2025 sales: ${own / 1e6:,.2f}MM, in "), (legend, own, said)
     plan, compact, shut = page_.in_chromium(got[1], *about, "--key=Escape", "--hash=tab=WH&wh=compact&tx=national", *about, "--key=Escape", "--dump=({open: document.querySelector('#notes').open, hash: location.hash})")
@@ -1900,7 +1900,7 @@ def test_a_persons_current_and_the_line_under_it_are_their_own_sales_in_the_area
     some = 0
     for (t, key, a, m), v in zip(cases, cards):
         k = P["keys"].index(key)
-        mine = [(z, x) for s, z, x in zip(*P["sales"].values()) if s == k and P["zst"][z] >= 0 and (not a or P["states"][P["zst"][z]]["id"] == a)]
+        mine = [(z, x) for s, z, x in zip(*(P["sales"][c] for c in "kzv")) if s == k and P["zst"][z] >= 0 and (not a or P["states"][P["zst"][z]]["id"] == a)]
         held = sum(x for z, x in mine if any(h >= 0 and k in P["sets"][h] for f in P["firms"] for h in [P["today"][f][t][z]]))
         apart = sum(x for _, x in mine) - held
         assert list(v["rows"]) == ["Opportunity", "Sales", "ZIPs"] and v["rows"]["Sales"][0] == f"${held / 1e6:,.2f}", (t, key, a, held, v["rows"])
