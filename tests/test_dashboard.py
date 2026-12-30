@@ -679,6 +679,31 @@ def test_a_split_states_uncontested_cell_counts_only_for_the_person_who_covers_i
     assert "Contested$50.0MM62.3%" in r2 and "Open$30.3MM37.7%" in r2, r2
 
 
+def test_a_zip_with_no_conus_state_shows_its_dollars_and_says_they_are_in_no_total():
+    """Review of #156: 96804 (Hawaii) had $46.1MM in the estimate, and $0 and "No opportunity" on its card.  90002 has a cell with no state beside
+    California's 50 and 20.  The dollars are on the card, with the word that they are on no map; the totals of the page are what they were."""
+    if chromium() is None:
+        return
+    global BASE
+    keep = BASE
+    BASE = BASE + [("96804", "HI", "FI", 46137242.59, "OPEN", "", "OPEN SEAT UNHELD", ""), ("90002", "", "WH", 3e6, "OPEN", "", "OPEN SEAT UNHELD", "")]
+    look = "--dump=['#card', '.capsule', '#totals'].map((e) => document.querySelector(e).textContent.replace(/\\s+/g, ' '))"
+    try:
+        with built(names=NAMES) as (_, _, path):
+            hi, two, plain, wh, fi, fi_wh = in_chromium(path, *(a for h in ("sel=96804", "sel=90002", "sel=90001", "sel=96804&ch=WH", "of=CRBG&tch=FI&sel=96804", "of=CRBG&sel=96804")
+                                                               for a in ("--hash=" + h, look)))
+    finally:
+        BASE = keep
+    said = "{} of this ZIP’s opportunity sits on cells with no CONUS state: on no map, in no state’s total."
+    assert "ZIP 96804$46.1MM of opportunity in all channels, CRBG estimate" in hi[0] and "Open seats: open$46.1MM" in hi[0] and "No opportunity" not in hi[0], hi[0]
+    assert "$73.0MM of opportunity in all channels" in two[0] and said.format("$3.0MM") in two[0], two[0]
+    assert "No opportunity in WH channel here." in wh[0] and "Plus $46.1MM in other channels: $46.1MM in this ZIP in all." in wh[0], wh[0]
+    assert "$46.1MM of opportunity in FI today" in fi[0] and "$46.1MM in this ZIP in every channel today." in fi_wh[0], (fi[0], fi_wh[0])
+    assert all(said.format("$46.1MM") in c[0] for c in (hi, wh, fi, fi_wh)) and "CONUS state" not in plain[0], (hi, wh, fi, fi_wh, plain)
+    for got in (hi, two, plain):                                      # on screen as before; the estimate's no-state line has 2 (94002) + 46.1 + 3
+        assert got[1] == "$388.3MM" and "$51.1MM of the estimate sits on cells with no CONUS state" in got[2] and "Ties to the run’s CRBG summary: $439.4MM" in got[2], got
+
+
 CSP = "<meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'unsafe-inline'; worker-src {}\">"
 
 

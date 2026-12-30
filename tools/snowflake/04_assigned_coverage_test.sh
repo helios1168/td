@@ -9,7 +9,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 # worked out for the rows without them), '' (every row: the FIXED opportunity and sales counted, worked out below the default's), and
 # 'INDEX  RILA' with a double space (the same as '' here: no INDEX or RILA row, and a row with a blank or NULL product is kept, which the
 # pattern '%  %' would otherwise drop).  Mutations (the filter off in both places, in one, the blank-product guard off) must each fail.
-# A run of its own ($STATES, checks_state) has the cells with no state (step 3a), with six mutations.
+# A run of its own ($STATES, checks_state) has the cells with no state (step 3a), with seven mutations.
 # the script as DuckDB runs it ($1 = the exclude list, $2 = the script, default 04's own; $EXTRA = more SQL after the made-up rows)
 emit() {
 cat <<'SQL'
@@ -122,10 +122,12 @@ SELECT
      || ' / A|NATIONAL FINE CHANNELS BY NEW_TERR_CHANNEL (INFORMATION)|NATIONAL (CHASE) -> FI|1|30|-|0'
      || ' / A|NATIONAL FINE CHANNELS BY NEW_TERR_CHANNEL (INFORMATION)|WELLS FI -> FI|2|100|-|0'
      || ' / A|ROWS WITH NEW_DIST WH, FI, WELLS WH, WELLS FI OR NATIONAL (CHASE) AND CHANNEL NOT NATIONAL, WH OR FI|-|1|5|-|1'
+     || ' / A|STEP 3A (THE STATE OF A CELL): CELLS AFTER IT MINUS BEFORE|-|0|-|-|1'
      || ' / A|TD_MAP_CELL MINUS THE UNION, MAIN MAP (N 1 = THEY DIFFER)|-|0|0|-|1'
      || ' / B|MAIN MAP CELLS WHOSE NEW_DIST IS NOT WH, FI, WELLS WH, WELLS FI OR NATIONAL (CHASE)|-|0|0|-|1'
      || ' / B|NATIONAL FINE CHANNELS BY NEW_TERR_CHANNEL (INFORMATION)|WELLS FI -> BK|1|61|-|0'
      || ' / B|ROWS WITH NEW_DIST WH, FI, WELLS WH, WELLS FI OR NATIONAL (CHASE) AND CHANNEL NOT NATIONAL, WH OR FI|-|0|0|-|1'
+     || ' / B|STEP 3A (THE STATE OF A CELL): CELLS AFTER IT MINUS BEFORE|-|0|-|-|1'
      || ' / B|TD_MAP_CELL MINUS THE UNION, MAIN MAP (N 1 = THEY DIFFER)|-|0|0|-|1'),
  chk('no wholesaler name in the result or in TD_MAP_CELL, TD_MAP_ZIP',
      (SELECT COUNT(*) FROM full_result f WHERE regexp_matches(CAST(f AS VARCHAR), 'ann a|bob b|cy c|dee d|eve e|fay f|gil g|hal h|zed z|ivy i|jay j|kim k', 'i'))
@@ -242,11 +244,11 @@ INSERT INTO ssdb_integration.lr_strategy.union_t (fiscal_yr, source, state, zip_
 checks_state() {
 cat <<'SQL'
 SELECT
- chk('TD_MAP_CELL: the state of a cell that names none',
-     (SELECT string_agg(concat_ws(' ', zip_code, est_source, dist_ch, COALESCE(state, '-'), i(mm_opp)), ' / ' ORDER BY zip_code, est_source, dist_ch)
+ chk('TD_MAP_CELL: the state of a cell that names none, and its holders (its source''s territory rows of its ZIP and DIST_CH)',
+     (SELECT string_agg(concat_ws(' ', zip_code, est_source, dist_ch, COALESCE(state, '-'), i(mm_opp), n_holders), ' / ' ORDER BY zip_code, est_source, dist_ch)
       FROM ssdb_integration.lr_strategy.td_map_cell WHERE zip_code BETWEEN '00011' AND '00018'),
-     '00011 A FI NH 1 / 00011 A WH NH 2 / 00011 B FI NH 4 / 00012 A FI MA 8 / 00012 A WH NH 16 / 00012 B FI - 32 / 00013 A WH VT 64 / 00013 B FI VT 128'
-     || ' / 00014 A FI - 256 / 00015 A FI - 512 / 00016 A FI - 1024 / 00017 A FI CA 2048 / 00018 A FI HI 4096'),
+     '00011 A FI NH 1 1 / 00011 A WH NH 2 0 / 00011 B FI NH 4 0 / 00012 A FI MA 8 1 / 00012 A WH NH 16 0 / 00012 B FI - 32 0 / 00013 A WH VT 64 0 / 00013 B FI VT 128 1'
+     || ' / 00014 A FI - 256 1 / 00015 A FI - 512 0 / 00016 A FI - 1024 1 / 00017 A FI CA 2048 1 / 00018 A FI HI 4096 1'),
  chk('no cell and no $ made or lost: 4226 + 8027 in 14 + 10 cells, 691 + 164 in 4 + 3',
      (SELECT string_agg(concat_ws(' ', est_source, n, i(o)), ' / ' ORDER BY est_source) FROM (SELECT est_source, COUNT(*) AS n, SUM(mm_opp) AS o FROM ssdb_integration.lr_strategy.td_map_cell GROUP BY est_source)),
      'A 24 12253 / B 7 855');
@@ -277,8 +279,9 @@ for v in nofilter noopp nosale noguard; do
   [ $bad = 1 ] || { echo "04_assigned_coverage_test: mutation $v was not flagged"; exit 1; }
   echo "04_assigned_coverage_test: mutation $v flagged"
 done
-# step 3a: the ZIP's other cells not read, the territories not read, two states taken as one (cells, territories), a named state overwritten, and a territory
-# joined per piece (A's 00014 is there twice, MA and NH: the TIE row must say so too)
+# step 3a: the ZIP's other cells not read, the territories not read, two states taken as one (cells, territories), a named state overwritten, a territory
+# joined per piece (A's 00014 is there twice, MA and NH: the TIE rows must say so too), and 00013's VT joined twice (the two copies of a cell are one again in
+# TD_MAP_CELL, with its holders counted twice: only the row count of step 3a says so)
 sed3a() { sed -e "$2" "$here/04_assigned_coverage.sql" > "$tmp/$1.sql"; }
 sed3a nocells 's/WHEN z.n = 1 THEN z.st END) AS st/END) AS st/'
 sed3a noterr 's/WHEN z.n = 0 THEN h.st//'
@@ -286,7 +289,8 @@ sed3a twocells 's/WHEN z.n = 1 THEN z.st/WHEN z.n >= 1 THEN z.st/'
 sed3a twoterr 's/ HAVING COUNT(DISTINCT st) = 1) h/) h/'
 sed3a named 's/COALESCE(c.st, CASE WHEN z.n = 0 THEN h.st/COALESCE(h.st, c.st, CASE WHEN z.n = 0 THEN h.st/'
 sed3a twice 's/SELECT zip_code, MIN(st) AS st FROM \(.*\) GROUP BY zip_code HAVING COUNT(DISTINCT st) = 1) h/SELECT zip_code, st FROM \1) h/'
-for v in nocells noterr twocells twoterr named twice; do
+sed3a copy "s/ HAVING COUNT(DISTINCT st) = 1) h/ HAVING COUNT(DISTINCT st) = 1 UNION ALL SELECT '00013', 'VT') h/"
+for v in nocells noterr twocells twoterr named twice copy; do
   cmp -s "$tmp/$v.sql" "$here/04_assigned_coverage.sql" && { echo "04_assigned_coverage_test: mutation $v changed nothing"; exit 1; }
   if { EXTRA=$STATES emit FIXED "$tmp/$v.sql"; checks_state; } | duckdb -bail -noheader -list > "$tmp/out" 2>&1; then
     echo "04_assigned_coverage_test: mutation $v was not flagged"; exit 1
@@ -294,6 +298,8 @@ for v in nocells noterr twocells twoterr named twice; do
   grep -q ': got ' "$tmp/out" || { echo "04_assigned_coverage_test: mutation $v failed for another reason:"; cat "$tmp/out"; exit 1; }
   echo "04_assigned_coverage_test: mutation $v flagged"
 done
-{ EXTRA=$STATES emit FIXED "$tmp/twice.sql"
-  echo "SELECT chk('the TIE row of a cell made twice', (SELECT string_agg(source || n, ' ' ORDER BY source) FROM full_result WHERE k1 LIKE 'TD_MAP_CELL MINUS%'), 'A1 B0');"; } | duckdb -bail -noheader -list
+for t in 'twice A42 B16 A1 B0' 'copy A1 B1 A0 B0'; do     # the cells step 3a makes too many (twice: a cell's pieces less one), then TD_MAP_CELL against the union
+  { EXTRA=$STATES emit FIXED "$tmp/${t%% *}.sql"
+    echo "SELECT chk('the TIE rows of ${t%% *}', (SELECT string_agg(source || n, ' ' ORDER BY k1, source) FROM full_result WHERE k1 LIKE 'STEP 3A%' OR k1 LIKE 'TD_MAP_CELL MINUS%'), '${t#* }');"; } | duckdb -bail -noheader -list
+done
 echo "04_assigned_coverage_test: ok"

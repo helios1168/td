@@ -48,7 +48,7 @@ use schema lr_strategy;
 --               channels the role fits, MM_OPP the
 --               estimate's main-map opportunity there in the channels the role fits.
 --  SALES        K1 the seller, K2 where the sale is.  N rows, PCT of the source's main-map sales.
---  TIE          the tables against the union, and (information) the national fine channels by the union's NEW_TERR_CHANNEL,
+--  TIE          the tables against the union, the cells before and after step 3a, and (information) the national fine channels by the union's NEW_TERR_CHANNEL,
 --               the channel the dataset gives their new-state holder, to read against Q29's side.
 --A wholesaler is matched by name in upper case with single spaces.  ZIP_CODE is LPAD(LEFT(TRIM(..), 5), 5, '0').
 
@@ -259,6 +259,10 @@ SELECT 'TIE', o.source, 'TD_MAP_CELL MINUS THE UNION, MAIN MAP (N 1 = THEY DIFFE
 FROM (SELECT source, SUM(mm_opp) AS opp, COUNT(*) AS n FROM ssdb_integration.lr_strategy.tmp_m_cell0 GROUP BY source) o
 LEFT JOIN (SELECT est_source, SUM(mm_opp) AS opp, COUNT(*) AS n FROM ssdb_integration.lr_strategy.td_map_cell GROUP BY est_source) c
        ON c.est_source = o.source
+UNION ALL
+SELECT 'TIE', source, 'STEP 3A (THE STATE OF A CELL): CELLS AFTER IT MINUS BEFORE', NULL, SUM(n), NULL, NULL, 1
+FROM (SELECT source, 1 AS n FROM ssdb_integration.lr_strategy.tmp_m_cell UNION ALL SELECT source, -1 FROM ssdb_integration.lr_strategy.tmp_m_cell0)
+GROUP BY source
 UNION ALL
 SELECT 'TIE', source, 'MAIN MAP CELLS WHOSE NEW_DIST IS NOT WH, FI, WELLS WH, WELLS FI OR NATIONAL (CHASE)', NULL,
        COUNT(CASE WHEN new_dist NOT IN ('WH', 'FI', 'WELLS WH', 'WELLS FI', 'NATIONAL (CHASE)') THEN 1 END),

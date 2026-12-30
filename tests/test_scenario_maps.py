@@ -4,6 +4,7 @@ divisions, 2 ZIPs each, no Snowflake): 120 pages in order with exact titles, eve
 every page, open seats hatched on A and B, no page outside the three views."""
 import importlib.util
 import collections
+import contextlib
 import csv
 import io
 import itertools
@@ -556,6 +557,21 @@ def test_load_is_dollars_against_the_area_adjusted_expectation():
     # national base: the settled $1.25B target, not the attributed $ (11e9) / 11, its own median: load 11e9 / 1.25e9 = 8.8
     assert got["R3"]["BASE_USD"] == 1.25e9 and got["R3"]["LOAD_RATIO"] == 8.8 and got["R3"]["AREA_KM2"] == 200.0
     assert "R9" not in got                                            # no assigned $: no load row
+
+
+def test_an_assigned_state_with_no_shape_is_said_once_and_adds_no_area():
+    cells = [(e, z, "REGIONAL", k, "COVERED", k, 1e9) for e in ("E", "F") for z, k in (("a1", "R1"), ("h1", "R1"), ("b1", "R2"))]
+    load = lambda r1, r2: sm.gap_load("S", {"cell": (["EST_SOURCE", "ZIP_CODE", "CHANNEL", "ASSIGNED", "CLASS", "HOLDERS", "MM_OPP"], cells),
+                                            "person": (["EST_SOURCE", "HOLDER", "ROLE", "ASSIGNED_STATES"], [(e, k, "WIFI", st) for e in ("E", "F") for k, st in (("R1", r1), ("R2", r2))])},
+                                      {"A": 100, "B": 400})
+    said, quiet = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(said):
+        rows = load("A HI", "AK B")
+    with contextlib.redirect_stdout(quiet):
+        assert load("A", "B") == rows and len(rows[1]) == 4            # the loads are as they were, with their $ and no area for HI and AK
+    lines = said.getvalue().splitlines()
+    assert len(lines) == 1 and lines[0].startswith("S: WARNING: ") and "R1 HI, R2 AK" in lines[0], lines
+    assert quiet.getvalue() == "", quiet.getvalue()
 
 
 SEAT_COLS = ["SECTION", "SCENARIO", "EST_SOURCE", "SEAT", "KIND", "HOLDER", "RANK", "BORDERS", "SEAT_MM_OPP", "N", "MUST_BE_ZERO"]

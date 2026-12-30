@@ -567,10 +567,14 @@ function soldHere(z, card) {
   if (!HAS_SALES) return '';
   return `<p class="small">${s.length ? `Sold here in 2025: ${s.slice(0, 4).map(([k, v]) => `${card ? who(k) : esc(label(k))} ${usd(v)}`).join(', ')}${s.length > 4 ? `, and ${s.length - 4} more` : ''}.` : 'No one with a key sold here in 2025.'}</p>`;
 }
+const offMap = (T, rows) => {                     // the $ of a ZIP's cells (T: C, or TC today) that no map and no total but the estimate's has: on the card, and said
+  const v = sum(rows.filter((i) => T.s[i] < 0).map((i) => T.u[i]));
+  return v > 0.5 ? `<p class="small">${usd(v)} of this ZIP’s opportunity sits on cells with no CONUS state: on no map, in no state’s total.</p>` : '';
+};
 function zipDetail(z, card) {
   if (isWh()) return whZip(z, card);
   if (today()) return zipToday(z, card);
-  const rows = (zipRows(S.sc, S.est).get(z) || []).filter((i) => C.s[i] >= 0), lines = new Map();
+  const rows = zipRows(S.sc, S.est).get(z) || [], off = offMap(C, rows), lines = new Map();
   for (const i of rows) {
     const key = [C.c[i], C.j[i], C.a[i], C.h[i]].join('|');
     const l = lines.get(key) || lines.set(key, {c: C.c[i], j: C.j[i], k: C.k[i], a: P.sets[C.a[i]], h: P.sets[C.h[i]], usd: 0}).get(key);
@@ -584,13 +588,13 @@ function zipDetail(z, card) {
   const rest = total - part > 0.5 ? `<p class="small">Plus ${usd(total - part)} in other channels: ${usd(total)} in this ZIP in all.</p>` : '';
   const head = `ZIP ${P.zips[z]}${st ? ', ' + esc(st.name) : ''}`;
   const table = !shown.length ? `<p class="small">No opportunity in ${chName()} here.</p>` : card ? body : `<table class="mini"><thead><tr><th class="l">Channel</th><th class="l">Class</th><th class="l">What changes</th><th>$MM</th></tr></thead><tbody>${body}</tbody></table>`;
-  if (!card) return `<h3>${head} <span class="sub">${usd(part)}, ${S.est} estimate, ${chName()}</span></h3>${table}${rest}`;
+  if (!card) return `<h3>${head} <span class="sub">${usd(part)}, ${S.est} estimate, ${chName()}</span></h3>${table}${rest}${off}`;
   return `<header><div><h2>${head}</h2><p class="sub">${usd(part)} of opportunity in ${chName()}, ${S.est} estimate</p></div>${closeBtn}</header>
-    ${table}${rest}${soldHere(z, true)}${st ? `<p class="small"><button class="link" data-go="focus=${st.id}&sel=">Focus on ${esc(st.name)}</button></p>` : ''}`;
+    ${table}${rest}${off}${soldHere(z, true)}${st ? `<p class="small"><button class="link" data-go="focus=${st.id}&sel=">Focus on ${esc(st.name)}</button></p>` : ''}`;
 }
 function zipToday(z, card) {                      // today: who holds the ZIP in each firm and channel, and the opportunity by the cell's channel today
-  const st = P.zst[z] >= 0 ? ST[P.zst[z]] : null, by = new Map();
-  for (const i of tcRows(S.sc, S.est).get(z) || []) add(by, TC.c[i], TC.u[i]);
+  const st = P.zst[z] >= 0 ? ST[P.zst[z]] : null, by = new Map(), rows = tcRows(S.sc, S.est).get(z) || [], off = offMap(TC, rows);
+  for (const i of rows) add(by, TC.c[i], TC.u[i]);
   const part = by.get(TCH.indexOf(S.tch)) || 0, total = sum(by.values());
   const ppl = (h) => h.length ? h.map((k) => `${card ? who(k) : esc(label(k))} (${statusWord(k)})`).join(', ') : 'no one';
   const body = FIRMS.flatMap((f) => TCH.map((c) => { const h = holders(T.h[f + '|' + c], z), mine = f === S.of && c === S.tch;
@@ -598,9 +602,9 @@ function zipToday(z, card) {                      // today: who holds the ZIP in
   const table = `<table class="mini"><thead><tr><th class="l">Territory</th><th class="l">Holder today</th><th>$MM</th></tr></thead><tbody>${body}</tbody></table>`;
   const rest = total - part > 0.5 ? `<p class="small">${usd(total)} in this ZIP in every channel today.</p>` : '';
   const head = `ZIP ${P.zips[z]}${st ? ', ' + esc(st.name) : ''}`;
-  if (!card) return `<h3>${head} <span class="sub">${usd(part)} in ${S.tch} today, ${S.est} estimate</span></h3>${table}`;
+  if (!card) return `<h3>${head} <span class="sub">${usd(part)} in ${S.tch} today, ${S.est} estimate</span></h3>${table}${off}`;
   return `<header><div><h2>${head}</h2><p class="sub">${usd(part)} of opportunity in ${S.tch} today, ${S.est} estimate</p></div>${closeBtn}</header>
-    ${table}${rest}${soldHere(z, true)}${st ? `<p class="small"><button class="link" data-go="focus=${st.id}&sel=">Focus on ${esc(st.name)}</button></p>` : ''}`;
+    ${table}${rest}${off}${soldHere(z, true)}${st ? `<p class="small"><button class="link" data-go="focus=${st.id}&sel=">Focus on ${esc(st.name)}</button></p>` : ''}`;
 }
 function stateTip(s) {
   if (isWh()) return whState(s);

@@ -455,6 +455,8 @@ def gap_load(scenario, gap, state_area):
             usd[est, k] += m / len(keys)
     states = {(p["EST_SOURCE"], p["HOLDER"]): str(p["ASSIGNED_STATES"] or "").split() for p in person}
     n_on = collections.Counter((p["EST_SOURCE"], str(p["ROLE"] or "").upper(), s) for p in person for s in states[p["EST_SOURCE"], p["HOLDER"]])
+    if lost := sorted({f"{k} {s}" for (_, k), ss in states.items() for s in ss if s not in state_area}):          # Hawaii, Alaska: nobody on the sheet has one (owner, 2026-12-30)
+        print(f"{scenario}: WARNING: assigned states with no shape, counted as no area in the load: {', '.join(lost)}", flush=True)
     area = {(p["EST_SOURCE"], p["HOLDER"]): sum(state_area.get(s, 0.0) / n_on[p["EST_SOURCE"], str(p["ROLE"] or "").upper(), s]
                                                 for s in states[p["EST_SOURCE"], p["HOLDER"]]) for p in person}
     rows, by_ch = [], collections.defaultdict(list)
