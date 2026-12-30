@@ -39,14 +39,14 @@ function makeSimple(P, E, ui) {
     });
     return {kept, got};
   }
-  // sellers: ZIP -> [[person, $, of it in units they do not hold today, of it in units no one holds today]] of the people `ks`: what each sold in the units that are in channel ci under `res` (`base`: in Current), the open ones too where no one has the ZIP, the most first, a tie in key order.
-  function sellers(res, base, ks, ci) {
+  // sellers: ZIP -> [[person, $, of it in units they do not hold today, of it in units no one holds today]] of the people `ks`: what each sold in the units that are in channel ci under `res` (`base`: in Current), the open ones too where no one has the ZIP, the most first, a tie in key order.  With `from`, only what is in channel `from` today: what goes from there to ci.
+  function sellers(res, base, ks, ci, from) {
     const out = new Map();
     for (const k of [...ks].sort((a, b) => a - b)) for (const [z, u] of E.ownUnits(k)) {
       const r = [k, 0, 0, 0];
       if (P.zst[z] >= 0) u.forEach((v, d) => {
-        if (E.unitIn(res, d, z, res === base || res.own[ci][z] < 0) !== ci) return;
-        const h = E.holdersOf('both', E.unitIn(base, d, z, true))[z] || [];
+        const was = E.unitIn(base, d, z, true), h = E.holdersOf('both', was)[z] || [];
+        if (E.unitIn(res, d, z, res === base || res.own[ci][z] < 0) !== ci || was !== (from ?? was)) return;
         r[1] += v; r[2] += h.includes(k) ? 0 : v; r[3] += h.length ? 0 : v;
       });
       if (r.some((v, i) => i && Math.round(v * 100))) (out.get(z) || out.set(z, []).get(z)).push(r);
@@ -240,5 +240,5 @@ function makeSimple(P, E, ui) {
     return `<div class="tscroll"><div class="pp"><div><h3>Opportunity and Sales Impact</h3><table class="pdf">${head}<tbody>${tr('Opportunity', t.opp, acct)}${tr('Sales', t.own, acct)}${tr('ZIPs', t.zip, cnt)}</tbody></table>${more}${shared}${elsewhere}${NO_SALES}</div>${list('Gained from', t.from, also)}${list('Lost to', t.to)}</div></div>`;
   }
 
-  return {people, steps, changes, sellers, inCents, moved, everyone, person, acct, mm, cnt, zips, names};
+  return {people, steps, changes, sellers, moved, everyone, person, acct, mm, cnt, zips, names};
 }
