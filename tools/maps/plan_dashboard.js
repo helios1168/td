@@ -63,6 +63,18 @@ function makeEngine(P) {
     if (!ownCache.has(k)) { const m = new Map(); for (const [z, v] of SALES.get(k) || []) m.set(z, (m.get(z) || 0) + v); ownCache.set(k, m); }
     return ownCache.get(k);
   }
+  // The simple page's sales follow the ZIP and the firm type, a unit (owner, 2026-12-30: "yes sales should follow the zip x channel").  UNITS: the file has what that needs, the firm type of each seller's sales (P.sales.d, null in a file made before) and all sales by ZIP and firm type (P.zsal)
+  const UNITS = HAS_SALES && !!P.sales.d && !!P.zsal;
+  let units = null;
+  function ownUnits(k) {                         // {ZIP -> [the person's own 2025 $ there, per firm type]}; a sale of no known firm type (d -1) is in no unit
+    if (!units) {
+      units = new Map();
+      P.sales.k.forEach((s, i) => { const d = P.sales.d[i], z = P.sales.z[i], m = units.get(s) || units.set(s, new Map()).get(s); if (d >= 0) (m.get(z) || m.set(z, P.dists.map(() => 0)).get(z))[d] += P.sales.v[i]; });
+    }
+    return units.get(k) || new Map();
+  }
+  // The channel a unit is in under `res`, by the rule of its opportunity and the ZIP's own state (as `sal`); 3 when it is open, or, with `open`, the channel its open $ count in (as openNat)
+  const unitIn = (res, d, z, open) => { const t = P.rule[d][(res.code[P.zst[z]] & 5) | (res.inWh[z] ? 2 : 0)]; return t === 3 && open ? P.natural[d] : t; };
   let sellers = null;
   function sellersAt(z) {                        // [[person, own $]] of who sold more than $0 in the ZIP, the most first, a tie in key order (the sort is stable)
     if (!sellers) { sellers = new Map(); for (const k of [...SALES.keys()].sort((a, b) => a - b)) for (const [y, v] of ownSales(k)) if (v > 0) (sellers.get(y) || sellers.set(y, []).get(y)).push([k, v]); for (const a of sellers.values()) a.sort((a, b) => b[1] - a[1]); }
@@ -197,7 +209,7 @@ function makeEngine(P) {
       const ps = [...per[ci].values()], settled = ps.filter((p) => !p.shared), lo = (1 - P.band) * target[ci] - 1e-6, hi = (1 + P.band) * target[ci] + 1e-6;
       return {n: ps.length, settled: settled.length, inBand: settled.filter((p) => p.usd >= lo && p.usd <= hi).length, lo, hi};
     });
-    return {choices, base, roles: R, asg, code, usd, openNat, sal, salOpen, byState, noState, own, per, shared, unowned, tot, open, covered, wh, whOutZ, whOutS, counts, target, band, classAt, allCls, clsT, clsV, clsS, sharedS, sharedC};
+    return {choices, base, roles: R, asg, code, inWh, usd, openNat, sal, salOpen, byState, noState, own, per, shared, unowned, tot, open, covered, wh, whOutZ, whOutS, counts, target, band, classAt, allCls, clsT, clsV, clsS, sharedS, sharedC};
   }
   const holdCache = new Map();
   function holdersOf(firm, ci) {                 // [per ZIP: the people who hold it today in the channel's role for the firm (or both), or null]
@@ -471,7 +483,7 @@ function makeEngine(P) {
     }
     return out;
   }
-  return {run, roles, isOpen, kept, heldZ, zipsOf, short, shortKey, fill, todayBy, book, owned, sharedOf, table, changes, changeSums, holdersOf, classUsd, soldClass, soldSums, HAS_SALES, ANY_SALES, salesToday, salesPlan, ownSales, sellersAt, whTotals, gap, needText,
+  return {run, roles, isOpen, kept, heldZ, zipsOf, short, shortKey, fill, todayBy, book, owned, sharedOf, table, changes, changeSums, holdersOf, classUsd, soldClass, soldSums, HAS_SALES, ANY_SALES, UNITS, salesToday, salesPlan, ownSales, ownUnits, unitIn, sellersAt, whTotals, gap, needText,
           defaults, impact, movers, clusters, anchor, areas, areaLines, areaText, areaTip, territories, gapLabels};
 }
 // </engine>
