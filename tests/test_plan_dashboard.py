@@ -2252,40 +2252,92 @@ def test_the_impact_of_a_choice_ties_to_the_footer_and_the_tables_differences_fo
 
 def test_every_person_link_in_the_impact_panel_works_on_every_tab_and_in_today_and_plan():
     """Owner, 2026-12-29: "yes" to fixing the person links in "Impact of this choice" (issue #153).  The panel's HTML is kept by the choices alone, but the link it holds depends on the tab
-    and the mode (goTo, present), so a link made on one tab/mode was a no-op on another (on All, or in Today for a plan-only role).  Under Texas national (not the suggested choice) the panel
-    names R105 and R86, each with a place in Today and in Plan: from every tab and mode, each person's link selects that person with the card open on a channel tab (not All), and in the
-    mode it was pressed in."""
+    and the mode, so every non-default option is walked through every tab and Today and Plan: each button in the panel opens that person's card on the first channel tab where they have a
+    place in this mode, or in the other mode (Plan or Today) when this mode has none; a name that is no button has no place in either mode (under WH11-COMPACT NEW-5 has none; under
+    California A NEW-N has a place in Plan only).  Every non-default option x 4 tabs x 2 modes, under 90 address changes in the browser."""
     if not have_geo() or chromium() is None:
         return
-    js = """(async () => {
-      const out = [], tabs = ['NATIONAL', 'WH', 'REGIONAL', 'ALL'], modes = ['plan', 'today'];
-      const keys = [...new Set([...document.querySelectorAll('#impact-body table.people tbody tr')].map((r) => r.dataset.k))];
-      for (const tab of tabs) for (const mode of modes) {
-        location.hash = `tx=national&tab=${tab}&mode=${mode}`;
-        window.dispatchEvent(new Event('hashchange'));
-        for (const k of keys) {
-          const b = document.querySelector(`#impact-body table.people tr[data-k="${k}"] .who`), go = b && b.dataset.go;
-          b.click();
-          out.push({from: `${tab} ${mode}`, k, go, hash: location.hash,
-            tab: document.querySelector('#tabs [aria-pressed=true]')?.dataset.go || '',
-            mode: document.querySelector('#mode [aria-pressed=true]')?.dataset.go || '',
-            close: !!document.querySelector('#side-body .close'), shown: document.querySelector('#side-body .keytag')?.textContent || ''});
-        }
-      }
+    info = node_engine(f"""(() => {{
+      const D = {DEFAULTS}, def = E.run(D), today = P.channels.map((c, ci) => [...E.todayBy('both', ci).keys()].map((k) => P.keys[k]));
+      const out = {{channels: P.channels, label: Object.fromEntries(P.keys.map((k, i) => [k, E.shortKey(k)])), opts: []}};
+      for (const g of P.groups) for (const o of g.options) if (!o.off && o.id !== g.default) {{
+        const ch = {{...D, [g.id]: o.id}}, r = E.run(ch), x = E.impact(def, r);
+        out.opts.push([g.id, o.id]);
+        out[g.id + '|' + o.id] = {{people: x.people.slice(0, 12).map((p) => P.keys[p.k]), plan: P.channels.map((c, ci) => [...r.per[ci].keys()].map((k) => P.keys[k])), today}};
+      }}
       return out;
-    })()"""
-    places = node_engine(f"""(() => {{ const r = E.run({{...{DEFAULTS}, tx: 'national'}}), out = {{}};
-      for (const k of ['R105', 'R86']) {{ out['plan ' + k] = P.channels.find((c, ci) => r.per[ci].has(P.keys.indexOf(k)));
-        out['today ' + k] = P.channels.find((c, ci) => E.todayBy('both', ci).has(P.keys.indexOf(k))); }}
-      return out; }})()""")
-    with built(NAMES) as (_, path):
-        got = in_chromium(path, "--hash=tx=national&tab=NATIONAL&mode=plan", f"--dump={js}")[0]
-    assert len(got) == 16 and {g["k"] for g in got} == {"R105", "R86"}, got
-    assert places == {"plan R105": "NATIONAL", "today R105": "REGIONAL", "plan R86": "NATIONAL", "today R86": "NATIONAL"}, places
-    for g in got:
-        mode = g["from"].split()[1]
-        assert g["close"] and g["shown"] == g["k"] and f"sel={g['k']}" in g["hash"], g          # the link selected the person, with their card open
-        assert g["tab"] == "tab=" + places[f"{mode} {g['k']}"] and g["mode"] == f"mode={mode}", g     # on the tab where they have a place, in the mode pressed
+    }})()""", names=NAMES)
+    if info is None:
+        return
+    opts, chans, labels = info["opts"], info["channels"], info["label"]
+    tabs, modes = ["NATIONAL", "WH", "REGIONAL", "ALL"], ["plan", "today"]
+    assert len(opts) * len(tabs) * len(modes) <= 90, (len(opts), "views: keep the browser under 90 hash changes")
+    js = """(async () => {
+      const out = [], tabs = ['NATIONAL', 'WH', 'REGIONAL', 'ALL'], modes = ['plan', 'today']; let i = 0, wrote = '';
+      const nav = async (h) => { if (location.hash !== '#' + h) await new Promise((r) => { const f = () => { window.removeEventListener('hashchange', f); r(); }; window.addEventListener('hashchange', f); location.hash = h; }); };
+      const realReplace = history.replaceState.bind(history);
+      history.replaceState = (s, t, url) => { wrote = url; };       // keep the browser's URL changes under 90: a click's hash is captured, not navigated
+      for (const [g, o] of OPTS) for (const tab of tabs) for (const mode of modes) {
+        if (i++ > 0) await nav(`${g}=${o}&tab=${tab}&mode=${mode}`);       // (the first view is the page's first hash)
+        const rows = [...document.querySelectorAll('#impact-body table.people tbody tr')].map((tr) => {
+          const b = tr.querySelector('button');
+          return {k: tr.dataset.k, button: !!b, go: b ? b.dataset.go : null, text: tr.children[0].textContent.trim()};
+        });
+        const clicks = [], go_ = rows.filter((r) => r.button);
+        for (let j = 0; j < go_.length; j++) {
+          const r = go_[j];
+          wrote = '';
+          document.querySelector(`#impact-body table.people tr[data-k="${r.k}"] button`).click();
+          clicks.push({k: r.k, go: r.go, hash: wrote,
+            tab: document.querySelector('#tabs [aria-pressed=true]')?.dataset.go || '', mode: document.querySelector('#mode [aria-pressed=true]')?.dataset.go || '',
+            close: !!document.querySelector('#side-body .close'), shown: document.querySelector('#side-body .keytag')?.textContent || ''});
+          if (j + 1 < go_.length) {
+            const cur = (q) => document.querySelector(q + ' [aria-pressed=true]')?.dataset.go || '';
+            if (cur('#tabs') !== 'tab=' + tab) document.querySelector(`#tabs [data-go="tab=${tab}"]`).click();       // the page's own control
+            if (cur('#mode') !== 'mode=' + mode) document.querySelector(`#mode [data-go="mode=${mode}"]`).click();
+          }
+        }
+        out.push({opt: `${g}|${o}`, tab, mode, rows, clicks});
+      }
+      history.replaceState = realReplace;
+      return out;
+    })()""".replace("OPTS", json.dumps(opts))
+    first = opts[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = build_plan(tmp, NAMES)                                               # the repo's results: every option, B' included, is on the page
+        got = in_chromium(path, f"--hash={first[0]}={first[1]}&tab=NATIONAL&mode=plan", f"--dump={js}")[0]
+    assert len(got) == len(opts) * len(tabs) * len(modes), (len(got), len(opts))
+    first_ch = lambda sets, k: next((c for c in chans if k in sets[c]), None)
+    buttons = plain = 0
+    for v in got:
+        d, (opt, tab, mode) = info[v["opt"]], (v["opt"], v["tab"], v["mode"])
+        assert [r["k"] for r in v["rows"]] == d["people"], (v["opt"], v["rows"], d["people"])
+        plan = {c: set(d["plan"][i]) for i, c in enumerate(chans)}
+        today = {c: set(d["today"][i]) for i, c in enumerate(chans)}
+        places = {"plan": plan, "today": today}
+        by_k = {c["k"]: c for c in v["clicks"]}
+        assert len(by_k) == sum(r["button"] for r in v["rows"]), v
+        for r in v["rows"]:
+            k, has_plan, has_today = r["k"], any(r["k"] in plan[c] for c in chans), any(r["k"] in today[c] for c in chans)
+            if not r["button"]:
+                plain += 1
+                assert not has_plan and not has_today, (opt, tab, mode, r)
+                assert r["text"].startswith(labels[k]), (r, labels[k])                 # the name is plain text
+                continue
+            buttons += 1
+            assert has_plan or has_today, (opt, tab, mode, r)                         # a button is only drawn when a view can show them
+            c = by_k[k]
+            assert c["close"] and c["shown"] == k and f"sel={k}" in c["hash"], (opt, tab, mode, c)      # the link opened their card
+            here = (has_plan if mode == "plan" else has_today)
+            exp_mode = mode if here else ("today" if mode == "plan" else "plan")
+            exp_tab = tab if here and tab != "ALL" and k in places[mode][tab] else first_ch(places[exp_mode], k)
+            assert exp_tab is not None, (opt, tab, mode, k)
+            assert c["tab"] == "tab=" + exp_tab and c["mode"] == "mode=" + exp_mode, (opt, tab, mode, c, exp_tab, exp_mode)
+    assert buttons and plain and len(got) == 80, (buttons, plain, len(got))        # 10 non-default options x 4 tabs x 2 modes
+    new5 = next(v for v in got if v["opt"] == "wh|compact" and v["tab"] == "ALL" and v["mode"] == "plan")
+    assert not next(r for r in new5["rows"] if r["k"] == "NEW-5")["button"]           # WH11-COMPACT: no role and holds nothing today
+    newn = next(v for v in got if v["opt"] == "ca|A" and v["tab"] == "ALL" and v["mode"] == "today")
+    assert "mode=plan" in next(r for r in newn["rows"] if r["k"] == "NEW-N")["go"] and "sel=NEW-N" in next(r for r in newn["rows"] if r["k"] == "NEW-N")["go"]
 
 
 def test_a_selection_on_the_detailed_page_is_let_go_only_when_the_person_has_no_place_in_any_channel_of_the_mode():

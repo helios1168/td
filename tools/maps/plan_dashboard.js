@@ -1322,7 +1322,14 @@ function renderImpact() {
   $('impact-sum').textContent = `Impact of this choice${off.length ? `: ${off.length} away from the suggested` : ': none, all suggested'}`;
   d.open = IMPACT_OPEN === null ? off.length > 0 : IMPACT_OPEN;
   $('impact-body').innerHTML = IMPACT.html + `<div class="small" id="movers">${MOVERS || 'Choices that move a person across channels: …'}</div>`;
-  for (const b of $('impact-body').querySelectorAll('.who[data-k]')) b.dataset.go = goTo(P.keys.indexOf(b.dataset.k));       // the link depends on the tab and the mode: worked out on every draw, not kept in IMPACT
+  for (const b of $('impact-body').querySelectorAll('.who[data-k]')) {       // the link depends on the tab and the mode: worked out on every draw, not kept in IMPACT
+    const k = P.keys.indexOf(b.dataset.k), other = S.mode === 'plan' ? 'today' : S.mode === 'today' ? 'plan' : '';
+    if (CHS.some((c) => present(k, c))) b.dataset.go = goTo(k);       // a place in this mode: on its tab, else the first channel tab that has one
+    else {                                                            // no place in this mode: the other mode's first channel tab with a place, else plain text (no button)
+      const c = other && CHS.find((c) => other === 'plan' ? NOW.per[CHS.indexOf(c)].has(k) : E.todayBy('both', CHS.indexOf(c)).has(k));
+      if (c) b.dataset.go = `mode=${other}&tab=${c}&sel=${P.keys[k]}`; else b.replaceWith(b.textContent);
+    }
+  }
 }
 function moversNote() {                         // computed once, after the first paint: each option against the suggested ones
   const by = new Map();
