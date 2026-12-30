@@ -925,6 +925,26 @@ def test_the_wh_plan_view_in_chromium_works_the_rule_the_band_the_footnote_and_w
     assert typed["lit"] == "3" and "not a territory of plan p2" in msg, (typed, msg)                                     # NEW-1 typed in p2: refused, R6 stays
 
 
+def test_hawaiis_and_alaskas_wirehouse_dollars_are_no_wh_dollars_of_the_plan_view():
+    """04 gives Hawaii's, Alaska's and Puerto Rico's ZIPs their own state (2026-12-30): they are in no other state's total and on no map, so their WH and Wells WH $ is in no territory, not in τ and not among the orange ZIPs "on the
+    map", also in a ZIP the ledger has in a CONUS state (95555, Nevada's there).  Everything else is what test_the_wh_plan_view_in_chromium... has without them; the $ is on the ZIP's card, and said."""
+    if chromium() is None:
+        return
+    runs = wh_runs()
+    for s, run in runs.items():
+        run["cell"][1].extend((s, est, z, st, dist, round(usd * k, 2), "OPEN", None, "OPEN SEAT UNHELD", 0, None) for est, k in (("CRBG", 1.0), ("EQH", 0.9))
+                              for z, st, dist, usd in (("96813", "HI", "WH", 32e6), ("96813", "HI", "WELLS WH", 1e6), ("95555", "AK", "WH", 6e6)))
+    text = lambda e: "--dump=document.querySelector('" + e + "').textContent.replace(/\\s+/g, ' ')"
+    with built(runs, names=NAMES, plans=fake_plans()) as (_, _, path):
+        rows, foot, totals, hi, ak = in_chromium(path, "--hash=of=wh&sc=S1", ROWS, text("#totals .foot"), text("#totals"), "--hash=of=wh&sc=S1&sel=96813", text("#card"), "--hash=of=wh&sc=S1&sel=95555", text("#card"))
+    assert rows == {"R4": [11e6, "1.18", "No", "OR", "2"], "R6": [10e6, "1.07", "Yes", "NY, NJ", "3"], "NEW-1": [0, "0.00", "No", "NV", "3"]}, rows
+    assert "1 ZIPs of this run are not in the plans" in foot and "$7.0MM of WH $ is in no territory" in foot and "96813" not in foot, foot
+    assert "$9.3MM per territory" in totals and "every CONUS state but CA" in totals, totals
+    said = "{} of this ZIP’s opportunity sits on cells with no CONUS state: on no map, in no state’s total."
+    assert hi.startswith("ZIP 96813$0 of WH $") and "in no territory, no WH $ here" in hi and "WHOpen seatsOpen seats32.0" in hi and said.format("$33.0MM") in hi, hi
+    assert ak.startswith("ZIP 95555$0 of WH $") and said.format("$6.0MM") in ak and "Focus on" not in hi + ak, ak
+
+
 def test_the_wh_plans_tie_to_the_plans_own_summary_on_the_owners_2026_11_24_run():
     """The page works the territories' WH $ out from the run's cells under the channel rule; on the run the plans were made on they are the
     plans' wh_summary.csv to the cent, for every plan and both estimates (b12w to b10), in the payload and on the page."""

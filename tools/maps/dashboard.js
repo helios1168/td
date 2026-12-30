@@ -190,7 +190,7 @@ function compute(sc = S.sc, lean = false) {      // the preliminary assignment: 
   for (const i of rows) {
     const u = C.u[i], s = C.s[i], c = C.c[i], k = C.k[i], z = C.z[i], inCh = ch < 0 || c === ch;
     D.est += u;
-    if (s < 0) { D.noState += u; continue; }                       // a cell with no state, or Hawaii's or Puerto Rico's, is in the estimate and on no map
+    if (s < 0) { D.noState += u; continue; }                       // a cell with no state (-1), or Hawaii's, Alaska's or Puerto Rico's (-2), is in the estimate and on no map
     if (inCh && !lean) {
       D.zc[z * NK + k] = Math.max(D.zc[z * NK + k], 0) + u;
       if (D.za[z] < 0 || u > D.zu[z]) { D.za[z] = C.a[i]; D.zu[z] = u; }
@@ -245,11 +245,12 @@ function computeToday() {                         // a firm's territories today:
 
 // ---- the WH plans (#154, #155): each ZIP in its WH territory (the plans' ledgers: P.wh), the territory's WH $ worked out here from the cells of
 // the chosen scenario and estimate under the channel rule (tools/channel_rule.csv, wh_grow.takes_wh): a wirehouse dollar (NEW_DIST WH, or Wells WH
-// where no national is assigned in the state) is WH $ in every state with a WH person in the plan (all but P.wh.noWh).  The ledgers are fixed to the
+// where no national is assigned in the state) is WH $ in every state with a WH person in the plan (all but P.wh.noWh, and Hawaii, Alaska and Puerto Rico).  The ledgers are fixed to the
 // data they were made on (P.wh.data): a ZIP of this run that is not in them is "not in the plan", never dropped.
 const WH_OUT = WHP ? WHP.out : '', WH_NONE = WHP ? WHP.none : '';        // a ZIP with WH $ that is in no territory; a state with no WH person (colours no territory wears: dashboard.py)
 const whIn = (t, id) => { const i = WHP.terr.indexOf(t); return i >= 0 && WHP.plans.find((p) => p.id === id).t.includes(i.toString(36)); };     // the plan holds a ZIP of territory t
 const NOWH = new Set(WHP ? WHP.noWh.map((st) => SIX.get(st)).filter((i) => i !== undefined) : []);
+const hasWh = (s) => s !== -2 && !NOWH.has(s);     // -2: Hawaii, Alaska or Puerto Rico, in no plan's $ (dashboard.py)
 const takesWh = (dist, national, has) => has && (dist === 'WH' || dist === 'WELLS WH' && !national);
 const natStates = memo((sc) => {                 // the states with a national assigned in the scenario (either estimate), as wh_grow.national_states
   const bit = bitOf(sc), m = new Set();
@@ -259,7 +260,7 @@ const natStates = memo((sc) => {                 // the states with a national a
 const whRun = memo((sc, est) => {                // WH $ per ZIP and by the cell's channel in the scenario; per regional person their $ and what moves to WH
   const nat = natStates(sc), reg = P.channels.indexOf('REGIONAL'), usd = new Float64Array(NZ), by = new Float64Array(P.channels.length), per = new Map();
   for (const i of rowsOf(sc, est)) {
-    const s = C.s[i], u = C.u[i], c = C.c[i], take = takesWh(P.dists[C.d[i]], nat.has(s), !NOWH.has(s));
+    const s = C.s[i], u = C.u[i], c = C.c[i], take = takesWh(P.dists[C.d[i]], nat.has(s), hasWh(s));
     if (take) { usd[C.z[i]] += u; by[c] += u; }
     if (c !== reg) continue;                      // a regional cell's $ goes to the person assigned who covers it alone, else shared equally (as the people table)
     const a = P.sets[C.a[i]], h = P.sets[C.h[i]], alone = C.j[i] === J.COVERED && h.length === 1 && a.includes(h[0]);
@@ -302,9 +303,9 @@ function whLabels(D) {
     .concat([...NOWH].map((s) => feature(ST[s].id + '\nno WH territory', ST[s].pt)));
 }
 function whZip(z, card) {                        // a ZIP of the WH plan: its territory, and how each of its cells goes under the rule
-  const D = NOW, t = D.T[z], s = P.zst[z] >= 0 ? P.zst[z] : WHP.s[z], st = s >= 0 ? ST[s] : null, nat = natStates(S.sc), lines = new Map();
-  for (const i of zipRows(S.sc, S.est).get(z) || []) {
-    const dist = P.dists[C.d[i]], take = takesWh(dist, nat.has(C.s[i]), !NOWH.has(C.s[i])), key = dist + '|' + C.c[i] + '|' + take;
+  const D = NOW, t = D.T[z], s = P.zst[z] === -1 ? WHP.s[z] : P.zst[z], st = s >= 0 ? ST[s] : null, nat = natStates(S.sc), lines = new Map(), rows = zipRows(S.sc, S.est).get(z) || [], off = offMap(C, rows);
+  for (const i of rows) {
+    const dist = P.dists[C.d[i]], take = takesWh(dist, nat.has(C.s[i]), hasWh(C.s[i])), key = dist + '|' + C.c[i] + '|' + take;
     (lines.get(key) || lines.set(key, {dist, c: C.c[i], take, usd: 0}).get(key)).usd += C.u[i];
   }
   const all = [...lines.values()].sort((a, b) => b.usd - a.usd);
@@ -313,8 +314,8 @@ function whZip(z, card) {                        // a ZIP of the WH plan: its te
   const table = all.length ? `<table class="mini"><thead><tr><th class="l">Firm type</th><th class="l">Scenario gives it to</th><th class="l">WH plan</th><th>$MM</th></tr></thead><tbody>${
     all.map((l) => `<tr><td class="l">${esc(l.dist)}</td><td class="l">${CH_LABEL[P.channels[l.c]]}</td><td class="l">${l.take ? '<b>WH</b>' : CH_LABEL[P.channels[l.c]]}</td><td>${mm(l.usd)}</td></tr>`).join('')}</tbody></table>`
     : `<p class="small">No opportunity in this ZIP in ${esc(S.sc)}.</p>`;
-  if (!card) return `<h3>${head} <span class="sub">${sub}</span></h3><p>${where}</p>${table}`;
-  return `<header><div><h2>${head}</h2><p class="sub">${sub}</p></div>${closeBtn}</header><p>${where}</p>${table}
+  if (!card) return `<h3>${head} <span class="sub">${sub}</span></h3><p>${where}</p>${table}${off}`;
+  return `<header><div><h2>${head}</h2><p class="sub">${sub}</p></div>${closeBtn}</header><p>${where}</p>${table}${off}
     ${st ? `<p class="small"><button class="link" data-go="focus=${st.id}&sel=">Focus on ${esc(st.name)}</button></p>` : ''}`;
 }
 function whState(s) {
@@ -877,7 +878,7 @@ function renderWhTotals(D) {
     <p class="small">In band is τ ± 15%: ${usd(D.lo)} to ${usd(D.hi)}. <b>${inBand} of ${D.K}</b> territories are in band.</p>
     <div class="classes"><h3>Where that WH $ sits in the scenario’s assignment</h3>
       <div class="kv">${by.map(([c, v]) => `<span>${CH_LABEL[c]}</span><span>${usd(v)}</span><span>${pct(v, D.all)}</span>`).join('')}</div>
-      <p class="small">Under the rule of #155: a wirehouse dollar is WH $ where a WH person is assigned, in the plan every state but ${[...NOWH].map((s) => ST[s].id).join(', ')}.</p></div>
+      <p class="small">Under the rule of #155: a wirehouse dollar is WH $ where a WH person is assigned, in the plan every CONUS state but ${[...NOWH].map((s) => ST[s].id).join(', ')}.</p></div>
     ${planned}${out}`;
 }
 function renderWhStrip(D) {

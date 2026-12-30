@@ -8,7 +8,8 @@ use schema lr_strategy;
 --ranked by the bargaining utility.  Everything is by key R<n> of td_holder_key, no name leaves.  It builds TD_SEAT_FIT, which uses sales and stays
 --in Snowflake, and ends on one result of masked ranks and checks.
 --A seat is a state with an OPEN cell of TD_GAP_CELL (07) for an estimate EST_SOURCE, SEAT_MM_OPP the sum of its OPEN cells' MM_OPP.  Hawaii, Alaska and Puerto
---Rico are no seat: who covers them is not decided (DATASET_LOG 2026-12-23), their OPEN cells stay OPEN in 07 and are not in this file.  Sales do not depend
+--Rico are no seat: they are on a line of their own (owner, 2026-12-23: "own off-map line like hawaii and alaska"), nobody has them (owner, 2026-12-30: "no nobody on
+--the shortlist has hawaii or alaska") and no state borders them.  Their OPEN cells stay OPEN in 07 and are not in this file.  Sales do not depend
 --on the estimate: S(k,z) is the sales of person k in ZIP z, T(z) all sales in z, both firms' sales added (rows as 04 reads the main map, union CHANNEL
 --NATIONAL, WH or FI, amount not 0).  M(z) is the MM_OPP of the seat's OPEN cells in z.  With theta 0.40 and lambda 0.30, c1 = 1 - lambda = 0.70 and
 --c2 = theta * (1 - lambda) = 0.28 (owner's bargaining utility, DATASET_LOG)

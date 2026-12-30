@@ -246,6 +246,17 @@ def test_hawaii_and_alaska_are_on_their_own_line_and_the_map_no_state_and_they_a
         assert got["no"] == 0 and abs(got["tot"] + sum(sum(o["u"]) for o in p["offMap"]) - 48226098170.41) < 0.01, got
 
 
+def test_04s_list_of_hawaiis_alaskas_and_puerto_ricos_prefixes_is_off_map():
+    """04 step 3a (tools/snowflake/04_assigned_coverage.sql) gives these ZIPs their own state at the source with a list of its own: the same prefixes, the same states, each prefix once, and the CASE has no other arm."""
+    with open(os.path.join(ROOT, "tools", "snowflake", "04_assigned_coverage.sql"), encoding="utf-8") as f:
+        case = re.findall(r"COALESCE\(CASE (WHEN LEFT\(c\.zip_code, 3\).*?) END,\s*c\.st,", f.read(), re.S)
+    assert len(case) == 1, f"{len(case)} lists of prefixes before the state a cell names in 04"
+    arm = r"WHEN LEFT\(c\.zip_code, 3\) IN \(([^()]*)\) THEN '([A-Z]{2})'\s*"
+    assert re.fullmatch(f"(?:{arm})+", case[0]), case[0]
+    got = [(z, st) for zs, st in re.findall(arm, case[0]) for z in re.findall(r"'(\d{3})'", zs)]
+    assert len(got) == len(dict(got)) and dict(got) == pdash.OFF_MAP == OFF, (got, pdash.OFF_MAP)
+
+
 def hand_made_run(d):
     """A run folder and a results folder by hand, in `d`: (run, results, {ZIP with a shape: state}).  California B, N2, G1 and WH b12w are the only ledgers; every $ is a different power of 2, so a sum says which ZIPs are in it."""
     run, res = os.path.join(d, "run"), os.path.join(d, "results")

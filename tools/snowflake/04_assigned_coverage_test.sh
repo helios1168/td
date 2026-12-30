@@ -9,7 +9,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 # worked out for the rows without them), '' (every row: the FIXED opportunity and sales counted, worked out below the default's), and
 # 'INDEX  RILA' with a double space (the same as '' here: no INDEX or RILA row, and a row with a blank or NULL product is kept, which the
 # pattern '%  %' would otherwise drop).  Mutations (the filter off in both places, in one, the blank-product guard off) must each fail.
-# A run of its own ($STATES, checks_state) has the cells with no state (step 3a), with seven mutations.
+# A run of its own ($STATES, checks_state) has the cells with no state and Hawaii's, Alaska's and Puerto Rico's (step 3a), with ten mutations.
 # the script as DuckDB runs it ($1 = the exclude list, $2 = the script, default 04's own; $EXTRA = more SQL after the made-up rows)
 emit() {
 cat <<'SQL'
@@ -232,15 +232,24 @@ SQL
 # 00012: the cells name MA and NH: none, though the territory names one.  00013: no cell names one, the territories (three pieces, both sources) name VT.
 # 00014: territories of the two sources in two states: none.  00015: no territory.  00016: a territory with no state.  00017: a cell that names CA keeps it, whatever
 # its ZIP's territory says (HI).  00018: no state named, territory HI.
+# By the ZIP's prefix, whatever the cell names (the run's CA, WA and FL, or nothing) and whatever its territory says: 967, 968 HI (96825 named by two cells, CA and NV), 995 to 999 AK,
+# 006 (written 680), 007, 009 PR (00936: no state, territory FL).  As they were: 969 (Guam) WA, 008 (US Virgin Islands) FL, and the prefixes beside the list, 966, 994 and 005.
 STATES="INSERT INTO ssdb_integration.lr_strategy.terr_t (source, name, zip_code, state, channel) VALUES
   ('A','Jay J','00011','MA','FI'), ('A','Jay J','00012','NH','FI'), ('B','Gil G','13','vt','WH'), ('B','Gil G','00013','VT','FI'), ('A','Dee D','00013','VT','IFA'),
-  ('A','Jay J','00014','MA','FI'), ('B','Gil G','00014','NH','FI'), ('A','Jay J','00016',' ','FI'), ('A','Jay J','00017','HI','FI'), ('A','Jay J','00018','HI','FI');
+  ('A','Jay J','00014','MA','FI'), ('B','Gil G','00014','NH','FI'), ('A','Jay J','00016',' ','FI'), ('A','Jay J','00017','HI','FI'), ('A','Jay J','00018','HI','FI'),
+  ('A','Jay J','96813','HI','FI'), ('A','Jay J','00936','FL','FI'), ('A','Jay J','96910','GU','FI');
 INSERT INTO ssdb_integration.lr_strategy.union_t (fiscal_yr, source, state, zip_code, product_v2, dist_ch, new_dist, channel, mm_opp, actual_sales_amount, firm) VALUES
   (2025,'A','NH','00011','VA','FI','FI','FI',1,0,'F1'), (2025,'A',NULL,'00011','VA','WH','WH','WH',2,0,'F1'), (2025,'B','','11','VA','FI','FI','FI',4,0,'F1'),
   (2025,'A','MA','00012','VA','FI','FI','FI',8,0,'F1'), (2025,'A','NH','00012','VA','WH','WH','WH',16,0,'F1'), (2025,'B',NULL,'00012','VA','FI','FI','FI',32,0,'F1'),
   (2025,'A',NULL,'00013','VA','WH','WH','WH',64,0,'F1'), (2025,'B','  ','00013','VA','FI','FI','FI',128,0,'F1'), (2025,'A',NULL,'00014','VA','FI','FI','FI',256,0,'F1'),
   (2025,'A',NULL,'00015','VA','FI','FI','FI',512,0,'F1'), (2025,'A',NULL,'00016','VA','FI','FI','FI',1024,0,'F1'), (2025,'A','CA','00017','VA','FI','FI','FI',2048,0,'F1'),
-  (2025,'A',NULL,'00018','VA','FI','FI','FI',4096,0,'F1');"
+  (2025,'A',NULL,'00018','VA','FI','FI','FI',4096,0,'F1'),
+  (2025,'A','CA','96813','VA','FI','FI','FI',8192,0,'F1'), (2025,'B','CA','96701','VA','FI','FI','FI',16384,0,'F1'), (2025,'A','CA','96825','VA','FI','FI','FI',32768,0,'F1'),
+  (2025,'A','NV','96825','VA','WH','WH','WH',65536,0,'F1'), (2025,'A','WA','99503','VA','FI','FI','FI',131072,0,'F1'), (2025,'A','WA','99654','VA','FI','FI','FI',262144,0,'F1'),
+  (2025,'A','WA','99701','VA','FI','FI','FI',524288,0,'F1'), (2025,'A',NULL,'99801','VA','FI','FI','FI',1048576,0,'F1'), (2025,'B','WA','99901','VA','FI','FI','FI',2097152,0,'F1'),
+  (2025,'A','FL','680','VA','FI','FI','FI',4194304,0,'F1'), (2025,'A','FL','00725','VA','FI','FI','FI',8388608,0,'F1'), (2025,'A',NULL,'00936','VA','FI','FI','FI',16777216,0,'F1'),
+  (2025,'A','WA','96910','VA','FI','FI','FI',33554432,0,'F1'), (2025,'A','FL','00802','VA','FI','FI','FI',67108864,0,'F1'), (2025,'A','CA','96601','VA','FI','FI','FI',134217728,0,'F1'),
+  (2025,'A','WA','99403','VA','FI','FI','FI',268435456,0,'F1'), (2025,'A','NY','00501','VA','FI','FI','FI',536870912,0,'F1');"
 checks_state() {
 cat <<'SQL'
 SELECT
@@ -249,9 +258,15 @@ SELECT
       FROM ssdb_integration.lr_strategy.td_map_cell WHERE zip_code BETWEEN '00011' AND '00018'),
      '00011 A FI NH 1 1 / 00011 A WH NH 2 0 / 00011 B FI NH 4 0 / 00012 A FI MA 8 1 / 00012 A WH NH 16 0 / 00012 B FI - 32 0 / 00013 A WH VT 64 0 / 00013 B FI VT 128 1'
      || ' / 00014 A FI - 256 1 / 00015 A FI - 512 0 / 00016 A FI - 1024 1 / 00017 A FI CA 2048 1 / 00018 A FI HI 4096 1'),
- chk('no cell and no $ made or lost: 4226 + 8027 in 14 + 10 cells, 691 + 164 in 4 + 3',
+ chk('TD_MAP_CELL: Hawaii, Alaska and Puerto Rico by the prefix of the ZIP, before the state a cell names',
+     (SELECT string_agg(concat_ws(' ', zip_code, est_source, dist_ch, COALESCE(state, '-'), i(mm_opp), n_holders), ' / ' ORDER BY zip_code, est_source, dist_ch)
+      FROM ssdb_integration.lr_strategy.td_map_cell WHERE zip_code > '00018'),
+     '00501 A FI NY 536870912 0 / 00680 A FI PR 4194304 0 / 00725 A FI PR 8388608 0 / 00802 A FI FL 67108864 0 / 00936 A FI PR 16777216 1'
+     || ' / 96601 A FI CA 134217728 0 / 96701 B FI HI 16384 0 / 96813 A FI HI 8192 1 / 96825 A FI HI 32768 0 / 96825 A WH HI 65536 0 / 96910 A FI WA 33554432 1'
+     || ' / 99403 A FI WA 268435456 0 / 99503 A FI AK 131072 0 / 99654 A FI AK 262144 0 / 99701 A FI AK 524288 0 / 99801 A FI AK 1048576 0 / 99901 B FI AK 2097152 0'),
+ chk('no cell and no $ made or lost: 4226 + 8027 + 1071620096 in 14 + 10 + 15 cells, 691 + 164 + 2113536 in 4 + 3 + 2',
      (SELECT string_agg(concat_ws(' ', est_source, n, i(o)), ' / ' ORDER BY est_source) FROM (SELECT est_source, COUNT(*) AS n, SUM(mm_opp) AS o FROM ssdb_integration.lr_strategy.td_map_cell GROUP BY est_source)),
-     'A 24 12253 / B 7 855');
+     'A 39 1071632349 / B 9 2114391');
 SQL
 }
 { emit FIXED; checks_common; checks_default; echo "SELECT '04_assigned_coverage_test: default run ok';"; } | duckdb -bail -noheader -list
@@ -279,18 +294,21 @@ for v in nofilter noopp nosale noguard; do
   [ $bad = 1 ] || { echo "04_assigned_coverage_test: mutation $v was not flagged"; exit 1; }
   echo "04_assigned_coverage_test: mutation $v flagged"
 done
-# step 3a: the ZIP's other cells not read, the territories not read, two states taken as one (cells, territories), a named state overwritten, a territory
+# step 3a: a state the cell names before the ZIP's prefix, the prefixes not read at all, Guam taken for Hawaii, the ZIP's other cells not read, the territories not read, two states taken as one (cells, territories), a named state overwritten, a territory
 # joined per piece (A's 00014 is there twice, MA and NH: the TIE rows must say so too), and 00013's VT joined twice (the two copies of a cell are one again in
 # TD_MAP_CELL, with its holders counted twice: only the row count of step 3a says so)
 sed3a() { sed -e "$2" "$here/04_assigned_coverage.sql" > "$tmp/$1.sql"; }
+sed3a late 's/COALESCE(CASE WHEN LEFT(/COALESCE(c.st, CASE WHEN LEFT(/'
+sed3a noprefix "s/THEN 'HI'/THEN NULL/; s/THEN 'AK'/THEN NULL/; s/THEN 'PR'/THEN NULL/"
+sed3a guam "s/'967', '968'/'967', '968', '969'/"
 sed3a nocells 's/WHEN z.n = 1 THEN z.st END) AS st/END) AS st/'
 sed3a noterr 's/WHEN z.n = 0 THEN h.st//'
 sed3a twocells 's/WHEN z.n = 1 THEN z.st/WHEN z.n >= 1 THEN z.st/'
 sed3a twoterr 's/ HAVING COUNT(DISTINCT st) = 1) h/) h/'
-sed3a named 's/COALESCE(c.st, CASE WHEN z.n = 0 THEN h.st/COALESCE(h.st, c.st, CASE WHEN z.n = 0 THEN h.st/'
+sed3a named 's/c.st, CASE WHEN z.n = 0 THEN h.st/h.st, c.st, CASE WHEN z.n = 0 THEN h.st/'
 sed3a twice 's/SELECT zip_code, MIN(st) AS st FROM \(.*\) GROUP BY zip_code HAVING COUNT(DISTINCT st) = 1) h/SELECT zip_code, st FROM \1) h/'
 sed3a copy "s/ HAVING COUNT(DISTINCT st) = 1) h/ HAVING COUNT(DISTINCT st) = 1 UNION ALL SELECT '00013', 'VT') h/"
-for v in nocells noterr twocells twoterr named twice copy; do
+for v in late noprefix guam nocells noterr twocells twoterr named twice copy; do
   cmp -s "$tmp/$v.sql" "$here/04_assigned_coverage.sql" && { echo "04_assigned_coverage_test: mutation $v changed nothing"; exit 1; }
   if { EXTRA=$STATES emit FIXED "$tmp/$v.sql"; checks_state; } | duckdb -bail -noheader -list > "$tmp/out" 2>&1; then
     echo "04_assigned_coverage_test: mutation $v was not flagged"; exit 1

@@ -305,7 +305,7 @@ def payload(geo, runs, names=None, products_label="products not recorded", run_l
     kix = {k: i for i, k in enumerate(keys)}
     states = sorted(geo.states)
     six = {s: i for i, s in enumerate(states)}
-    st_of = lambda r: six.get(str(r.get("STATE") or "").upper(), -1)
+    st_of = lambda r: six.get(st := str(r.get("STATE") or "").upper(), -2 if st else -1)          # -1: no state; -2: a state that is not on the map (04 gives Hawaii's, Alaska's and Puerto Rico's ZIPs theirs)
     mapped = {str(r["ZIP_CODE"]) for rs in (*cells.values(), *today.values()) for r in rs} | {r[0] for p in plans or () for r in p["rows"]}      # a ZIP with a cell, a piece or a place in a WH plan is on the map when it has a shape
     drawn = sorted(mapped & set(geo.zips))
     zips = drawn + sorted(mapped - set(geo.zips) | {str(r["ZIP_CODE"]) for rs in tcells.values() for r in rs} - set(drawn) | {z for _, z, v in sales if v} - set(drawn))

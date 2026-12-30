@@ -27,10 +27,11 @@ use schema lr_strategy;
 --  TD_MAP_CELL        the main map's cells: EST_SOURCE, ZIP_CODE, STATE, DIST_CH, NEW_DIST, CHANNEL, NEW_TERR_CHANNEL,
 --                     FIT_CHANNEL, MM_OPP, N_HOLDERS,
 --                     HOLDER_STATUS: KEPT IN ROLE, KEPT OUT OF ROLE, NOT KEPT (OPEN), NO HOLDER TODAY.  No names.
---                     STATE is the union's.  A cell with none (a building, a PO box) takes the one state the other cells of its ZIP name, else the one
---                     the territories have for the ZIP, either source.  None, or two, stays NULL, and a state the union names is never changed (owner,
---                     2026-12-23: "lets fix those zips now", and 2026-12-29, "yes" to doing it here).  So a Hawaii, Alaska or Puerto Rico ZIP whose
---                     cell names CA, WA or FL keeps that state.
+--                     STATE is the union's, but for two kinds of ZIP.  Hawaii's, Alaska's and Puerto Rico's have HI, AK or PR, by the ZIP's prefix, where the
+--                     union names CA, WA, FL or none: they are on a line of their own, in no other state's numbers (owner, 2026-12-23, on Hawaii and Alaska: "yes
+--                     and add the wh12 as well.", on Puerto Rico: "own off-map line like hawaii and alaska", and 2026-12-30: "didn't we already decide this?").  A
+--                     cell with no state (a building, a PO box) takes the one state the other cells of its ZIP name, else the one the territories have for the ZIP, either source.  None, or two, stays
+--                     NULL (owner, 2026-12-23: "lets fix those zips now", and 2026-12-29, "yes").  Any other state the union names is never changed.
 --  TD_MAP_WHOLESALER  one row per wholesaler x EST_SOURCE: KEPT, ROLE, ASSIGNED_STATES, N_ZIPS, N_ZIPS_IN_ROLE, STATES, the
 --                     opportunity of their pieces OPP_MAIN = OPP_IN_ROLE + OPP_OUT_OF_ROLE, OPP_OVERLAP (in role, on in-role
 --                     pieces whose ZIP has N_ROLE_HOLDERS 2 or more), OPP_IN_ASSIGNED_STATES (NULL when none).  On the wholesaler's
@@ -96,11 +97,16 @@ FROM (SELECT source, LPAD(LEFT(TRIM(zip_code), 5), 5, '0') AS zip_code, MIN(NULL
       HAVING MAX(CASE WHEN mm_opp > 0 THEN mm_opp END) IS NOT NULL)
 GROUP BY source, zip_code, dist_ch, new_dist, channel, ntc;
 
---3a the state of each cell, decided here and nowhere else: 07, 08 and 09 read what this makes.  The state the cell names, else the one its ZIP's other cells name
---(either estimate), else, when no cell of the ZIP names one, the one its territories name (either source).  Two are none.  A rule that must win over the state a
---cell names (by ZIP prefix, say) goes first in the COALESCE.
+--3a the state of each cell, decided here and nowhere else: 07, 08 and 09 read what this makes.  Hawaii, Alaska or Puerto Rico by the ZIP's prefix, whatever the cell
+--names, else the state the cell names, else the one its ZIP's other cells name (either estimate), else, when no cell of the ZIP names one, the one its territories
+--name (either source).  Two are none.  The prefixes are OFF_MAP's of tools/maps/plan_dashboard.py: change both (tests/test_plan_dashboard.py fails when they differ).
+--969 (Guam) and 008 (US Virgin Islands) are not among them and keep the state the cell names.
 CREATE OR REPLACE TEMPORARY TABLE ssdb_integration.lr_strategy.tmp_m_cell AS
-SELECT c.source, c.zip_code, COALESCE(c.st, CASE WHEN z.n = 0 THEN h.st WHEN z.n = 1 THEN z.st END) AS st, c.dist_ch, c.new_dist, c.channel, c.ntc, c.mm_opp
+SELECT c.source, c.zip_code,
+       COALESCE(CASE WHEN LEFT(c.zip_code, 3) IN ('967', '968') THEN 'HI'
+                     WHEN LEFT(c.zip_code, 3) IN ('995', '996', '997', '998', '999') THEN 'AK'
+                     WHEN LEFT(c.zip_code, 3) IN ('006', '007', '009') THEN 'PR' END,
+                c.st, CASE WHEN z.n = 0 THEN h.st WHEN z.n = 1 THEN z.st END) AS st, c.dist_ch, c.new_dist, c.channel, c.ntc, c.mm_opp
 FROM ssdb_integration.lr_strategy.tmp_m_cell0 c
 LEFT JOIN (SELECT zip_code, MIN(st) AS st, COUNT(DISTINCT st) AS n FROM ssdb_integration.lr_strategy.tmp_m_cell0 GROUP BY zip_code) z ON z.zip_code = c.zip_code
 LEFT JOIN (SELECT zip_code, MIN(st) AS st FROM ssdb_integration.lr_strategy.tmp_m_hold GROUP BY zip_code HAVING COUNT(DISTINCT st) = 1) h ON h.zip_code = c.zip_code;
