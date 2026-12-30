@@ -18,7 +18,8 @@ body.simple .bar input { width: 170px; }
 body.simple .bar .seg button { font-size: 13px; font-weight: 400; padding: 3px 10px; }
 body.simple .bar .seg button:disabled { background: none; cursor: default; }
 body.simple .bar .ctl:has(.seg :disabled):not(:has(.seg :enabled)),
-body.simple #mode :disabled { opacity: .4; }
+body.simple #mode :disabled,
+body.simple #by :enabled ~ :disabled { opacity: .4; }
 body.simple .bar .ctl[hidden] { display: none; }
 body.simple #mode { margin-left: 0; }
 body.simple .bar .find { margin-left: auto; }

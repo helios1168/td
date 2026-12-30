@@ -39,6 +39,21 @@ function makeSimple(P, E, ui) {
     });
     return {kept, got};
   }
+  // sellers: ZIP -> [[person, $, of it in units they do not hold today, of it in units no one holds today]] of the people `ks`: what each sold in the units that are in channel ci under `res` (`base`: in Current), the open ones too where no one has the ZIP, the most first, a tie in key order.
+  function sellers(res, base, ks, ci) {
+    const out = new Map();
+    for (const k of [...ks].sort((a, b) => a - b)) for (const [z, u] of E.ownUnits(k)) {
+      const r = [k, 0, 0, 0];
+      if (P.zst[z] >= 0) u.forEach((v, d) => {
+        if (E.unitIn(res, d, z, res === base || res.own[ci][z] < 0) !== ci) return;
+        const h = E.holdersOf('both', E.unitIn(base, d, z, true))[z] || [];
+        r[1] += v; r[2] += h.includes(k) ? 0 : v; r[3] += h.length ? 0 : v;
+      });
+      if (r.some((v, i) => i && Math.round(v * 100))) (out.get(z) || out.set(z, []).get(z)).push(r);
+    }
+    for (const a of out.values()) a.sort((x, y) => y[1] - x[1]);
+    return out;
+  }
 
   // What happens to a person's (k) channel (ci) between today (base) and the plan (now), over the area (inArea(z), or null).
   // had: the channel's today holders include k; has: k owns the ZIP under the plan.  a = today's channel $ there (open seats
@@ -98,9 +113,10 @@ function makeSimple(P, E, ui) {
   // and own (the 2025 sales that come to `to` with them; lost: those `from` made there and give up; null as in steps).
   // lost: the Total's Lost of the everyone table by why, for its people (now.per[ci]): move (to another), overlap (another of today's holders keeps it), channel (the $ of a ZIP they keep that change channel), none (nobody's), shared; ownLost: the same of their own sales, unit by unit: one that changes channel is channel where someone has it there, else none or shared; null as in steps.
   // sums: the ZIPs (n; off: those with no shape on the map), opp and own of each type, as the pairs have them; of 'kept' the everyone table's Kept, of 'shared' the $ there and what those who hold it today sold.
+  // came: ZIP -> the sales its New owner has there in New, usd (shared, or no one's: what would come with it), and what comes by from whom, as `comes` has it; nothing without what sales need (E.UNITS).
   // fromChannel: the $ of the ZIPs they keep that come from another channel: with move's and gain's opp the Total's Gained.  ownGain: the Total's Gained of the sales by from whom (see comes), null as in steps.  Over the three tabs its plan is what the people of the plan lose by move, overlap and channel, those with no role in the channel, so in no table's Lost, too.
   function changes(now, base, ci, inArea) {
-    const H = E.holdersOf('both', ci), plan = people(now), type = new Map(), from = new Map(), pairs = new Map();
+    const H = E.holdersOf('both', ci), plan = people(now), type = new Map(), from = new Map(), pairs = new Map(), came = new Map();
     const zero = () => ({move: 0, overlap: 0, channel: 0, none: 0, shared: 0}), lost = zero(), ownLost = E.UNITS ? zero() : null, ownGain = E.UNITS ? {plan: 0, outside: 0, nobody: 0, self: 0} : null;
     let fromChannel = 0;
     const sums = Object.fromEntries(['kept', 'move', 'gain', 'lost', 'shared'].map((t) => [t, {n: 0, off: 0, opp: 0, own: E.UNITS ? 0 : null}]));
@@ -121,9 +137,10 @@ function makeSimple(P, E, ui) {
           const to = E.unitIn(now, d, z), then = to === ci ? own : to < 3 ? now.own[to][z] : -2;       // who has the unit in New (3: it is open)
           if (E.unitIn(base, d, z, true) === ci && !(to === ci && own === k)) ownLost[to === ci ? why : then >= 0 ? 'channel' : then === -3 ? 'shared' : 'none'] += v;
         });
-        const c = own >= 0 ? comes(now, base, plan, own, ci, z) : null;
-        s.own += sales = !c ? who.reduce((x, k) => x + gave(k), 0) : had ? c.kept : total(c.got);
-        if (c) for (const f in ownGain) ownGain[f] += c.got[f];
+        const c = comes(now, base, plan, own < 0 ? null : own, ci, z);
+        s.own += sales = own < 0 ? who.reduce((x, k) => x + gave(k), 0) : had ? c.kept : total(c.got);
+        if (own >= 0) for (const f in ownGain) ownGain[f] += c.got[f];
+        came.set(z, {usd: c.kept + total(c.got), ...c.got});
       }
       if (t === 'kept' || t === 'shared') continue;
       const to = own < 0 ? null : own, id = who + '>' + to;       // (nobody's, open or not, is one)
@@ -131,7 +148,7 @@ function makeSimple(P, E, ui) {
       const p = pairs.get(id);
       p.zs.push(z); p.opp += opp; if (E.UNITS) p.own += sales;
     }
-    return {type, from, pairs: [...pairs.values()], lost, ownLost, ownGain, sums, fromChannel};
+    return {type, from, came, pairs: [...pairs.values()], lost, ownLost, ownGain, sums, fromChannel};
   }
 
   // Under the everyone table in Changes, from `changes` of its area (c): a line on what the table's Lost is made of, of the opportunity or (`sales`) the sales, on its Gained (of the opportunity where some of it is in ZIPs they had), and who loses ZIPs here but has no role in the channel, so no row; then, closed, all the moves,
@@ -139,9 +156,13 @@ function makeSimple(P, E, ui) {
   const WHY = {move: 'to someone else in the plan', overlap: 'where two or more hold it today and one keeps it', channel: 'to another channel', none: 'in ZIPs no one takes', shared: 'shared, not yet split'};
   const CAME = {plan: 'handed over by people in the plan', outside: 'handed over by people not in the plan', nobody: 'in ZIPs no one holds today', self: 'their own sales that did not count for them before'};       // (self: a wirehouse sale of theirs in a WH ZIP they hold can be regional's today, so not "in ZIPs they did not hold")
   const mm = (n) => `${acct(n * 1e4)}MM`;
-  function made(what, of, words) {               // "Lost $3.00MM of ...: $1.00MM to ..., $2.00MM ...", '' when there is nothing: the parts as shown add up to the total as shown, the table's; the first is left as it is, the legend can have it too
-    const v = Object.keys(words).map((w) => of[w] / 1e4), cents = v.map(Math.round), sum = (a) => a.reduce((x, y) => x + y, 0), all = Math.round(sum(v));
+  function inCents(usd) {                        // $ in whole cents of $MM that add up to their total's, the first as it is
+    const v = usd.map((x) => x / 1e4), cents = v.map(Math.round), sum = (a) => a.reduce((x, y) => x + y, 0), all = Math.round(sum(v));
     for (let d; (d = Math.sign(all - sum(cents)));) cents[v.map((_, i) => i).slice(1).reduce((i, j) => (d * (v[j] - cents[j]) > d * (v[i] - cents[i]) ? j : i))] += d;
+    return cents;
+  }
+  function made(what, of, words) {               // "Lost $3.00MM of ...: $1.00MM to ..., $2.00MM ...", '' when there is nothing: the parts as shown add up to the total as shown, the table's; the first is left as it is, the legend can have it too
+    const cents = inCents(Object.keys(words).map((w) => of[w])), all = total(cents);
     return cents.some(Boolean) && `${what.replace('$', () => mm(all))}: ${Object.values(words).flatMap((w, i) => (cents[i] ? `${mm(cents[i])} ${w}` : [])).join(', ')}.`;
   }
   function moved(c, now, ci, sales) {
@@ -219,5 +240,5 @@ function makeSimple(P, E, ui) {
     return `<div class="tscroll"><div class="pp"><div><h3>Opportunity and Sales Impact</h3><table class="pdf">${head}<tbody>${tr('Opportunity', t.opp, acct)}${tr('Sales', t.own, acct)}${tr('ZIPs', t.zip, cnt)}</tbody></table>${more}${shared}${elsewhere}${NO_SALES}</div>${list('Gained from', t.from, also)}${list('Lost to', t.to)}</div></div>`;
   }
 
-  return {people, steps, changes, moved, everyone, person, acct, cnt, zips, names};
+  return {people, steps, changes, sellers, inCents, moved, everyone, person, acct, mm, cnt, zips, names};
 }
