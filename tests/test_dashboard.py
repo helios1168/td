@@ -383,14 +383,14 @@ def test_the_sales_are_in_the_page_and_in_no_csv():
 
 def test_a_sellers_row_has_its_firm_type_and_the_page_shows_what_it_showed_without():
     """The rows by seller, ZIP and firm type, added up over the firm types and over the sellers, are SALES and ZIP_SALES to the cent, and come back from the page as they went in (page_data), a blank firm type too (-1).
-    The rest of the page is the same as with one row a seller and ZIP, and so is all of its text, in Chromium: also where a seller's three firm types cancel out ($100.10 + $0.20 - $100.30: no sale)."""
+    The rest of the page is the same as with one row a seller and ZIP, and so is all of its text, in Chromium: also where a seller's three firm types cancel out ($100.20 + $0.40 - $100.60: no sale, and floats leave 1e-14)."""
     def by(rows, *at):                                                # {the fields `at` of a row: whole cents}, zeros left out
         out = collections.Counter()
         for r in rows:
             out[tuple(r[i] for i in at)] += round(r[-1] * 100)
         return {u: v for u, v in out.items() if v}
     assert by(TYPED, 0, 1) == by(SALES, 0, 1) and sm.by_zip(TYPED) == sorted(ZIP_SALES)
-    more = [("R5", "91002", "WH", 100.1), ("R5", "91002", "FI", 0.2), ("R5", "91002", "WELLS FI", -100.3), ("R2", "91001", "", 12.5), ("R2", "91001", "FI", 2.0)]
+    more = [("R5", "91002", "WH", 100.2), ("R5", "91002", "FI", 0.4), ("R5", "91002", "WELLS FI", -100.6), ("R2", "91001", "", 12.5), ("R2", "91001", "FI", 2.0)]
     typed, plain = TYPED + more, SALES + [("R5", "91002", 0.0), ("R2", "91001", 14.5)]
     keyed = sorted(r for r in typed if r[0] and r[3])
     with built(names=NAMES, sales=typed, zip_sales=sm.by_zip(typed)) as (_, p, path), built(names=NAMES, sales=plain, zip_sales=sm.by_zip(typed)) as (_, old, old_path):
