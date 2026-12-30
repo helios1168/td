@@ -97,10 +97,16 @@ def typed(P):
     return {**P, "sales": {c: [r[i] for r in rows] for i, c in enumerate("kzdv")}}
 
 
-def run_page():
-    """The simple page's data of the owner's run, with MADE-UP sales by seller, ZIP and firm type and by ZIP and firm type."""
+@functools.lru_cache(maxsize=None)
+def full_page():
+    """The owner's page's data of the owner's run, with MADE-UP sales by seller, everybody's, ZIP and firm type and by ZIP and firm type."""
     s = page_.made_up_sales()
-    return typed(pdash.for_sharing(pdash.core(RUN, STATES, sales=s, zip_sales=pdash.dev_zip_sales(RUN, s))))
+    return typed(pdash.core(RUN, STATES, sales=s, zip_sales=pdash.dev_zip_sales(RUN, s)))
+
+
+def run_page():
+    """The simple page's data of the same: the sales of its people, and what the others who hold ZIPs today sold there, added up (`handed`)."""
+    return pdash.for_sharing(full_page())
 
 
 def node_simple(body, data):
@@ -136,7 +142,7 @@ def test_steps_tie_exactly_to_the_engine_on_the_owner_run():
     """Every person with a role in the plan, every channel, two choice sets: the opportunity and ZIP steps tie to the cent
     (Kept + Lost = Current, Kept + Gained = New, from sums to Gained, to sums to Lost, New = now.per[ci].get(k).usd,
     Current = E.table's today).  The same for sales, MADE-UP, by ZIP and firm type (a unit): Current is their rows in the units the channel has today in the ZIPs they hold, New
-    all that was sold in the units the channel has in New in the ZIPs they own, but only their own where they alone held the unit; $0 of their own for a seat with no name yet; none without sales by seller."""
+    is, in the units the channel has in New in the ZIPs they own, what they and those who hold the unit today sold, or all that was sold where no one holds it; $0 of their own for a seat with no name yet; none without sales by seller."""
     if not have_run():
         return
     P = run_page()
@@ -174,9 +180,10 @@ def test_steps_tie_exactly_to_the_engine_on_the_owner_run():
         if ((t.own !== null) !== P.sales.k.length > 0 || t.own && P.keys[k].startsWith('NEW') && (t.own[0] || t.own[1] || t.own[3])) bad.push(`${name}: sales are there for everyone with sales by seller in the file, and a seat with no name yet has sold nothing`);
         if (t.own) {
           let cur = 0, neu = 0;
-          const H = E.holdersOf('both', ci), had = (z, d) => P.zst[z] >= 0 && (H[z] || []).includes(k) && E.unitIn(base, d, z, true) === ci, has = (z, d) => P.zst[z] >= 0 && now.own[ci][z] === k && E.unitIn(now, d, z) === ci, alone = (z, d) => had(z, d) && H[z].length === 1;
-          P.sales.k.forEach((s, i) => { const z = P.sales.z[i], d = P.sales.d[i], v = P.sales.v[i]; if (s === k && had(z, d)) cur += v; if (s === k && has(z, d) && alone(z, d)) neu += v; });
-          P.zsal.u.forEach((u, d) => u.forEach((v, z) => { if (v && has(z, d) && !alone(z, d)) neu += v; }));
+          const H = E.holdersOf('both', ci), had = (z, d) => P.zst[z] >= 0 && (H[z] || []).includes(k) && E.unitIn(base, d, z, true) === ci, has = (z, d) => d >= 0 && P.zst[z] >= 0 && now.own[ci][z] === k && E.unitIn(now, d, z) === ci, was = (z, d) => E.unitIn(base, d, z, true), holds = (z, d) => E.holdersOf('both', was(z, d))[z] || [];
+          P.sales.k.forEach((s, i) => { const z = P.sales.z[i], d = P.sales.d[i], v = P.sales.v[i]; if (s === k && had(z, d)) cur += v; if (has(z, d) && holds(z, d).length && (s === k || holds(z, d).includes(s))) neu += v; });
+          P.handed.c.forEach((c, i) => { const z = P.handed.z[i], d = P.handed.d[i]; if (has(z, d) && was(z, d) === c) neu += P.handed.v[i]; });
+          P.zsal.u.forEach((u, d) => u.forEach((v, z) => { if (v && has(z, d) && !holds(z, d).length) neu += v; }));
           if (!close(cur, t.own[0]) || !close(neu, t.own[4])) bad.push(`${name}: own ${t.own} != ${cur}, ${neu}`);
           sold += t.own[4];
         }
@@ -199,7 +206,7 @@ def hand_fixture():
     """Eight ZIPs, one channel used (three channels exist): R1 Ann keeps a ZIP with less $ (base open $ included) and one with
     more $; gains a ZIP from two holders, R2 'Bea <x> & Y', in the plan with a WH role, and R3 'Cyrus Offplan', in it under no option, and a ZIP from no one today; loses a
     ZIP to shared (-3, assigned to Ann and Bea) and a ZIP to open (-2, $ still open); loses a held ZIP with no $ to R4
-    'Dee <z> & Co'; an eighth ZIP has no state (zst -1) and must be skipped.  Sales: one firm type, a National one today and in New (`__in`: the channel of each); `__own` is a person's own by ZIP and type, `zsal` all that was sold."""
+    'Dee <z> & Co'; an eighth ZIP has no state (zst -1) and must be skipped.  Sales: one firm type, a National one today and in New (`__in`: the channel of each); `__own` is a person's own by ZIP and type (-1, as the engine's: those who are not in the file, Cyrus, added up, of the first channel), `zsal` all that was sold."""
     Z = 8
     zero = [0.0] * Z
     zeros3 = [zero, zero, zero]
@@ -225,7 +232,7 @@ def hand_fixture():
         "keys": ["R1", "R2", "R3", "R4"], "zips": [f"{i + 1:05d}" for i in range(Z)], "zst": [0] * 7 + [-1],
         "channels": ["NATIONAL", "WH", "REGIONAL"], "states": [{"id": "CA", "name": "California"}],
         "inPlan": [0, 1, 3], "__names": {0: "Ann", 1: "Bea <x> & Y", 2: "Cyrus Offplan", 3: "Dee <z> & Co"},
-        "__H": [H0, [], []], "__base": base, "__now": now, "__own": {"0": {"0": [3e6], "1": [1e6], "2": [2e6], "3": [-0.5e6], "7": [9e6]}, "1": {"1": [0.25e6]}},
+        "__H": [H0, [], []], "__base": base, "__now": now, "__own": {"0": {"0": [3e6], "1": [1e6], "2": [2e6], "3": [-0.5e6], "7": [9e6]}, "1": {"1": [0.25e6]}, "-1": {"1": [0.5e6]}},
         "zsal": {"u": [[4e6, 2.5e6, 5e6, 1e6, 0.0, 2e6, 0.75e6, 20e6]]}, "__in": [0],
     }
 
@@ -244,8 +251,8 @@ const now = mk(P.__now), base = mk(P.__base);
 
 def test_hand_made_page_steps_person_and_everyone():
     """Worked out by hand: opportunity Current 18, Kept 9, Gained 9, Lost 9, New 18, Net 0; ZIPs 5, 2, 2, 3, 4, (1);
-    sales Current 4.5, Kept 3, Gained 3.25, Lost 1.5, New 6.25, Net 1.75: of Ann's own $3MM in the ZIP Ann keeps (of $4MM sold there: the other $1MM is in no one's row), $2MM in the one now shared, -$0.5MM (returns)
-    in the one now open; all $2.5MM sold in the ZIP from Bea and $0.75MM in the one from no one, whoever sold it; nothing of the $9MM in the ZIP with no state.  Ann sold $1MM in Bea's ZIP, which is not in Current.  from: Bea 5 (Cyrus, who is not in the plan, is not named; with Bea out of it too, one line, People not in the plan), Another channel 3 (n 0),
+    sales Current 4.5, Kept 3, Gained 2.5, Lost 1.5, New 5.5, Net 1: of Ann's own $3MM in the ZIP Ann keeps (of $4MM sold there: the other $1MM is in no one's row), $2MM in the one now shared, -$0.5MM (returns)
+    in the one now open; $1.75MM of the $2.5MM sold in the ZIP from Bea and Cyrus: Bea's $0.25MM, Cyrus's $0.5MM and Ann's own $1MM, which is not in Current; all $0.75MM sold in the one no one holds; nothing of the $9MM in the ZIP with no state.  from: Bea 5 (Cyrus, who is not in the plan, is not named; with Bea out of it too, one line, People not in the plan), Another channel 3 (n 0),
     No one today 1.  to: Shared 4, Another channel 3 (n 0), Open 2, Dee 0.  shared 4.  Everyone has Ann and Dee, escaped, and says nothing of Bea and
     Cyrus; person escapes the names too.  A seat with no name yet has
     $0.00.  Without sales by seller, or with no firm type with them, the Sales cells say n/a and one line says why."""
@@ -283,7 +290,7 @@ return {
 
     arr(t["opp"], [18e6, 9e6, 9e6, 9e6, 18e6, 0])
     arr(t["zip"], [5, 2, 2, 3, 4, -1])
-    arr(t["own"], [4.5e6, 3e6, 3.25e6, 1.5e6, 6.25e6, 1.75e6])
+    arr(t["own"], [4.5e6, 3e6, 2.5e6, 1.5e6, 5.5e6, 1e6])
     assert near(t["shared"], 4e6) and (t["sharedN"], t["sharedHeld"]) == (1, 1), t
     assert [(r["who"], r["n"]) for r in t["from"]] == [("Bea <x> & Y", 1), ("Another channel", 0), ("No one today", 1)], t["from"]
     assert [(r["who"], r["n"], r["usd"]) for r in got["others"]] == [("People not in the plan", 1, 5e6), ("Another channel", 0, 3e6), ("No one today", 1, 1e6)], got["others"]
@@ -324,12 +331,12 @@ return {
         return [re.sub(r"<[^>]+>", "", c) for c in re.findall(r"<td[^>]*>(.*?)</td>", m.group(1), re.S)]
 
     oppA = ["$18.00", "$9.00", "$9.00", "$9.00", "$18.00", "$0.00"]
-    ownA = ["$4.50", "$3.00", "$3.25", "$1.50", "$6.25", "$1.75"]
+    ownA = ["$4.50", "$3.00", "$2.50", "$1.50", "$5.50", "$1.00"]
     assert ev_cells(ev, "R1") == ["Ann", "5", "4"] + oppA + ownA, ev_cells(ev, "R1")
     assert ev_cells(ev, "R4") == ["Dee &lt;z&gt; &amp; Co", "0", "1"] + ["$0.00"] * 12, ev_cells(ev, "R4")
     assert ev_total(ev) == ["5", "5"] + oppA + ownA, ev_total(ev)
     assert ev_cells(got["seat"], "NEW-1")[-7:] == ["$0.00"] * 7 and ev_total(got["seat"])[-6:] == ownA
-    none, whose = '<p class="notes">This file has no sales by seller: n/a is not 0.</p>', '<p class="notes" style="padding: 0; margin-bottom: -6px">Current, Kept and Lost are the person\'s own 2025 sales. Gained is what was sold in the ZIPs they take over, or comes to them from another channel, whoever sold it.</p>'
+    none, whose = '<p class="notes">This file has no sales by seller: n/a is not 0.</p>', '<p class="notes" style="padding: 0; margin-bottom: -6px">Current, Kept and Lost are the person\'s own 2025 sales. Gained is what those who hold the ZIPs today sold there, and any own not in Current; where no one holds one, all sales there.</p>'
     old = '<p class="notes">This file does not have the firm type of each sale, so not its channel: run scenario_maps.ps1 -All. n/a is not 0.</p>'
     assert got["tNoOwn"] is None and [f(got[h]) for h in ("evNoOwn", "evOld") for f in (lambda h: ev_cells(h, "R1")[-7:], lambda h: ev_total(h)[-7:])] == [["$0.00"] + ["n/a"] * 6] * 4, got["evNoOwn"][-600:]
     assert [(h.count(whose), h.count(none), h.count(old), "scenario_maps" in h) for h in (ev, got["pA"], got["evNoOwn"], got["pNoOwn"], got["evOld"], got["pOld"])] == [(1, 0, 0, False), (0, 0, 0, False), (0, 1, 0, False), (0, 1, 0, False), (0, 0, 1, True), (0, 0, 1, True)], (ev[-600:], got["pOld"])
@@ -488,7 +495,7 @@ def test_all_is_the_three_tabs_rows_and_subtotals_and_their_total():
 def all_fixture():
     """Three ZIPs, three channels, by hand.  ZIP 1 is in all three: R1 Ann has National (held today and kept, $5MM then $4MM), R2 Bea WH (no one today, $1MM), R3 Cy Regional (held today by Cy and by Dee, who has no role: $2MM).
     ZIP 2: Regional, held by Ann, who has no regional role in the plan, given to Cy ($7MM).  ZIP 3: National, held by Ann, shared ($3MM); its WH $ is open ($0.5MM).
-    Sales, a firm type a channel: ZIP 1 National $1.5MM (Ann 1), WH $4MM (Bea 3), Regional $3MM (Cy 1); ZIP 2 Regional $4MM (Ann 2, Cy 1); ZIP 3 National $0.5MM, all Ann's."""
+    Sales, a firm type a channel: ZIP 1 National $1.5MM (Ann 1), WH $4MM (Bea 3), Regional $3MM (Cy 1, Dee 0.5); ZIP 2 Regional $4MM (Ann 2, Cy 1); ZIP 3 National $0.5MM, all Ann's."""
     z3 = lambda *rows: [[v * 1e6 for v in r] for r in rows]
     no = [[-1] * 3] * 3
     return {"keys": ["R1", "R2", "R3", "R4"], "zips": ["00001", "00002", "00003"], "zst": [0, 0, 0], "channels": ["NATIONAL", "WH", "REGIONAL"], "states": [{"id": "CA", "name": "California"}],
@@ -496,19 +503,19 @@ def all_fixture():
             "__base": {"own": no, "usd": z3([5, 0, 3], [0, 0, 0], [2, 7, 0]), "openNat": z3([0, 0, 0], [1, 0, 0.5], [0, 0, 0]), "sal": z3([1, 0, 1], [0, 0, 0], [1, 2, 0]), "salOpen": z3([0, 0, 0], [0, 0, 0], [0, 0, 0]), "asg": [[[0]], [[]], [[2]]], "per": [{}, {}, {}]},
             "__now": {"own": [[0, -1, -3], [1, -1, -2], [2, 2, -1]], "usd": z3([4, 0, 3], [1, 0, 0.5], [2, 7, 0]), "openNat": z3([0, 0, 0], [0, 0, 0], [0, 0, 0]), "sal": z3([1, 0, 1], [0, 0, 0], [1, 2, 0]), "salOpen": z3([0, 0, 0], [0, 0, 0], [0, 0, 0]),
                       "asg": [[[0, 1]], [[1]], [[2]]], "per": [{"0": {"usd": 4e6}}, {"1": {"usd": 1e6}}, {"2": {"usd": 9e6}}]},
-            "__in": [0, 1, 2], "zsal": {"u": z3([1.5, 0, 0.5], [4, 0, 0], [3, 4, 0])}, "__own": {"0": {"0": [1e6, 0, 0], "1": [0, 0, 2e6], "2": [0.5e6, 0, 0]}, "1": {"0": [0, 3e6, 0]}, "2": {"0": [0, 0, 1e6], "1": [0, 0, 1e6]}}}
+            "__in": [0, 1, 2], "zsal": {"u": z3([1.5, 0, 0.5], [4, 0, 0], [3, 4, 0])}, "__own": {"0": {"0": [1e6, 0, 0], "1": [0, 0, 2e6], "2": [0.5e6, 0, 0]}, "1": {"0": [0, 3e6, 0]}, "2": {"0": [0, 0, 1e6], "1": [0, 0, 1e6]}, "-3": {"0": [0, 0, 0.5e6]}}}
 
 
 def test_all_by_hand():
-    """all_fixture: National Ann 2 ZIPs then 1, $8 then $4; WH Bea 0 then 1, $0 then $1; Regional Cy 1 then 2, $2 then $9.  Total $10 then $14 (Net 4), sales, Ann 1.5 then 1 (0.5 now shared), Bea 0 then 4, all of ZIP 1's WH, Cy 1 then 7: their own 1, the 2 others sold in ZIP 1, which Dee held too, and all 4 of ZIP 2, Total 2.5 then 12, no ZIP count though ZIP 1 is in all three subtotals, and the note says
+    """all_fixture: National Ann 2 ZIPs then 1, $8 then $4; WH Bea 0 then 1, $0 then $1; Regional Cy 1 then 2, $2 then $9.  Total $10 then $14 (Net 4), sales, Ann 1.5 then 1 (0.5 now shared), Bea 0 then 4, all of ZIP 1's WH, which no one holds, Cy 1 then 4.5: their own 1, Dee's 0.5 in ZIP 1, which Dee holds too, and in ZIP 2 the 2 of Ann, who holds it, and Cy's own 1, Total 2.5 then 9.5, no ZIP count though ZIP 1 is in all three subtotals, and the note says
     why.  Dee and Ann hold regional ZIPs today and have none there in the plan: they are in no regional row.  In no one's New: $3 shared, $0.5 open."""
     got = node_simple("(() => {" + _mk_node_objects() + ALL_ROWS + " const h = S.everyone(now, base, -1, null, 'plan'); return {rows: rowsOf(h).map((r) => [r.cls, r.go, ...r.cells]), note: h.slice(h.lastIndexOf('<p')).replace(/<[^>]*>/g, '')}; })()", all_fixture())
     if got is None:
         return
     usd = lambda *v: ["$%.2f" % x if x >= 0 else "$(%.2f)" % -x for x in v]
-    ann, bea, cy = ["2", "1", *usd(8, 4, 0, 4, 4, -4), *usd(1.5, 1, 0, 0.5, 1, -0.5)], ["0", "1", *usd(0, 0, 1, 0, 1, 1), *usd(0, 0, 4, 0, 4, 4)], ["1", "2", *usd(2, 2, 7, 0, 9, 7), *usd(1, 1, 6, 0, 7, 6)]
+    ann, bea, cy = ["2", "1", *usd(8, 4, 0, 4, 4, -4), *usd(1.5, 1, 0, 0.5, 1, -0.5)], ["0", "1", *usd(0, 0, 1, 0, 1, 1), *usd(0, 0, 4, 0, 4, 4)], ["1", "2", *usd(2, 2, 7, 0, 9, 7), *usd(1, 1, 3.5, 0, 4.5, 3.5)]
     assert got["rows"] == [["s", "", "National subtotal", *ann], ["", "tab=NATIONAL&sel=R1", "Ann", *ann], ["s", "", "WH subtotal", *bea], ["", "tab=WH&sel=R2", "Bea", *bea],
-                           ["s", "", "Regional subtotal", *cy], ["", "tab=REGIONAL&sel=R3", "Cy", *cy], ["t", "", "Total", "", "", *usd(10, 6, 8, 4, 14, 4), *usd(2.5, 2, 10, 0.5, 12, 9.5)]], got["rows"]
+                           ["s", "", "Regional subtotal", *cy], ["", "tab=REGIONAL&sel=R3", "Cy", *cy], ["t", "", "Total", "", "", *usd(10, 6, 8, 4, 14, 4), *usd(2.5, 2, 7.5, 0.5, 9.5, 7)]], got["rows"]
     assert got["note"] == ("Current counts a ZIP held by two people for each. A ZIP can be in several channels, so the Total has no ZIP count. "
                            "In no one's New: shared, not yet split $3.00MM; open $0.50MM."), got["note"]
 
@@ -563,44 +570,76 @@ def test_own_sales_by_zip_by_hand_are_the_peoples_only_the_most_first():
 
 
 def test_sales_follow_the_unit_by_hand():
-    """The page's own engine and rule table on ten ZIPs made by hand, $MM.  CA has a national (R1) and regionals, NV a national only.  In New, R3 has the WH territory of ZIPs 0, 6 and 7, NEW-1 that of ZIP 8, and a regional ledger gives ZIPs 2, 3 and 4 to R4 and leaves ZIP 5 open; R5 is in no plan.
-    Regional.  R2 today 4 + 2 + 3 + 4 + 3 + 1 + 2 - 0.5 = 18.5.  ZIP 0: the bank sales stay (4 of R2's of 10: the other 6 are in no one's row), the wirehouse ones go to WH (R2 loses 2).  1: held by R5 too, R2 keeps it: 3 stay, the other 5 come.  2: to R4, 4 lost, R4 gets all 7, 5 of them by R2 and R4.  3: no one's
-    today, 6 to R4.  4: held by both, R4 keeps it: 2 stay, the other 7 come, R2 loses 3.  5: no one takes it, R2 loses 1.  6: its 2 of wirehouse go to WH.  9: R2's before and after, -0.5, a return.
-    WH.  R3 holds 6 and 7 today.  6: regional's until New, so all 12 come from another channel.  7: in NV there is no regional, so today it is open and counts as WH: R3's own 1 is Current and Kept, nothing comes.  0: 5 come, 3 of them by R2 and R3.  NEW-1, a seat with no name yet, has 0 and gets all 2.5.
-    National.  R1 keeps 15 of Chase's 20 in ZIP 0; the 3 R1 sold to banks there are regional, so in no row of R1's.  A sale with no known firm type (R2, 1) is in no row: R2's card says so.  With no firm types, or no sales by ZIP, nobody has sales: never 0."""
-    zips, D = [f"{i:05d}" for i in range(10)], list(pdash.DISTS)
+    """The page's own engine and rule table on thirteen ZIPs made by hand, $MM, and pdash.for_sharing of them.  CA has a national (R1) and regionals, NV (ZIPs 7 and 8) a national only.  In New, R3 has the WH territory of ZIPs 0, 5, 6, 7 and 12, NEW-1 that of ZIP 8, and a regional ledger gives ZIPs 2, 3, 4, 10 and 12 to R4, 11 to R2 and leaves ZIP 5 open; R5 is in no plan.
+    Regional.  0: the bank sales stay with R2, 4 of the 10 sold (R1's 3 there are in no one's row), the wirehouse ones go to WH: R2 loses 2.  1: held by R5 too, R2 keeps it: 3 stay, R5's 2.5 come, 2.5 others sold are in no row.  2: from R2 to R4: R2's 4 and R4's own 1 of the 7.  3: no one's today: all 6 to R4, R4's 1 in it.
+    4: held by both, R4 keeps it: 2 stay, R2's 3 come.  5: no one takes it: R2 loses 1; the 0.5 of wirehouse there go to WH.  6: R2's 2 of wirehouse go to WH.  9: R2's before and after, -0.5, a return.  10 and 11 are swapped, 5 one way and 3 the other: the two Nets of that add up to 0, though R5, who does not hold ZIP 10, sold 1 there.  12: R3's and R5's: R3's 1 and R5's 4 to R4; R3, with no regional role in New, has no row to lose it in.
+    WH.  R3 holds 6 and 7 today.  6: the wirehouse sales are regional's until New, so R3's own 0.25 are in no Current: they come, with R2's 2, not the 12 sold there.  7: in NV there is no regional, so today it is open and counts as WH: R3's own 1 is Current and Kept, nothing comes.  0: R2's 2 and R3's own 1 of the 5.  5: R2's 0.5.  12: regional's today, so R5's 0.75 come, and R3's own 0.25, handed over from the one channel to the other.  NEW-1, a seat with no name yet, has 0 and gets all 2.5, no one's today.
+    National.  R1 keeps 15 of Chase's 20 in ZIP 0 and gets the 1 of ZIP 12, no one's: that R5, who sold it, holds the ZIP for regional is not R1's to get twice.  A sale with no known firm type (R2, 1) is in no row: R2's card says so.
+    What people of the plan hand over, 20.75, is what they lose to another person or channel, 19.5, and R3's 1.25 in ZIP 12.  R5 is in the file as four amounts by channel, ZIP and firm type.  With no firm types, no sales by ZIP or nothing on who is not in the file, nobody has sales: never 0."""
+    n, zips, D = 13, [f"{i:05d}" for i in range(13)], list(pdash.DISTS)
     CHASE, WHS, FI = D.index("NATIONAL (CHASE)"), D.index("WH"), D.index("FI")
-    sold = {(0, CHASE): (20, {0: 15}), (0, FI): (10, {1: 4, 0: 3}), (0, WHS): (5, {1: 2, 2: 1}), (1, FI): (8, {1: 3}), (2, FI): (7, {1: 4, 3: 1}), (3, FI): (6, {}), (4, FI): (9, {3: 2, 1: 3}), (5, FI): (4, {1: 1}), (6, WHS): (12, {1: 2}), (7, WHS): (4, {2: 1}), (8, WHS): (2.5, {}), (9, FI): (-0.5, {1: -0.5})}
+    sold = {(0, CHASE): (20, {0: 15}), (0, FI): (10, {1: 4, 0: 3}), (0, WHS): (5, {1: 2, 2: 1}), (1, FI): (8, {1: 3, 4: 2.5}), (2, FI): (7, {1: 4, 3: 1}), (3, FI): (6, {3: 1}), (4, FI): (9, {3: 2, 1: 3}), (5, FI): (4, {1: 1}), (5, WHS): (1, {1: 0.5}), (6, WHS): (12, {1: 2, 2: 0.25}),
+            (7, WHS): (4, {2: 1}), (8, WHS): (2.5, {}), (9, FI): (-0.5, {1: -0.5}), (10, FI): (8, {1: 5, 4: 1}), (11, FI): (10, {3: 3}), (12, FI): (9, {4: 4, 2: 1}), (12, CHASE): (1, {4: 1}), (12, WHS): (3, {4: 0.75, 2: 0.25})}
     own = [(k, z, d, v * 1e6) for (z, d), (_, by) in sold.items() for k, v in by.items()] + [(1, 0, -1, 1e6)]
-    sets, none = [[0], [1], [1, 4], [1, 3], [2], [0, 1], [1, 2]], [-1] * 10
-    P = {"zips": zips, "states": [{"id": "CA", "name": "California"}, {"id": "NV", "name": "Nevada"}], "channels": list(pdash.CHANNELS), "dists": D, "keys": ["R1", "R2", "R3", "R4", "R5", "NEW-1"], "names": {}, "inPlan": [0, 1, 2, 3, 5], "nShape": 10,
-         "natural": [pdash.CHANNELS.index(pdash.NATURAL[d]) for d in D], "rule": [pdash.rule_table()[d] for d in D], "zst": [0] * 7 + [1, 1, 0], "ust": [0] * 7 + [1, 1, 0], "u": [[1] * 10] * 5, "target": 1, "band": 0.1, "whHome": 0, "offMap": [], "pc": none, "psets": [], "pm": [0] * 10,
-         "base": [[0, "NATIONAL", [0, 1]], [1, "REGIONAL", [0]]], "sets": sets, "held": [5, 2, 1, -1, 3, 1, 6, 4, -1, 1], "firms": ["CRBG"],
-         "today": {"CRBG": {"NATIONAL": [0] + none[1:], "WH": [-1] * 6 + [4, 4, -1, -1], "REGIONAL": [1, 2, 1, -1, 3, 1, 1, -1, -1, 1]}},
-         "groups": [{"id": "r", "default": "r", "options": [{"id": "r", "people": [1, 3], "t": {"REGIONAL": "00111~0--0"}, "dom": [0], "replace": {"REGIONAL": [0]}, "add": {"REGIONAL": [[1, [0]], [3, [0]]]}}]},
-                    {"id": "wh", "default": "wh", "options": [{"id": "wh", "people": [2, 5], "t": {"WH": "0-----001-"}, "dom": [0, 1], "replace": {"WH": "all"}, "add": {"WH": [[2, [0, 1]], [5, [1]]]}}]}],
-         "sales": {c: [r[i] for r in own] for i, c in enumerate("kzdv")}, "zsal": {"u": [[sold.get((z, d), (0,))[0] * 1e6 for z in range(10)] for d in range(5)]}}
-    got = node_simple(r"""(() => { const show = (P) => { const E = makeEngine(P), S = makeSimple(P, E, {label: (k) => P.keys[k], dot: () => '', channel: String, esc: String, money: (v) => String(v / 1e6)}), now = E.run(E.defaults()), base = E.run(E.defaults(), true);
-      return [0, 1, 2].map((ci) => { const c = S.changes(now, base, ci, null); return {rows: Object.fromEntries([...now.per[ci].keys()].map((k) => [P.keys[k], S.steps(now, base, k, ci, null).own])), pairs: c.pairs.map((p) => [p.from, p.to, p.zs, p.own]), lost: c.ownLost, gain: c.ownGain, card: S.person(now, base, 1, ci, null).match(/[^>]* of their 2025 sales[^<]*/g)}; }); };
-      return [show(P), show({...P, sales: {...P.sales, d: null}}), show({...P, zsal: null})]; })()""", P)
+    sets, none = [[0], [1], [1, 4], [1, 3], [2], [0, 1], [1, 2], [3], [2, 4]], [-1] * n
+    full = {"zips": zips, "states": [{"id": "CA", "name": "California"}, {"id": "NV", "name": "Nevada"}], "channels": list(pdash.CHANNELS), "dists": D, "keys": ["R1", "R2", "R3", "R4", "R5", "NEW-1"], "names": {}, "nShape": n,
+            "natural": [pdash.CHANNELS.index(pdash.NATURAL[d]) for d in D], "rule": [pdash.rule_table()[d] for d in D], "zst": [0] * 7 + [1, 1] + [0] * 4, "ust": [0] * 7 + [1, 1] + [0] * 4, "u": [[1] * n] * 5, "target": 1, "band": 0.1, "whHome": 0, "offMap": [], "pc": none, "psets": [], "pm": [0] * n,
+            "base": [[0, "NATIONAL", [0, 1]], [1, "REGIONAL", [0]]], "sets": sets, "held": [5, 2, 1, -1, 3, 1, 6, 4, -1, 1, 1, 7, 8], "firms": ["CRBG"],
+            "today": {"CRBG": {"NATIONAL": [0] + none[1:], "WH": [-1] * 6 + [4, 4] + [-1] * 5, "REGIONAL": [1, 2, 1, -1, 3, 1, 1, -1, -1, 1, 1, 7, 8]}},
+            "groups": [{"id": "r", "default": "r", "options": [{"id": "r", "people": [1, 3], "t": {"REGIONAL": "00111~0--0101"}, "dom": [0], "replace": {"REGIONAL": [0]}, "add": {"REGIONAL": [[1, [0]], [3, [0]]]}}]},
+                       {"id": "wh", "default": "wh", "options": [{"id": "wh", "people": [2, 5], "t": {"WH": "0----0001---0"}, "dom": [0, 1], "replace": {"WH": "all"}, "add": {"WH": [[2, [0, 1]], [5, [1]]]}}]}],
+            "sales": {c: [r[i] for r in own] for i, c in enumerate("kzdv")}, "zsal": {"u": [[sold.get((z, d), (0,))[0] * 1e6 for z in range(n)] for d in range(5)]}}
+    P = pdash.for_sharing(full)
+    assert P["inPlan"] == [0, 1, 2, 3, 5] and set(P["sales"]["k"]) == {0, 1, 2, 3} and P["handed"] == {"c": [2] * 4, "z": [1, 12, 12, 12], "d": [FI, CHASE, WHS, FI], "v": [2.5e6, 1e6, 0.75e6, 4e6]}, (P["inPlan"], P["sales"], P["handed"])
+    got = node_simple(r"""(() => { const show = (P) => { const E = makeEngine(P), S = makeSimple(P, E, {label: (k) => P.keys[k], dot: () => '', channel: String, esc: String, money: (v) => String(v / 1e6)}), now = E.run(E.defaults()), base = E.run(E.defaults(), true), rows = (ci, at) => Object.fromEntries([...now.per[ci].keys()].map((k) => [P.keys[k], S.steps(now, base, k, ci, at).own]));
+      return [0, 1, 2].map((ci) => { const c = S.changes(now, base, ci, null); return {rows: rows(ci, null), swap: rows(ci, (z) => z === 10 || z === 11), pairs: c.pairs.map((p) => [p.from, p.to, p.zs, p.own]), lost: c.ownLost, gain: c.ownGain, card: S.person(now, base, 1, ci, null).match(/[^>]* of their 2025 sales[^<]*/g)}; }); };
+      return [show(P), show({...P, sales: {...P.sales, d: null}}), show({...P, zsal: null}), show({...P, handed: null})]; })()""", P)
     if got is None:
         return
     mm = lambda x: None if x is None else [round(v / 1e6, 6) for v in x]
     nat, wh, reg = got[0]
-    assert {k: mm(v) for k, v in nat["rows"].items()} == {"R1": [15, 15, 0, 0, 15, 0]}, nat
-    assert {k: mm(v) for k, v in wh["rows"].items()} == {"R3": [1, 1, 17, 0, 18, 17], "NEW-1": [0, 0, 2.5, 0, 2.5, 2.5]}, wh
-    assert {k: mm(v) for k, v in reg["rows"].items()} == {"R2": [18.5, 6.5, 5, 12, 11.5, -7], "R4": [2, 2, 20, 0, 22, 20]}, reg
-    assert sorted((f, t or -1, z, v / 1e6) for f, t, z, v in reg["pairs"]) == [([], 3, [3], 6), ([1], -1, [5], 1), ([1], 3, [2], 7)] and sorted((f, t, z, v / 1e6) for f, t, z, v in wh["pairs"]) == [([], 2, [0], 5), ([], 5, [8], 2.5)], (reg["pairs"], wh["pairs"])
-    assert [dict(zip(c[f], mm(c[f].values()))) for c in (reg, wh) for f in ("lost", "gain")] == [{"move": 4, "overlap": 3, "channel": 4, "none": 1, "shared": 0}, {"plan": 5, "others": 8, "channel": 0, "overlap": 12},
-                                                                                              {"move": 0, "overlap": 0, "channel": 0, "none": 0, "shared": 0}, {"plan": 3, "others": 4.5, "channel": 12, "overlap": 0}], (reg, wh)
+    assert {k: mm(v) for k, v in nat["rows"].items()} == {"R1": [15, 15, 1, 0, 16, 1]}, nat
+    assert {k: mm(v) for k, v in wh["rows"].items()} == {"R3": [1, 1, 6.75, 0, 7.75, 6.75], "NEW-1": [0, 0, 2.5, 0, 2.5, 2.5]}, wh
+    assert {k: mm(v) for k, v in reg["rows"].items()} == {"R2": [24, 6.5, 5.5, 17.5, 12, -12], "R4": [5, 2, 24, 3, 26, 21]}, reg
+    assert {k: mm(v) for k, v in reg["swap"].items()} == {"R2": [5, 0, 3, 5, 3, -2], "R4": [3, 0, 5, 3, 5, 2]}, reg["swap"]
+    assert sorted((f, t or -1, z, v / 1e6) for f, t, z, v in reg["pairs"]) == [([], 3, [3], 6), ([1], -1, [5], 1.5), ([1], 3, [2, 10], 10), ([2], 3, [12], 5), ([3], 1, [11], 3)] and sorted((f, t, z, v / 1e6) for f, t, z, v in wh["pairs"]) == [([], 2, [0, 5, 12], 4.5), ([], 5, [8], 2.5)], (reg["pairs"], wh["pairs"])
+    lost, gain = ([dict(zip(c[f], mm(c[f].values()))) for c in (nat, wh, reg)] for f in ("lost", "gain"))
+    assert lost == [dict(move=0, overlap=0, channel=0, none=0, shared=0)] * 2 + [dict(move=12, overlap=3, channel=4.5, none=1, shared=0)], lost
+    assert gain == [dict(plan=0, outside=0, nobody=1, self=0), dict(plan=4.75, outside=0.75, nobody=2.5, self=1.25), dict(plan=16, outside=6.5, nobody=6, self=1)], gain
     assert reg["card"] == ["1 of their 2025 sales here are in ZIPs they do not hold today on this tab, or not in this channel"], reg["card"]
     for old in got[1:]:
         assert all(v is None for c in old for v in (*c["rows"].values(), *(p[3] for p in c["pairs"]), c["lost"], c["gain"])) and not any(c["card"] for c in old), old
 
 
+def outsiders(full, plan):
+    """{(channel, ZIP, firm type): $}: the 2025 sales, from the owner's page's data, of those who hold the ZIP today in the channel and are not in `plan`."""
+    holds, out = {(k, c, z) for f in full["firms"] for c in full["channels"] for z, h in enumerate(full["today"][f][c]) if h >= 0 for k in full["sets"][h]}, collections.defaultdict(float)
+    for i, c in enumerate(full["channels"]):
+        for k, z, d, v in zip(*(full["sales"][x] for x in "kzdv")):
+            if d >= 0 and k not in plan and (k, c, z) in holds:
+                out[i, z, d] += v
+    return {u: round(v, 2) for u, v in out.items() if round(v, 2)}
+
+
+def test_the_file_has_what_people_outside_it_hand_over_added_up_and_no_row_of_theirs():
+    """MADE-UP sales, the 2026-12-08 run.  `sales` has rows of the 52 people of `inPlan` only.  `handed` is, by channel, ZIP and firm type, what the others who hold the ZIP today in the channel sold there, from the full rows of plan.html's data: once each, never 0, no more in it than four lists of numbers: no key, no name, no count.
+    Sellers outside the file who do not hold the ZIP are in neither.  Without firm types it is not there."""
+    if not have_run():
+        return
+    full = full_page()
+    P = pdash.for_sharing(full)
+    ours, h = set(P["inPlan"]), P["handed"]
+    rows = list(zip(*(h[c] for c in "czdv"), strict=True))
+    assert list(h) == ["c", "z", "d", "v"] and len({r[:3] for r in rows}) == len(rows) > 1000 and {r[:3]: r[3] for r in rows} == outsiders(full, ours), (len(rows), len(outsiders(full, ours)))
+    assert set(P["sales"]["k"]) <= ours < set(full["sales"]["k"]) | ours and sum(h["v"]) > 1e8 and P["keys"].index("R36") in ours, len(ours)
+    others = sum(v for k, v in zip(full["sales"]["k"], full["sales"]["v"]) if k not in ours)
+    assert abs(sum(P["sales"]["v"]) + others - sum(full["sales"]["v"])) < 0.01, "nobody's row is lost"
+    assert pdash.for_sharing({**full, "sales": {**full["sales"], "d": None}})["handed"] is None
+
+
 def second_sales(P, choices):
-    """The sales of the tables, worked out here from the page's data alone, unit by unit and not ZIP by ZIP as the page does: (rows, pairs, lost, gain, rest), each by (area, channel) and then by person (the six columns), by (who has the ZIP today, who gets it), by why it is
-    lost, by where it comes from; rest: what others sold in the units that stay with the one who has them, in no one's row."""
+    """The sales of the tables, worked out here from the owner's page's data (everybody's sales, no `handed`), unit by unit and not ZIP by ZIP as the page does: (rows, pairs, lost, gain, rest, away), each by (area, channel) and then by person (the six columns), by (who has the ZIP today, who gets it), by why it is
+    lost, by from whom it comes; rest: what was sold in the units someone has in New by people who do not hold them, in no one's row; away: what people of the plan with no role in the channel, so with no row there, hand over to someone."""
     CH, choices = P["channels"], dict(choices)
     chosen = [next(o for o in g["options"] if o["id"] == choices.get(g["id"], g["default"])) for g in P["groups"]]
     start = {c: collections.defaultdict(set) for c in CH}
@@ -633,7 +672,7 @@ def second_sales(P, choices):
     for k, z, d, v in zip(*(P["sales"][c] for c in "kzdv")):
         if d >= 0:
             own[z, d][k] += v
-    six, rest = (lambda: collections.defaultdict(lambda: [0.0] * 6)), collections.Counter()
+    six, rest, away = (lambda: collections.defaultdict(lambda: [0.0] * 6)), collections.Counter(), collections.Counter()
     rows, pairs, lost, gain = collections.defaultdict(six), *(collections.defaultdict(collections.Counter) for _ in range(3))
     for z in {z for z, _ in own} | {z for u in P["zsal"]["u"] for z, v in enumerate(u) if v}:
         s = P["zst"][z]
@@ -652,40 +691,41 @@ def second_sales(P, choices):
             stays = c0 == c1 and o1 in H0
             for a in areas:
                 A = a, c0
-                for k in H0 & set(roles[c0]):
-                    rows[A][k][0] += by.get(k, 0)
-                    if not (stays and k == o1):
-                        rows[A][k][3] += by.get(k, 0)
-                        lost[A]["channel" if k == o0 else "overlap" if o0 in H0 else "move" if isinstance(o0, int) else "shared" if o0 == "shared" else "none"] += by.get(k, 0)
-                if stays:
-                    rows[A][o1][1] += by.get(o1, 0)
-                    if len(H0) == 1:
-                        rest[A] += all_ - by.get(o1, 0)
+                for k in H0 & plan:
+                    v = by.get(k, 0)
+                    if k not in roles[c0]:
+                        away[A] += v * isinstance(o1, int)
+                        continue
+                    rows[A][k][0] += v
+                    if stays and k == o1:
+                        rows[A][k][1] += v
+                    else:
+                        rows[A][k][3] += v
+                        lost[A]["shared" if o1 == "shared" else "none" if not isinstance(o1, int) else "channel" if c1 != c0 else "overlap" if o1 in H0 else "move"] += v
                 if not isinstance(o0, int) and o0 != "shared" and H0 & plan:
                     pairs[A][tuple(sorted(H0 & plan)), None] += sum(by.get(k, 0) for k in H0 & plan)
                 if isinstance(o1, int):
                     A, H1 = (a, c1), hold(c1)
-                    got = all_ if not stays else all_ - by.get(o1, 0) if len(H1) > 1 else 0
-                    rows[A][o1][2] += got
-                    if o1 in H1:
-                        gain[A]["overlap" if stays else "channel"] += got
-                    else:
-                        ours = sum(v for k, v in by.items() if k in plan)
-                        gain[A]["plan"] += ours
-                        gain[A]["others"] += all_ - ours
-                        pairs[A][tuple(sorted(H1 & plan)), o1] += all_
+                    came = {"plan": sum(by.get(k, 0) for k in H0 & plan if not (stays and k == o1)), "outside": sum(by.get(k, 0) for k in H0 - plan), "nobody": 0 if H0 else all_, "self": by.get(o1, 0) if H0 and o1 not in H0 else 0}
+                    gain[A].update(came)
+                    rows[A][o1][2] += sum(came.values())
+                    if o1 not in H1:
+                        pairs[A][tuple(sorted(H1 & plan)), o1] += sum(came.values())
+                    if H0:
+                        rest[A] += all_ - sum(by.get(k, 0) for k in H0 | {o1})
     for r in rows.values():
         for v in r.values():
             v[4], v[5] = v[1] + v[2], v[1] + v[2] - v[0]
-    return rows, pairs, lost, gain, rest
+    return rows, pairs, lost, gain, rest, away
 
 
 def test_the_sales_of_every_person_total_pair_and_reason_are_a_second_calculation_from_the_payload():
     """MADE-UP sales, the 2026-12-08 run: the suggested choices, every single option and five random sets of the 192; the country, California and NY NJ PA; National, WH, Regional and All.  second_sales has, to the cent, all six columns of every person, the pairs of Changes, what the table's Lost and Gained are made of, and,
-    as text, the rows, the subtotals and the Totals of the tables, All's too.  Kept + Lost = Current, Kept + Gained = New, Net = Gained - Lost.  Nothing is twice in New or gone: New and what stays in no one's row, together, are all sales in the units of the channel's ZIPs that someone has."""
+    as text, the rows, the subtotals and the Totals of the tables, All's too.  Kept + Lost = Current, Kept + Gained = New, Net = Gained - Lost.  Nothing is twice in New or gone: New and what those who do not hold a unit sold in it, in no one's row, together, are all sales in the units of the channel's ZIPs that someone has.
+    What people of the plan gain from the plan is what they lose, over the three tabs, but for what no one takes and what is shared: with ca=Bprime and ca=C also what the ones with no role left in a channel hand over, who are in no table, only in the line under it.  R36, whose own rows are in the file, is an outsider but with g=G2."""
     if not have_run():
         return
-    P = run_page()
+    full, P = full_page(), run_page()
     ids = [[(g["id"], o["id"]) for o in g["options"] if "off" not in o] for g in P["groups"]]
     sets = [{}] + [{g["id"]: o["id"]} for g in P["groups"] for o in g["options"] if "off" not in o and o["id"] != g["default"]] + [dict(c) for c in random.Random(153).sample(list(itertools.product(*ids)), 5)]
     got = node_simple("(() => {" + ALL_ROWS + r"""const E = makeEngine(P), S = makeSimple(P, E, {label: (k) => P.keys[k], dot: () => '', channel: (ci) => P.channels[ci], esc: String, money: String}), base = E.run(E.defaults(), true), text = (h) => rowsOf(h).map((r) => [r.cells[0], ...r.cells.slice(-6)]);
@@ -697,11 +737,11 @@ def test_the_sales_of_every_person_total_pair_and_reason_are_a_second_calculatio
         return
     acct = lambda v: ("$(%s)" if v < 0 and f"{abs(v) / 1e6:,.2f}" != "0.00" else "$%s") % f"{abs(v) / 1e6:,.2f}"
     near = lambda a, b: len(a) == len(b) and all(abs(x - y) < 0.005 for x, y in zip(a, b))
-    LOST, GAIN, some = ("move", "overlap", "channel", "none", "shared"), ("plan", "others", "channel", "overlap"), collections.Counter()
+    LOST, GAIN, some, gone = ("move", "overlap", "channel", "none", "shared"), ("plan", "outside", "nobody", "self"), collections.Counter(), set()
     for choices, case in zip(sets, got):
-        rows, pairs, lost, gain, rest = second_sales(P, choices)
+        rows, pairs, lost, gain, rest, away = second_sales(full, choices)
         for v in case:
-            want_all, grand = {}, [0.0] * 6
+            want_all, grand, swap = {}, [0.0] * 6, [0.0, 0.0]
             for c, tab in zip(P["channels"], v["tabs"]):
                 at, where = (v["area"], c), (choices, v["area"], c)
                 assert {k for k, _ in tab["rows"]} >= set(rows[at]), where
@@ -716,12 +756,19 @@ def test_the_sales_of_every_person_total_pair_and_reason_are_a_second_calculatio
                 mine = {(tuple(f), t): own for f, t, own in tab["pairs"]}
                 assert len(mine) == len(tab["pairs"]) and set(pairs[at]) <= set(mine) and all(abs(own - pairs[at][p]) < 0.005 for p, own in mine.items()), (where, [(p, own, pairs[at][p]) for p, own in mine.items() if abs(own - pairs[at][p]) >= 0.005][:5])
                 assert near([tab["lost"][w] for w in LOST], [lost[at][w] for w in LOST]) and near([tab["gain"][w] for w in GAIN], [gain[at][w] for w in GAIN]), (where, tab["lost"], lost[at], tab["gain"], gain[at])
-                assert near([sum(tab["lost"].values()), sum(tab["gain"].values()), sum(own for (_, t), own in mine.items() if t is not None)], [total[3], total[2], tab["gain"]["plan"] + tab["gain"]["others"]]), (where, total)
+                assert near([sum(tab["lost"].values()), sum(tab["gain"].values()), sum(own for (_, t), own in mine.items() if t is not None)], [total[3], total[2], sum(x for (_, t), x in pairs[at].items() if t is not None)]), (where, total)
+                swap = [swap[0] + tab["gain"]["plan"], swap[1] + sum(tab["lost"][w] for w in LOST[:3]) + away[at]]
                 assert abs(total[4] + rest[at] - tab["there"]) < 0.05, (where, total[4], rest[at], tab["there"])
                 want_all[c], grand = [*map(acct, total)], [a + b for a, b in zip(grand, total)]
                 some.update({(c, w) for w in LOST if lost[at][w]} | {(c, "+" + w) for w in GAIN if gain[at][w]})
+                gone |= {choices.get("ca")} if away[at] else set()
+            assert abs(swap[0] - swap[1]) < 0.005 and (v["area"] or swap[0] > 1e8), (choices, v["area"], "gained from the plan, lost to it", swap)
             assert v["all"] == [r for c, tab in zip(P["channels"], v["tabs"]) for r in ([f"{c} subtotal", *want_all[c]], *tab["text"][:-1])] + [["Total", *map(acct, grand)]], (choices, v["area"], v["all"][-1], grand)
-    assert len(sets) == 16 and all(any(some[c, w] for c in P["channels"]) for w in (*LOST, *("+" + w for w in GAIN), "seat")), some
+    assert len(sets) == 16 and all(any(some[c, w] for c in P["channels"]) for w in (*LOST, *("+" + w for w in GAIN), "seat")) and gone == {"Bprime", "C"}, (some, gone)
+    r36 = P["keys"].index("R36")
+    without = {**full, "sales": {c: [x for k, x in zip(full["sales"]["k"], full["sales"][c]) if k != r36] for c in "kzdv"}}
+    diff = [{w: round(sum(second_sales(p, c)[3]["", ch][w] for ch in P["channels"])) for w in GAIN} for c in ({}, {"g": "G2"}) for p in (full, without)]
+    assert diff[0]["outside"] > diff[1]["outside"] and diff[0]["plan"] == diff[1]["plan"] and diff[2]["outside"] == diff[3]["outside"] and diff[2]["plan"] > diff[3]["plan"], diff
 
 
 # ---------------------------------------------------------------- CSS
@@ -758,7 +805,7 @@ def pages():
     pages.folder = tempfile.TemporaryDirectory()                # (kept until the process ends)
     share = pdash.for_sharing
     try:
-        pdash.for_sharing = lambda data: typed(share(data))
+        pdash.for_sharing = lambda data: share(typed(data))
         path = pdash.build(page_.geo_(), RUN, os.path.join(pages.folder.name, "plan.html"), names, "run_2026-12-08", None, sales, "excluding FIXED", ["2025 sales"], rows)
     finally:
         pdash.for_sharing = share
@@ -779,7 +826,8 @@ def test_one_build_makes_the_two_files_of_the_same_data():
     assert b.count("function makeSimple(") == 1 and b.count(css) == 1 and b.count('<body class="simple">') == 1
     da, db = page_.page_data(plan), page_.page_data(simple)
     assert "simple" not in da and "inPlan" not in da and db.pop("simple") is True and len(ours := db.pop("inPlan")) == 52 and len(da["sales"]["k"]) > 1000 and da["sold"]
-    less = ("sales", "sold", "names")
+    less, h = ("sales", "sold", "names"), db.pop("handed")
+    assert "handed" not in da and set(db["sales"]["k"]) <= set(ours) and dict(zip(zip(h["c"], h["z"], h["d"]), h["v"])) == outsiders(typed(da), ours) and len(h["v"]) > 1000, "of everyone else, what they sold in the ZIPs they hold today, added up"
     assert len(da.pop("mid")) == 2 * da["nShape"] and "mid" not in db          # which contested ZIPs are one area: the owner's page only
     sold = lambda d: {(k, z): round(v, 2) for z, by in own_sales(d).items() for k, v in by.items()}                       # (by firm type in the simple page: the same $ by person and ZIP)
     mine = {kz: v for kz, v in sold(da).items() if kz[0] in ours}
@@ -1434,24 +1482,24 @@ def test_with_a_person_selected_the_hover_text_and_a_click_are_the_territorys_wi
 # ---------------------------------------------------------------- Changes: who has each ZIP today and in New, on one map (owner, 2026-12-29)
 
 def test_changes_by_hand():
-    """hand_fixture, whose Ann loses $9MM and $1.5MM of own sales and gains $3.25MM: all $2.5MM sold in ZIP 2, $1.25MM of it by Ann and Bea, and all $0.75MM in ZIP 7: ZIP 1 kept, $3MM of it to another channel; 2 from Bea (Cyrus, who holds it too, is not in the plan) to Ann; 3 Ann's, shared; 4 Ann's, nobody's now; 5 from Ann to Dee, no $; 6 kept with more $; 7 gained; the ZIP with no
-    state in nothing.  Bea has no role in the channel, so what Bea loses is not in the table's Lost.  With Bea out of the plan too, ZIP 2 is a gain, the same $2.5MM."""
+    """hand_fixture, whose Ann loses $9MM and $1.5MM of own sales and gains $2.5MM: in ZIP 2 Bea's $0.25MM, Cyrus's $0.5MM and Ann's own $1MM, and all $0.75MM sold in ZIP 7, no one's: ZIP 1 kept, $3MM of it to another channel; 2 from Bea (Cyrus, who holds it too, is not in the plan) to Ann; 3 Ann's, shared; 4 Ann's, nobody's now; 5 from Ann to Dee, no $; 6 kept with more $; 7 gained; the ZIP with no
+    state in nothing.  Bea has no role in the channel, so what Bea loses is not in the table's Lost.  With Bea out of the plan too, ZIP 2 is a gain, the same $1.75MM, Bea's an outsider's."""
     got = node_simple("(() => {" + _mk_node_objects() + r"""const show = (c) => ({...c, type: [...c.type], from: [...c.from]});
       return [S, makeSimple({...P, inPlan: [0, 3]}, E, ui), makeSimple(P, {...E, UNITS: false}, ui)].map((S) => show(S.changes(now, base, 0, null))).concat(show(S.changes(now, base, 0, (z) => z === 1))); })()""", hand_fixture())
     if got is None:
         return
     c, less, unsold, one = got
     assert c["type"] == [[0, "kept"], [1, "move"], [2, "shared"], [3, "lost"], [4, "move"], [5, "kept"], [6, "gain"]] and c["from"] == [[0, []], [1, [1]], [2, [0]], [3, [0]], [4, [0]], [5, []], [6, []]], c
-    assert c["pairs"] == [{"from": [1], "to": 0, "zs": [1], "opp": 5e6, "own": 2.5e6}, {"from": [0], "to": None, "zs": [3], "opp": 2e6, "own": -0.5e6}, {"from": [0], "to": 3, "zs": [4], "opp": 0, "own": 0}, {"from": [], "to": 0, "zs": [6], "opp": 1e6, "own": 0.75e6}], c["pairs"]
+    assert c["pairs"] == [{"from": [1], "to": 0, "zs": [1], "opp": 5e6, "own": 1.75e6}, {"from": [0], "to": None, "zs": [3], "opp": 2e6, "own": -0.5e6}, {"from": [0], "to": 3, "zs": [4], "opp": 0, "own": 0}, {"from": [], "to": 0, "zs": [6], "opp": 1e6, "own": 0.75e6}], c["pairs"]
     assert c["lost"] == {"move": 0, "overlap": 0, "channel": 3e6, "none": 2e6, "shared": 4e6} and c["ownLost"] == {"move": 0, "overlap": 0, "channel": 0, "none": -0.5e6, "shared": 2e6}, (c["lost"], c["ownLost"])
-    assert c["ownGain"] == {"plan": 1.25e6, "others": 2e6, "channel": 0, "overlap": 0} and less["ownGain"] == {"plan": 1e6, "others": 2.25e6, "channel": 0, "overlap": 0} and sum(p["own"] for p in less["pairs"] if not p["from"]) == 3.25e6, (c["ownGain"], less["ownGain"])
+    assert c["ownGain"] == {"plan": 0.25e6, "outside": 0.5e6, "nobody": 0.75e6, "self": 1e6} and less["ownGain"] == {"plan": 0, "outside": 0.75e6, "nobody": 0.75e6, "self": 1e6} and sum(p["own"] for p in less["pairs"] if not p["from"]) == 2.5e6, (c["ownGain"], less["ownGain"])
     assert less["type"][1] == [1, "gain"] and [p["zs"] for p in less["pairs"] if not p["from"]] == [[1, 6]], less
     assert unsold["ownLost"] is unsold["ownGain"] is None and {p["own"] for p in unsold["pairs"]} == {s["own"] for s in unsold["sums"].values()} == {None} and unsold["lost"] == c["lost"], unsold
     assert (one["type"], [p["zs"] for p in one["pairs"]], sum(one["lost"].values())) == ([[1, "move"]], [[1]], 0), one
 
 
 def test_changes_adds_up_to_the_everyone_tables_total_and_a_person_with_no_role_left_gives_their_zips():
-    """The owner's run, MADE-UP sales, each channel, the suggested choices and every single option, the country, California and NY NJ PA: Kept, Gained and Lost, opportunity and sales, put together from SIM.changes are the everyone table's Total, to the cent; of the sales, what `ownGain` says was sold in ZIPs taken over is the pairs'; its pairs have the ZIPs of its types, once each,
+    """The owner's run, MADE-UP sales, each channel, the suggested choices and every single option, the country, California and NY NJ PA: Kept, Gained and Lost, opportunity and sales, put together from SIM.changes are the everyone table's Total, to the cent; its pairs' sales are Gained but for what comes to people in ZIPs they had; its pairs have the ZIPs of its types, once each,
     and there is one from the same people to the same: R27's 128 National ZIPs that no one takes, open or with no one assigned, are one, and what R27 sold there is no National sale: $0.00.
     With ca=C R108 has no regional role left: every regional ZIP of theirs in California is a move from them (562), one that another of its holders keeps (2) or nobody's in New (6), and none is a gain."""
     if not have_run():
@@ -1464,9 +1512,10 @@ def test_changes_adds_up_to_the_everyone_tables_total_and_a_person_with_no_role_
   for (const set of sets) { const now = E.run({...E.defaults(), ...set}); for (const ids of [null, ['CA'], ['NY', 'NJ', 'PA']]) for (const ci of [0, 1, 2]) {
     const at = area(ids), c = S.changes(now, base, ci, at), own = now.own[ci], kept = [...c.type].filter(([, t]) => t === 'kept').map(([z]) => z), got_ = c.pairs.filter((p) => p.to !== null), where = JSON.stringify([set, ids, ci]);
     const a = (z) => base.usd[ci][z] + base.openNat[ci][z], b = (z) => now.usd[ci][z], keep = sum(kept, (z) => Math.min(a(z), b(z)));
-    const mine = [keep, sum(got_, (p) => p.opp) + sum(kept, b) - keep, sum(Object.values(c.lost), Number), c.sums.kept.own, sum(got_, (p) => p.own) + c.ownGain.channel + c.ownGain.overlap, sum(Object.values(c.ownLost), Number)];
+    const mine = [keep, sum(got_, (p) => p.opp) + sum(kept, b) - keep, sum(Object.values(c.lost), Number), c.sums.kept.own, sum(Object.values(c.ownGain), Number), sum(Object.values(c.ownLost), Number)];
     const T = [0, 0, 0, 0, 0, 0]; for (const k of now.per[ci].keys()) { const t = S.steps(now, base, k, ci, at); [1, 2, 3].forEach((n, i) => { T[i] += t.opp[n]; T[i + 3] += t.own[n]; }); }
-    if (Math.abs(sum(got_, (p) => p.own) - c.ownGain.plan - c.ownGain.others) > 0.005) bad.push([where, 'taken over is not the pairs']);
+    const had = new Set(kept), still = sum(Object.values(S.changes(now, base, ci, (z) => had.has(z)).ownGain), Number);
+    if (Math.abs(sum(got_, (p) => p.own) + still - mine[4]) > 0.005) bad.push([where, 'the pairs and the kept ZIPs are not Gained']);
     const total = rowsOf(S.everyone(now, base, ci, at, 'plan')).pop().cells, cells = [...total.slice(4, 7), ...total.slice(10, 13)];
     if (mine.some((v, i) => Math.abs(v - T[i]) > 0.005) || mine.some((v, i) => S.acct(v) !== cells[i])) bad.push([where, mine, T, cells]);
     const zs = c.pairs.flatMap((p) => p.zs.map((z) => [z, p.to === null ? 'lost' : p.from.length ? 'move' : 'gain'])).sort((x, y) => x[0] - y[0]);
@@ -1482,7 +1531,7 @@ def test_changes_adds_up_to_the_everyone_tables_total_and_a_person_with_no_role_
     if got is None:
         return
     assert got["bad"] == [] and got["n"] == 11 and got["r27"] == [[128, "$0.00"]], got
-    assert {w for w, v in got["some"].items() if v > 1e5} == {f"{f} {w}" for f in ("lost", "ownLost") for w in ("move", "overlap", "channel", "none", "shared")} | {f"ownGain {w}" for w in ("plan", "others", "channel", "overlap")}, got["some"]       # every reason is there somewhere
+    assert {w for w, v in got["some"].items() if v > 1e5} == {f"{f} {w}" for f in ("lost", "ownLost") for w in ("move", "overlap", "channel", "none", "shared")} | {f"ownGain {w}" for w in ("plan", "outside", "nobody", "self")}, got["some"]       # every reason is there somewhere
     assert not got["role"] and got["was"] == {"move from R108": 562, "kept from R108": 2, "lost from R108": 6}, got["was"]
 
 
@@ -1589,29 +1638,29 @@ def test_an_outline_is_drawn_inside_its_block_and_two_peoples_side_by_side():
 
 
 def test_the_line_and_the_list_under_the_table_in_changes_by_hand():
-    """hand_fixture: Ann loses $3MM of ZIP 1 to another channel, ZIP 4 ($2MM) that no one takes and ZIP 3 ($4MM), shared: the table's $9MM; of own sales $2MM less a $0.5MM return.  Ann gains ZIPs 2 ($5MM) and 7 ($1MM), and $3MM of ZIP 6, which Ann keeps, from another channel: the table's $9MM too; of the sales in ZIPs 2 and 7 $1.25MM are Ann's and Bea's and $2MM are of others.  Bea, whose ZIP 2 goes to Ann, has no place in the channel: named beside the table, and in the list, the most $ first; a row goes to who gets the ZIPs.
+    """hand_fixture: Ann loses $3MM of ZIP 1 to another channel, ZIP 4 ($2MM) that no one takes and ZIP 3 ($4MM), shared: the table's $9MM; of own sales $2MM less a $0.5MM return.  Ann gains ZIPs 2 ($5MM) and 7 ($1MM), and $3MM of ZIP 6, which Ann keeps, from another channel: the table's $9MM too; of the sales Bea hands over $0.25MM and Cyrus $0.5MM, $0.75MM are in ZIP 7, no one's, and $1MM are Ann's own in ZIP 2.  Bea, whose ZIP 2 goes to Ann, has no place in the channel: named beside the table, and in the list, the most $ first; a row goes to who gets the ZIPs.
     The parts as shown add up to the Lost as shown: $733.4549MM and $386.8349MM are $1,120.29MM, so the second is $386.84MM, and the first stays the legend's $733.45MM; $1.0049MM and $2.0049MM gained are $3.01MM.  With no $ from another channel there is nothing on Gained.  By Sales the four parts of Gained, of made-up ones, are as shown the Gained as shown.  With no firm types in the file there is no line on sales, and n/a in the list.  Three people are named, each of them; with nothing lost there is no line, with no move no list."""
     got = node_simple("(() => {" + _mk_node_objects() + ALL_ROWS + r"""const c = S.changes(now, base, 0, null), said = (h) => [h.replace(/<details.*/, '').replace(/<[^>]*>/g, ''), (h.match(/<summary>(.*?)<\/summary>/) || [])[1], rowsOf(h).map((r) => [r.go, ...r.cells])], zero = {move: 0, overlap: 0, channel: 0, none: 0, shared: 0};
       const made = (lost, pairs, over = 0, fromChannel = 0) => S.moved({lost: {...zero, ...lost}, from: new Map(), pairs, sums: {move: {opp: over}, gain: {opp: 0}}, fromChannel}, now, 0, false);
       return {sums: c.sums, opp: said(S.moved(c, now, 0, false)), own: said(S.moved(c, now, 0, true)), cents: said(made({move: 733454900, overlap: 386834900}, [])), gained: [[1004900, 2004900], [5e6, 0]].map((g) => said(made({}, [], ...g))[0]), more: c.fromChannel, three: said(made({}, [{from: [0, 1, 3], to: 2, zs: [1], opp: 0, own: null}])), none: made({}, []),
-        fourth: said(S.moved({ownLost: zero, ownGain: {plan: 1004900, others: 1004900, channel: 1004900, overlap: 1004900}, from: new Map(), pairs: [], sums: c.sums}, now, 0, true))[0], old: said(((T) => T.moved(T.changes(now, base, 0, null), now, 0, true))(makeSimple(P, {...E, UNITS: false}, ui)))}; })()""", hand_fixture())
+        fourth: said(S.moved({ownLost: zero, ownGain: {plan: 1004900, outside: 1004900, nobody: 1004900, self: 1004900}, from: new Map(), pairs: [], sums: c.sums}, now, 0, true))[0], old: said(((T) => T.moved(T.changes(now, base, 0, null), now, 0, true))(makeSimple(P, {...E, UNITS: false}, ui)))}; })()""", hand_fixture())
     if got is None:
         return
     bea = "Not in the table: Bea &lt;x&gt; &amp; Y (1 ZIP today), with no place on this tab under these choices."
     assert got["opp"][0] == "Lost $9.00MM of today's opportunity: $3.00MM to another channel, $2.00MM in ZIPs no one takes, $4.00MM shared, not yet split. Gained $9.00MM: $6.00MM in ZIPs they take over, $3.00MM from another channel in ZIPs they keep. " + bea, got["opp"]
-    assert got["own"][0] == "Lost $1.50MM of their own sales: $(0.50)MM in ZIPs no one takes, $2.00MM shared, not yet split. Gained $3.25MM of sales: $1.25MM by people in the plan in ZIPs taken over, $2.00MM by anyone else in ZIPs taken over. " + bea, got["own"]
-    assert got["opp"][1:] == got["own"][1:] == ["All moves (4)", [["sel=R1", "Bea &lt;x&gt; &amp; Y", "Ann", "1", "$5.00", "$2.50"], ["", "Ann", "No one", "1", "$2.00", "$(0.50)"], ["sel=R1", "No one in the plan", "Ann", "1", "$1.00", "$0.75"], ["sel=R4", "Ann", "Dee &lt;z&gt; &amp; Co", "1", "$0.00", "$0.00"]]], got["opp"]
+    assert got["own"][0] == "Lost $1.50MM of their own sales: $(0.50)MM in ZIPs no one takes, $2.00MM shared, not yet split. Gained $2.50MM of sales: $0.25MM handed over by people in the plan, $0.50MM handed over by people not in the plan, $0.75MM in ZIPs no one holds today, $1.00MM their own that was not in Current. " + bea, got["own"]
+    assert got["opp"][1:] == got["own"][1:] == ["All moves (4)", [["sel=R1", "Bea &lt;x&gt; &amp; Y", "Ann", "1", "$5.00", "$1.75"], ["", "Ann", "No one", "1", "$2.00", "$(0.50)"], ["sel=R1", "No one in the plan", "Ann", "1", "$1.00", "$0.75"], ["sel=R4", "Ann", "Dee &lt;z&gt; &amp; Co", "1", "$0.00", "$0.00"]]], got["opp"]
     assert got["cents"] == ["Lost $1,120.29MM of today's opportunity: $733.45MM to someone else in the plan, $386.84MM where two or more hold it today and one keeps it.", None, []], got["cents"]
     assert got["gained"] == ["Gained $3.01MM: $1.00MM in ZIPs they take over, $2.01MM from another channel in ZIPs they keep.", ""] and got["more"] == 3e6, (got["gained"], got["more"])
     assert got["three"] == ["", "All moves (1)", [["sel=R3", "Ann, Bea &lt;x&gt; &amp; Y and Dee &lt;z&gt; &amp; Co", "Cyrus Offplan", "1", "$0.00", "n/a"]]] and got["none"] == "", got["three"]
-    assert {t: [s["n"], s["opp"], s["own"]] for t, s in got["sums"].items()} == {"kept": [2, 9e6, 3e6], "move": [2, 5e6, 2.5e6], "gain": [1, 1e6, 0.75e6], "lost": [1, 2e6, -0.5e6], "shared": [1, 4e6, 2e6]}, got["sums"]
-    assert got["fourth"] == "Gained $4.02MM of sales: $1.00MM by people in the plan in ZIPs taken over, $1.01MM by anyone else in ZIPs taken over, $1.01MM from another channel in ZIPs they keep, $1.00MM by others where two or more hold it today and one keeps it.", got["fourth"]
+    assert {t: [s["n"], s["opp"], s["own"]] for t, s in got["sums"].items()} == {"kept": [2, 9e6, 3e6], "move": [2, 5e6, 1.75e6], "gain": [1, 1e6, 0.75e6], "lost": [1, 2e6, -0.5e6], "shared": [1, 4e6, 2e6]}, got["sums"]
+    assert got["fourth"] == "Gained $4.02MM of sales: $1.00MM handed over by people in the plan, $1.01MM handed over by people not in the plan, $1.01MM in ZIPs no one holds today, $1.00MM their own that was not in Current.", got["fourth"]
     assert got["old"][0] == bea and {r[-1] for r in got["old"][2]} == {"n/a"}, got["old"]
 
 
 def test_the_legend_the_line_and_the_list_of_changes_agree_with_the_tables_total_and_with_each_other():
     """On the page, for the suggested choices and every single option, on each channel, the country, California and NY NJ PA, by Territory and by Sales, all from the text on screen.  The legend: Kept is the Total's Kept, and the ZIPs of Kept, Outlined and White outline are the Total's New; Outlined, White outline and Lost, no one takes it are the list's rows from
-    someone to someone, from no one and to no one: the ZIPs, and the $ within the rows' rounding (by Sales the $ of Kept and Outlined only).  The line's Lost is the Total's Lost, its parts add up to it as shown, and it names who has a place in the list and none in the table.  Where people keep ZIPs that have more $ in New than today, and only there, it has the Total's Gained too, in two parts that add up to it as shown: those $, worked out here from the engine's, and the $ of the ZIPs taken over, the list's.  By Sales it has the Total's Gained wherever there is one, in up to four parts that add up to it as shown, the ones in ZIPs taken over the list's.  The list is closed, biggest first.
+    someone to someone, from no one and to no one: the ZIPs, and the $ within the rows' rounding (by Sales the $ of Kept and Outlined only).  The line's Lost is the Total's Lost, its parts add up to it as shown, and it names who has a place in the list and none in the table.  Where people keep ZIPs that have more $ in New than today, and only there, it has the Total's Gained too, in two parts that add up to it as shown: those $, worked out here from the engine's, and the $ of the ZIPs taken over, the list's.  By Sales it has the Total's Gained wherever there is one, in up to four parts, by from whom, that add up to it as shown; the list's are the Gained but for what comes to people in ZIPs they keep, worked out here from the engine's.  The list is closed, biggest first.
     A class with no ZIP is not in the legend; one with none drawn says so, and the ZIPs not drawn are counted from the page's data."""
     got = pages()
     if got is None:
@@ -1625,12 +1674,12 @@ def test_the_legend_the_line_and_the_list_of_changes_agree_with_the_tables_total
     seen = each_in_chromium(got[1], [h + by for h, *_ in views for by in ("", "&by=sales")], read)
     seen = list(zip(seen[::2], seen[1::2]))
     types = node_simple("""(() => { const E = makeEngine(P), S = makeSimple(P, E, {label: String, dot: () => '', esc: String}), base = E.run(E.defaults(), true);
-      return %s.map(([t, a, c]) => { const now = E.run({...E.defaults(), ...c}), ci = P.channels.indexOf(t), s = S.changes(now, base, ci, a ? (z) => P.zst[z] >= 0 && a.split(' ').includes(P.states[P.zst[z]].id) : null).type, n = {}; let more = 0;
-        for (const [z, t] of s) { (n[t] ||= [0, 0])[z < P.nShape ? 0 : 1]++; if (t === 'kept') more += Math.max(0, now.usd[ci][z] - base.usd[ci][z] - base.openNat[ci][z]); } return [n, more]; }); })()""" % json.dumps([v[1:] for v in views]), P)
+      return %s.map(([t, a, c]) => { const now = E.run({...E.defaults(), ...c}), ci = P.channels.indexOf(t), s = S.changes(now, base, ci, a ? (z) => P.zst[z] >= 0 && a.split(' ').includes(P.states[P.zst[z]].id) : null).type, n = {}, still = Object.values(S.changes(now, base, ci, (z) => s.get(z) === 'kept').ownGain).reduce((x, y) => x + y, 0); let more = 0;
+        for (const [z, t] of s) { (n[t] ||= [0, 0])[z < P.nShape ? 0 : 1]++; if (t === 'kept') more += Math.max(0, now.usd[ci][z] - base.usd[ci][z] - base.openNat[ci][z]); } return [n, more, still]; }); })()""" % json.dumps([v[1:] for v in views]), P)
     num = lambda s: (-1 if "(" in s else 1) * round(float(re.sub(r"[^\d.]", "", s)) * 100) if re.search(r"\d", s) else 0       # "$(1,234.50)" in whole cents of $MM; "–" is none
     kinds = {"Kept": "kept", "Outlined: moves from the person in the outline's colour": "move", "White outline: gained, no one in the plan has it today": "gain", "Gained, no one in the plan has it today": "gain", "Lost, no one takes it": "lost", "Shared, not yet split": "shared"}
     parts_, came_, away, none_drawn, from_channel = set(), set(), 0, 0, collections.Counter()
-    for (h, tab, *_), two, (n, more) in zip(views, seen, types):
+    for (h, tab, *_), two, (n, more, still) in zip(views, seen, types):
         for sales, v in enumerate(two):
             rows, total, names = v["rows"], v["total"], set(v["names"])
             keys = {k: (w[len(a):], a) for w in v["keys"] for a, k in kinds.items() if w.startswith(a)}
@@ -1658,7 +1707,7 @@ def test_the_legend_the_line_and_the_list_of_changes_agree_with_the_tables_total
                 came = re.search(r"Gained (\S+)MM of sales: (.*?)\.(?: Not|$)", v["line"])
                 parts = re.findall(r"(\$\(?[\d,.]+\)?)MM ([\w ,]+?)(?=, \$|$)", came[2]) if came else []
                 assert (came[1] == total[11] if came else num(total[11]) == 0 and "Gained" not in v["line"]) and sum(num(p) for p, _ in parts) == num(total[11]) and all(num(p) for p, _ in parts), (h, v["line"], total)
-                assert abs(sum(num(p) for p, w in parts if "taken over" in w) - sum(num(r[5]) for r in of["move"] + of["gain"])) <= 0.5 * len(rows) + 1.5, (h, v["line"], rows)
+                assert abs(num(total[11]) - still / 1e4 - sum(num(r[5]) for r in of["move"] + of["gain"])) <= 0.5 * len(rows) + 0.5, (h, still, v["line"], rows)
                 came_ |= {w for _, w in parts}
             gained = None if sales else re.search(r"Gained (\S+)MM: (\S+)MM in ZIPs they take over, (\S+)MM from another channel in ZIPs they keep\.(?: Not|$)", v["line"])
             assert sales or bool(gained) == ("Gained" in v["line"]) == (more > 0), (h, more, v["line"])
@@ -1670,7 +1719,7 @@ def test_the_legend_the_line_and_the_list_of_changes_agree_with_the_tables_total
             said = set(re.findall(r"(\S+) \([\d,]+ ZIPs? today\)", v["line"]))
             assert gone <= said and not said & names, (h, gone, said)
             away += bool(gone)
-    assert parts_ == {"to someone else in the plan", "where two or more hold it today and one keeps it", "to another channel", "in ZIPs no one takes", "shared, not yet split"} and came_ == {"by people in the plan in ZIPs taken over", "by anyone else in ZIPs taken over", "from another channel in ZIPs they keep", "by others where two or more hold it today and one keeps it"} and away and none_drawn and len(seen) == 99 and from_channel == {"WH": 22, "REGIONAL": 2, "NATIONAL": 2}, (parts_, came_, away, none_drawn, len(seen), from_channel)
+    assert parts_ == {"to someone else in the plan", "where two or more hold it today and one keeps it", "to another channel", "in ZIPs no one takes", "shared, not yet split"} and came_ == {"handed over by people in the plan", "handed over by people not in the plan", "in ZIPs no one holds today", "their own that was not in Current"} and away and none_drawn and len(seen) == 99 and from_channel == {"WH": 22, "REGIONAL": 2, "NATIONAL": 2}, (parts_, came_, away, none_drawn, len(seen), from_channel)
 
 
 def test_the_hover_text_of_changes_has_who_has_the_zip_and_who_gets_it_in_one_bold_line():
@@ -2077,7 +2126,7 @@ def test_a_persons_current_and_the_line_under_it_are_their_own_sales_in_the_area
         assert list(v["rows"]) == ["Opportunity", "Sales", "ZIPs"] and v["rows"]["Sales"][0] == f"${held / 1e6:,.2f}", (t, key, a, held, v["rows"])
         assert [n for n in v["notes"] if "do not hold today" in n] == ([f"{money(apart)} of their 2025 sales here are in ZIPs they do not hold today on this tab, or not in this channel"] if abs(apart) >= 0.5 else []), (t, key, a, apart, v["notes"])
         some += abs(apart) >= 0.5
-    assert some > 4 and table["notes"][0] == "Current, Kept and Lost are the person's own 2025 sales. Gained is what was sold in the ZIPs they take over, or comes to them from another channel, whoever sold it.", (some, table["notes"])
+    assert some > 4 and table["notes"][0] == "Current, Kept and Lost are the person's own 2025 sales. Gained is what those who hold the ZIPs today sold there, and any own not in Current; where no one holds one, all sales there.", (some, table["notes"])
     assert not [w for v in (*cards, table) for w in ("Sales in their ZIPs", "Own sales", "scenario_maps") if w in v["text"]]
 
 

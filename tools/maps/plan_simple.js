@@ -19,18 +19,25 @@ function makeSimple(P, E, ui) {
   // Never 0 in place of missing sales
   const NO_SALES = E.UNITS ? '' : `<p class="notes">${E.HAS_SALES ? 'This file does not have the firm type of each sale, so not its channel: run scenario_maps.ps1 -All.' : 'This file has no sales by seller:'} n/a is not 0.</p>`;
 
-  // Sales follow the ZIP and the channel (owner, 2026-12-30: "yes sales should follow the zip x channel").  A unit is a ZIP's 2025 sales of one firm type, in one channel at a time (E.unitIn).  Current, Kept and Lost are what the person sold themself (owner, 2026-12-28: "sales that wholesaler made in that zip"); Gained is all that was sold in what comes to them, whoever sold it.
+  // Sales follow the ZIP and the channel (owner, 2026-12-30: "yes sales should follow the zip x channel").  A unit is a ZIP's 2025 sales of one firm type, in one channel at a time (E.unitIn).  Current, Kept and Lost are what the person sold themself (owner, 2026-12-28: "sales that wholesaler made in that zip").
+  // Gained is what those who hold the unit today hand over ("What the person giving up a ZIP sold there counts as Gained for whoever takes it over"): what others sold there is in no one's row, before and after.
+  const total = (parts) => Object.values(parts).reduce((a, v) => a + v, 0);
   // ownIn: what k sold in the units of ZIP z that are in channel ci under `res` (today: also the open ones).
   const ownIn = (res, k, ci, z, today) => (E.ownUnits(k).get(z) || []).reduce((a, v, d) => (E.unitIn(res, d, z, today) === ci ? a + v : a), 0);
-  // comes: of a ZIP k owns in New (h: who holds it today), what stays, kept, and what comes to them: over, all that was sold in a ZIP they do not hold today; in one they do, channel, all of the units that come from another channel, and overlap, what others sold in the units they had together with another holder.
-  function comes(now, base, k, ci, z, h) {
-    const mine = E.ownUnits(k).get(z), had = h.includes(k), r = {kept: 0, over: 0, channel: 0, overlap: 0};
+  // comes: of the units of ZIP z that k has in channel ci in New, what stays, kept, and what comes to k, by from whom, got: plan and outside, what those who hold the unit today (in the channel it is in today) sold there, by people of the plan (k too, when it was k's in another channel) and by anyone else;
+  // nobody, all that was sold there where no one holds it today; self, what k sold in one that others hold and k does not (so in no Current).
+  function comes(now, base, plan, k, ci, z) {
+    const got = {plan: 0, outside: 0, nobody: 0, self: 0}, sold = (x, d) => (E.ownUnits(x).get(z) || [])[d] || 0;
+    let kept = 0;
     P.zsal.u.forEach((u, d) => {
-      const own = mine ? mine[d] : 0;
-      if (!u[z] && !own || E.unitIn(now, d, z) !== ci) return;
-      if (!had) r.over += u[z]; else if (E.unitIn(base, d, z, true) !== ci) r.channel += u[z]; else { r.kept += own; if (h.length > 1) r.overlap += u[z] - own; }
+      if (E.unitIn(now, d, z) !== ci) return;
+      const was = E.unitIn(base, d, z, true), h = E.holdersOf('both', was)[z] || [];
+      if (!h.length) { got.nobody += u[z]; return; }
+      for (const x of h) if (x === k && was === ci) kept += sold(k, d); else got[plan.has(x) ? 'plan' : 'outside'] += sold(x, d);
+      got.outside += sold(-1 - was, d);            // (those who are not in the file: of their own they have nothing in it)
+      if (!h.includes(k)) got.self += sold(k, d);
     });
-    return r;
+    return {kept, got};
   }
 
   // What happens to a person's (k) channel (ci) between today (base) and the plan (now), over the area (inArea(z), or null).
@@ -76,7 +83,7 @@ function makeSimple(P, E, ui) {
         put(to, who, a, 1);
       }
       if (E.UNITS) {
-        const cur = had ? ownIn(base, k, ci, z, true) : 0, {kept, over, channel, overlap} = has ? comes(now, base, k, ci, z, h) : {kept: 0, over: 0, channel: 0, overlap: 0}, got = over + channel + overlap;
+        const cur = had ? ownIn(base, k, ci, z, true) : 0, c = has ? comes(now, base, plan, k, ci, z) : {kept: 0, got: {}}, kept = c.kept, got = total(c.got);
         w[0] += cur; w[1] += kept; w[2] += got; w[3] += cur - kept; w[4] += kept + got;
       }
     }
@@ -88,13 +95,13 @@ function makeSimple(P, E, ui) {
   // What the page's Changes shows: who has each ZIP of the area in the channel today and under the plan, the people of the plan only (`people`: also one with a role in another channel and none in this one).
   // type: ZIP -> 'kept' (its New owner holds it today), 'move' (others of the plan do), 'gain' (none of them does), 'lost' (held today, nobody's in New) or 'shared' (not yet split); nothing for a ZIP nobody has in either.
   // from: the same ZIPs -> who holds it today and does not own it in New, in key order.  pairs: the moves, gains (from: []) and losses (to: null) by who and to whom: their ZIPs, opp (the New owner's $ there; lost: today's)
-  // and own (the 2025 sales that come to `to` with them, whoever made them; lost: those `from` made there and give up; null as in steps).
-  // lost: the Total's Lost of the everyone table by why, for its people (now.per[ci]): move (to another), overlap (another of today's holders keeps it), channel (the $ of a ZIP they keep that change channel), none (nobody's), shared; ownLost: the same of their own sales, null as in steps.
+  // and own (the 2025 sales that come to `to` with them; lost: those `from` made there and give up; null as in steps).
+  // lost: the Total's Lost of the everyone table by why, for its people (now.per[ci]): move (to another), overlap (another of today's holders keeps it), channel (the $ of a ZIP they keep that change channel), none (nobody's), shared; ownLost: the same of their own sales, unit by unit: one that changes channel is channel where someone has it there, else none or shared; null as in steps.
   // sums: the ZIPs (n; off: those with no shape on the map), opp and own of each type, as the pairs have them; of 'kept' the everyone table's Kept, of 'shared' the $ there and what those who hold it today sold.
-  // fromChannel: the $ of the ZIPs they keep that come from another channel: with move's and gain's opp the Total's Gained.  ownGain: the Total's Gained of the sales: in ZIPs taken over, plan (sold by people of the plan) and others (by anyone else); channel and overlap (see comes); null as in steps.
+  // fromChannel: the $ of the ZIPs they keep that come from another channel: with move's and gain's opp the Total's Gained.  ownGain: the Total's Gained of the sales by from whom (see comes), null as in steps.  Over the three tabs its plan is what the people of the plan lose by move, overlap and channel, those with no role in the channel, so in no table's Lost, too.
   function changes(now, base, ci, inArea) {
     const H = E.holdersOf('both', ci), plan = people(now), type = new Map(), from = new Map(), pairs = new Map();
-    const zero = () => ({move: 0, overlap: 0, channel: 0, none: 0, shared: 0}), lost = zero(), ownLost = E.UNITS ? zero() : null, ownGain = E.UNITS ? {plan: 0, others: 0, channel: 0, overlap: 0} : null;
+    const zero = () => ({move: 0, overlap: 0, channel: 0, none: 0, shared: 0}), lost = zero(), ownLost = E.UNITS ? zero() : null, ownGain = E.UNITS ? {plan: 0, outside: 0, nobody: 0, self: 0} : null;
     let fromChannel = 0;
     const sums = Object.fromEntries(['kept', 'move', 'gain', 'lost', 'shared'].map((t) => [t, {n: 0, off: 0, opp: 0, own: E.UNITS ? 0 : null}]));
     for (let z = 0; z < NZ; z++) {
@@ -108,12 +115,15 @@ function makeSimple(P, E, ui) {
       let sales = null;
       s.n++; s.off += z >= P.nShape; s.opp += opp;
       if (had) { lost.channel += a - opp; fromChannel += b - opp; }
-      for (const k of who) if (now.per[ci].has(k)) { lost[why] += a; if (E.UNITS) ownLost[why] += gave(k); }
+      for (const k of who) if (now.per[ci].has(k)) lost[why] += a;
       if (E.UNITS) {
-        const got = own >= 0 ? comes(now, base, own, ci, z, H[z] || []) : null;
-        s.own += sales = !got ? who.reduce((x, k) => x + gave(k), 0) : had ? got.kept : got.over;
-        if (had) { ownLost.channel += gave(own) - got.kept; ownGain.channel += got.channel; ownGain.overlap += got.overlap; }
-        else if (got) { const ours = [...plan].reduce((x, k) => x + ownIn(now, k, ci, z), 0); ownGain.plan += ours; ownGain.others += got.over - ours; }
+        for (const k of h) if (now.per[ci].has(k)) (E.ownUnits(k).get(z) || []).forEach((v, d) => {
+          const to = E.unitIn(now, d, z), then = to === ci ? own : to < 3 ? now.own[to][z] : -2;       // who has the unit in New (3: it is open)
+          if (E.unitIn(base, d, z, true) === ci && !(to === ci && own === k)) ownLost[to === ci ? why : then >= 0 ? 'channel' : then === -3 ? 'shared' : 'none'] += v;
+        });
+        const c = own >= 0 ? comes(now, base, plan, own, ci, z) : null;
+        s.own += sales = !c ? who.reduce((x, k) => x + gave(k), 0) : had ? c.kept : total(c.got);
+        if (c) for (const f in ownGain) ownGain[f] += c.got[f];
       }
       if (t === 'kept' || t === 'shared') continue;
       const to = own < 0 ? null : own, id = who + '>' + to;       // (nobody's, open or not, is one)
@@ -127,7 +137,7 @@ function makeSimple(P, E, ui) {
   // Under the everyone table in Changes, from `changes` of its area (c): a line on what the table's Lost is made of, of the opportunity or (`sales`) the sales, on its Gained (of the opportunity where some of it is in ZIPs they had), and who loses ZIPs here but has no role in the channel, so no row; then, closed, all the moves,
   // the most $ first, a row going to the person who gets the ZIPs.
   const WHY = {move: 'to someone else in the plan', overlap: 'where two or more hold it today and one keeps it', channel: 'to another channel', none: 'in ZIPs no one takes', shared: 'shared, not yet split'};
-  const CAME = {plan: 'by people in the plan in ZIPs taken over', others: 'by anyone else in ZIPs taken over', channel: 'from another channel in ZIPs they keep', overlap: 'by others where two or more hold it today and one keeps it'};
+  const CAME = {plan: 'handed over by people in the plan', outside: 'handed over by people not in the plan', nobody: 'in ZIPs no one holds today', self: 'their own that was not in Current'};       // (self: a wirehouse sale of theirs in a WH ZIP they hold can be regional's today, so not "in ZIPs they did not hold")
   const mm = (n) => `${acct(n * 1e4)}MM`;
   function made(what, of, words) {               // "Lost $3.00MM of ...: $1.00MM to ..., $2.00MM ...", '' when there is nothing: the parts as shown add up to the total as shown, the table's; the first is left as it is, the legend can have it too
     const v = Object.keys(words).map((w) => of[w] / 1e4), cents = v.map(Math.round), sum = (a) => a.reduce((x, y) => x + y, 0), all = Math.round(sum(v));
@@ -185,7 +195,7 @@ function makeSimple(P, E, ui) {
       }
     }
     const note = `Current counts a ZIP held by two people for each.${all ? ' A ZIP can be in several channels, so the Total has no ZIP count.' : ''}${shared || open ? ` In no one's New: ${[shared && `shared, not yet split ${acct(shared)}MM`, open && `open ${acct(open)}MM`].filter(Boolean).join('; ')}.` : ''}`;
-    return `<div class="tscroll"><table class="pdf"><thead>${thead}</thead><tbody>${body}${sum('t', 'Total', T, all ? '<td class="b"></td><td></td>' : zipCells(T))}</tbody></table></div>${NO_SALES || `<p class="notes" style="padding: 0; margin-bottom: -6px">Current, Kept and Lost are the person's own 2025 sales. Gained is what was sold in the ZIPs they take over, or comes to them from another channel, whoever sold it.</p>`}<p class="notes">${note}</p>`;
+    return `<div class="tscroll"><table class="pdf"><thead>${thead}</thead><tbody>${body}${sum('t', 'Total', T, all ? '<td class="b"></td><td></td>' : zipCells(T))}</tbody></table></div>${NO_SALES || `<p class="notes" style="padding: 0; margin-bottom: -6px">Current, Kept and Lost are the person's own 2025 sales. Gained is what those who hold the ZIPs today sold there, and any own not in Current; where no one holds one, all sales there.</p>`}<p class="notes">${note}</p>`;
   }
 
   // The person card: Opportunity and Sales Impact (Opportunity, Sales, ZIPs), Gained from and Lost to (top 6, then "and N more: $X"),

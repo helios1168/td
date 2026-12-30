@@ -582,15 +582,30 @@ def payload(geo, folder, names=None, run_label="", results=None, sales=None, pro
     return data
 
 
+def handed(data, people):
+    """{c, z, d, v}: per channel, ZIP and firm type the own 2025 sales, added up, of those who hold the ZIP in that channel today and are not among `people` (key indices), where they are not 0 (owner, 2026-12-30: "only as a total, with no names"); None when the
+    sales have no firm type.  The simple page has it for the sales that come to a person from people it has no sales of; which of the channels a sale is in today is the engine's to say (`unitIn`)."""
+    if data["sales"].get("d") is None:
+        return None
+    out = collections.Counter()
+    for k, z, d, v in zip(*(data["sales"][c] for c in "kzdv")):
+        if d >= 0 and k not in people:
+            for c, ch in enumerate(CHANNELS):
+                if any(k in data["sets"][h] for f in data["firms"] for h in [data["today"][f][ch][z]] if h >= 0):
+                    out[c, z, d] += v
+    rows = [(*u, dash.num(v)) for u, v in sorted(out.items()) if dash.num(v)]
+    return {c: [r[i] for r in rows] for i, c in enumerate("czdv")}
+
+
 def for_sharing(data):
     """The simple page's data (JSON-ready), from the detailed page's: `simple` set; `inPlan`, the people it can show (owner, 2026-12-24: "we only want to see the shortlisted people and that's it"): the key indices of everyone with a role in any
-    channel under at least one option on the page, of whom it shows those with one under the choices selected (owner, 2026-12-29; plan_simple.js, `people`); nobody else's name, and the 2025 sales by seller (`sales`) of these people only (owner, 2026-12-24: "yes it should show each person's own sales").  No `sold`: nothing there is coloured by company; no `mid`: it has no areas."""
+    channel under at least one option on the page, of whom it shows those with one under the choices selected (owner, 2026-12-29; plan_simple.js, `people`); nobody else's name, and the 2025 sales by seller (`sales`) of these people only (owner, 2026-12-24: "yes it should show each person's own sales"); of the others who hold ZIPs today what they sold there, added up (`handed`).  No `sold`: nothing there is coloured by company; no `mid`: it has no areas."""
     on = [[o for o in g["options"] if "off" not in o] for g in data["groups"]]
     stays = lambda c, s: all(any(o["replace"].get(c) != "all" and s not in o["replace"].get(c, ()) for o in opts) for opts in on)      # a role of the scenario's own assignment that some option of every choice leaves there
     people = {k for k, c, sts in data["base"] if any(stays(c, s) for s in sts)} | {k for opts in on for o in opts for adds in o["add"].values() for k, _ in adds}
-    keys, mine = {data["keys"][k] for k in people}, [r for r in zip(*data["sales"].values()) if r[0] in people]
+    keys, mine = {data["keys"][k] for k in people}, [i for i, k in enumerate(data["sales"]["k"]) if k in people]
     return {**{k: v for k, v in data.items() if k != "mid"}, "simple": True, "inPlan": sorted(people), "names": {k: n for k, n in data.get("names", {}).items() if k in keys},
-            "sales": {c: [r[i] for r in mine] for i, c in enumerate("kzv")}, "sold": ""}
+            "sales": {c: a and [a[i] for i in mine] for c, a in data["sales"].items()}, "handed": handed(data, people), "sold": ""}
 
 
 def build(geo, folder, out_path, names=None, run_label="", results=None, sales=None, products="", made_up=(), zip_sales=None):

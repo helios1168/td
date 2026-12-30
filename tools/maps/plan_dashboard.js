@@ -63,13 +63,16 @@ function makeEngine(P) {
     if (!ownCache.has(k)) { const m = new Map(); for (const [z, v] of SALES.get(k) || []) m.set(z, (m.get(z) || 0) + v); ownCache.set(k, m); }
     return ownCache.get(k);
   }
-  // The simple page's sales follow the ZIP and the firm type, a unit (owner, 2026-12-30: "yes sales should follow the zip x channel").  UNITS: the file has what that needs, the firm type of each seller's sales (P.sales.d, null in a file made before) and all sales by ZIP and firm type (P.zsal)
-  const UNITS = HAS_SALES && !!P.sales.d && !!P.zsal;
+  // The simple page's sales follow the ZIP and the firm type, a unit (owner, 2026-12-30: "yes sales should follow the zip x channel").  UNITS: the file has what that needs, the firm type of each seller's sales (P.sales.d, null in a file made before), all sales by ZIP and firm type (P.zsal)
+  // and what the people who are not in it sold in the ZIPs they hold today (P.handed, added up by channel, ZIP and firm type)
+  const UNITS = HAS_SALES && !!P.sales.d && !!P.zsal && !!P.handed;
   let units = null;
-  function ownUnits(k) {                         // {ZIP -> [the person's own 2025 $ there, per firm type]}; a sale of no known firm type (d -1) is in no unit
+  function ownUnits(k) {                         // {ZIP -> [the person's own 2025 $ there, per firm type]}; k = -1 - ci: of all those of P.handed who hold the ZIP today in channel ci.  A sale of no known firm type (d -1) is in no unit
     if (!units) {
       units = new Map();
-      P.sales.k.forEach((s, i) => { const d = P.sales.d[i], z = P.sales.z[i], m = units.get(s) || units.set(s, new Map()).get(s); if (d >= 0) (m.get(z) || m.set(z, P.dists.map(() => 0)).get(z))[d] += P.sales.v[i]; });
+      const put = (s, z, d, v) => { const m = units.get(s) || units.set(s, new Map()).get(s); if (d >= 0) (m.get(z) || m.set(z, P.dists.map(() => 0)).get(z))[d] += v; };
+      P.sales.k.forEach((s, i) => put(s, P.sales.z[i], P.sales.d[i], P.sales.v[i]));
+      P.handed.c.forEach((c, i) => put(-1 - c, P.handed.z[i], P.handed.d[i], P.handed.v[i]));
     }
     return units.get(k) || new Map();
   }
