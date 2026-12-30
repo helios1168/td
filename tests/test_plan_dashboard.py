@@ -1804,11 +1804,12 @@ def test_a_sellers_row_has_its_firm_type_and_plan_html_shows_what_it_showed_with
         share = pdash.for_sharing(page)
         mine = [i for i, k in enumerate(page["sales"]["k"]) if k in share["inPlan"]]
         assert 1000 < len(mine) < len(page["sales"]["k"]) and share["sales"] == {c: a and [a[i] for i in mine] for c, a in page["sales"].items()} and set(share["sales"]["k"]) <= set(share["inPlan"]), "nobody else's rows"
-    body = f"""(() => {{ const now = E.run({DEFAULTS}), base = E.run({DEFAULTS}, true), out = [P.zips.map((_, z) => E.sellersAt(z)), P.keys.map((_, k) => [...E.ownSales(k)].filter(([, v]) => v))];
+    body = f"""(() => {{ const now = E.run({DEFAULTS}), base = E.run({DEFAULTS}, true), zs = P.keys.map(() => new Set()), out = [[]];
+      P.sales.k.forEach((k, i) => zs[k].add(P.sales.z[i])); zs.forEach((a, k) => {{ for (const z of [...a].sort((x, y) => x - y)) {{ const v = E.salesToday(k, (y) => y === z); if (v) out[0].push([k, z, v]); }} }});       // each person's in each ZIP, where there are any
       for (const s of [-1, P.states.findIndex((x) => x.id === 'CA')]) {{ const at = s < 0 ? null : (z) => P.zst[z] === s; out.push(E.table(now, base, [0, 1, 2], at, 'compare').rows.map((r) => [r.k, r.ci, Math.round(r.sales * 100), Math.round(r.salesPlan * 100)])); }}
       return out; }})()"""
     a, b = (node_engine(body, page=page) for page in (p, old))
-    assert a == b and (a is None or len(a[2]) > 40 and a[0][zix[free[1]]] == [] and a[0][zix[none[0]]] == [[r47, 42.5]]), "plan.html's sales figures"
+    assert a == b and (a is None or len(a[1]) > 40 and len(a[0]) > 1000 and [r for r in a[0] if r[1] in (zix[free[1]], zix[none[0]])] == [[r47, zix[none[0]], 42.5]]), "plan.html's sales figures"
 
 
 def test_the_sales_switch_colours_the_same_on_every_tab_has_a_legend_and_is_off_with_no_sales():

@@ -591,7 +591,7 @@ def test_sales_follow_the_unit_by_hand():
     lost, gain = ([dict(zip(c[f], mm(c[f].values()))) for c in (nat, wh, reg)] for f in ("lost", "gain"))
     assert lost == [dict(move=0, overlap=0, channel=0, none=0, shared=0)] * 2 + [dict(move=12, overlap=3, channel=4.5, none=1, shared=0)], lost
     assert gain == [dict(plan=0, outside=0, nobody=1, self=0), dict(plan=4.75, outside=0.75, nobody=2.5, self=1.25), dict(plan=16, outside=6.5, nobody=6, self=1)], gain
-    r1, r2, r3, r4, new1 = 0, 1, 2, 3, 5                        # by ZIP: whose it is in New and what is theirs there, of it from people not in the file, and where no one holds it
+    r1, r2, r3, r4, new1 = 0, 1, 2, 3, 4                        # by ZIP: whose it is in New and what is theirs there, of it from people not in the file, and where no one holds it
     came = lambda c: {int(z): [k, *mm(v)] for z, (k, *v) in c["came"].items() if k >= 0 and any(v)}
     assert came(nat) == {0: [r1, 15, 0, 0], 12: [r1, 1, 0, 1]} and came(wh) == {0: [r3, 3, 0, 0], 5: [r3, 0.5, 0, 0], 6: [r3, 2.25, 0, 0], 7: [r3, 1, 0, 0], 8: [new1, 2.5, 0, 2.5], 12: [r3, 1, 0.75, 0]}, (nat["came"], wh["came"])
     assert came(reg) == {0: [r2, 4, 0, 0], 1: [r2, 5.5, 2.5, 0], 2: [r4, 5, 0, 0], 3: [r4, 6, 0, 6], 4: [r4, 5, 0, 0], 9: [r2, -0.5, 0, 0], 10: [r4, 5, 0, 0], 11: [r2, 3, 0, 0], 12: [r4, 5, 4, 0]}, reg["came"]
@@ -845,6 +845,12 @@ def pages():
     pages.folder = tempfile.TemporaryDirectory()                # (kept until the process ends)
     path = pdash.build(page_.geo_(), RUN, os.path.join(pages.folder.name, "plan.html"), names, "run_2026-12-08", None, sales, "excluding FIXED", ["2025 sales"], rows)
     return path, os.path.join(pages.folder.name, "wifi_scenarios.html"), names, rows
+
+
+@functools.lru_cache(maxsize=None)
+def everybody():
+    """plan.html's data of `pages`, everybody's sales and holdings, its people numbered as in wifi_scenarios.html's: what the second calculations are made from."""
+    return page_.plan_first(page_.page_data(pages()[0]))
 
 
 def test_one_build_makes_the_two_files_of_the_same_data():
@@ -1137,7 +1143,7 @@ def test_the_hover_text_on_all_is_a_line_a_channel_and_the_dollars_of_all_channe
         return
     _, path, names, _ = got
     P = page_.page_data(path)
-    now = sales_maps(page_.page_data(got[0]), {})[1]
+    now = sales_maps(everybody(), {})[1]
     own, opens = node_simple("(() => { const E = makeEngine(P), r = E.run(E.defaults()); return [r.own.map((a) => [...a]), r.own.map((a, ci) => [...a].map((o, z) => E.isOpen(r, ci, z)))]; })()", P)
     has = lambda z, ci: names.get(P["keys"][own[ci][z]], P["keys"][own[ci][z]]).replace("Ann ", "") if own[ci][z] >= 0 else "shared, not yet split" if own[ci][z] == -3 else "open" if opens[ci][z] else ""
     word, lines = {"NATIONAL": "National", "WH": "WH", "REGIONAL": "Regional"}, lambda f, z: [f"{word[c]}: {t}" for ci, c in enumerate(P["channels"]) for t in [f(z, ci, c)] if t]
@@ -1168,7 +1174,7 @@ def test_a_white_zip_on_all_with_a_holder_today_or_sales_has_its_hover_text():
     at = page_.in_chromium(path, *[s for h, pt in views for s in (f"--hash={h}", f"--dump=window.planTest.at({pt})")])
     tips = page_.in_chromium(path, *[s for (h, _), (x, y) in zip(views, at) for s in (f"--hash={h}", f"--mouse={round(x)},{round(y)}", "--dump=(() => { const t = document.querySelector('#tip'); return [t.hidden ? null : t.innerHTML, window.planTest.col()[0][%d], window.planTest.col()[0][%d]]; })()" % (a, b))])
     assert all(t[1] is None and t[2] is None for t in tips) and tips[2][0] is tips[3][0] is None, tips
-    assert tips[0][0].startswith("<h3>ZIP 14878, New York</h3>") and f"<p>Regional: {held_by(P, names, a, 'REGIONAL', sales_maps(page_.page_data(got[0]), {})[1])}</p>" in tips[0][0] and tips[0][0].endswith("In Current, all channels: opportunity $0, all sellers' 2025 sales here $276K</p>".replace("$276K", money(276153))), tips[0]
+    assert tips[0][0].startswith("<h3>ZIP 14878, New York</h3>") and f"<p>Regional: {held_by(P, names, a, 'REGIONAL', sales_maps(everybody(), {})[1])}</p>" in tips[0][0] and tips[0][0].endswith("In Current, all channels: opportunity $0, all sellers' 2025 sales here $276K</p>".replace("$276K", money(276153))), tips[0]
     assert tips[1][0].startswith("<h3>ZIP 14878, New York</h3>") and "In New, all channels: opportunity $0, all sellers' 2025 sales here " + money(276153) in tips[1][0], tips[1]
 
 
@@ -1210,14 +1216,14 @@ def test_current_shows_both_companies_on_one_map_or_one_of_them():
     assert all(v["cmp"] == seen[3 * (i // 3)]["cmp"] for i, v in enumerate(seen)) and len({v["cmp"] for v in seen}) == 3
     ours = people(P, {"g": "G2"})                                # (with R36: no ZIP has three of them under the suggested choices)
     zs = [next(z for z in range(P["nShape"]) if len(at("REGIONAL", "both", z)) == n and held_by(P, names, z, "REGIONAL")) for n in (1, 2, 3, 0)]
-    says = [(h, own, c) for c in ({"g": "G2"}, {}) for now in [sales_maps(page_.page_data(got[0]), c)[1]] for h, own in (("mode=today", now), ("mode=today&firm=EQH", now), ("", None))]
+    says = [(h, own, c) for c in ({"g": "G2"}, {}) for now in [sales_maps(everybody(), c)[1]] for h, own in (("mode=today", now), ("mode=today&firm=EQH", now), ("", None))]
     for (_, own, c), tips in zip(says, page_.in_chromium(path, *[s for h, _, c in says for s in ("--hash=tab=REGIONAL&" + "&".join([h, *(f"{g}={o}" for g, o in c.items())]), "--dump=%s.map((z) => window.planTest.tip(z))" % json.dumps(zs))])):
         assert [re.search("<p>Current: (.*?)</p>", t).group(1) for t in tips] == [held_by(P, names, z, "REGIONAL", own, c) for z in zs] and tips[3].count("no one in the plan") == 1 and "(CRBG)" in tips[2] and "(EQH)" in tips[2], tips
 
 
 def test_the_file_to_share_has_no_one_elses_name_and_no_screen_of_it_names_or_finds_them():
     """The built files, with a made-up name for everybody: wifi_scenarios.html does not contain the name of anyone outside the set, in its data or anywhere in it, and has everyone's of the set; plan.html has them all.  Find offers those of the set with a role under the choices and does
-    not find anyone outside it by name or key, a link to another person opens no one, and no text of the page has their key, on any tab, with a card open or not."""
+    not find anyone outside it by name or key, a link to another person opens no one, and no text of the page has their key, or a stand-in's (OTHER-1), on any tab, with a card open or not."""
     got = pages()
     if got is None:
         return
@@ -1232,7 +1238,7 @@ def test_the_file_to_share_has_no_one_elses_name_and_no_screen_of_it_names_or_fi
     find = [s for q in ("Qr44z", "R44", "Ann Qr13z", "R137") for s in ("--hash=mode=today&tab=REGIONAL", page_.FIND(q), said)]
     scan = """--dump=(() => { const out = {}; for (const tab of ['NATIONAL', 'WH', 'REGIONAL', 'ALL']) for (const mode of ['today', 'plan']) for (const more of ['', '&firm=EQH', '&sel=R1', '&sel=R47', '&sel=R85', '&sel=R131', '&area=NY', '&by=sales', '&chg=1', '&chg=1&by=sales']) {
       location.hash = `tab=${tab}&mode=${mode}${more}`; window.dispatchEvent(new Event('hashchange')); document.querySelector('[data-notes]').click(); let t = document.body.innerText + ' ' + (document.body.dataset.labs || ''); document.querySelector('#notes').close();
-      for (let z = 0; z < 33000; z += 150) t += ' ' + window.planTest.tip(z); for (const k of t.match(/\\bR\\d+\\b|\\bQr\\d+z\\b/g)) out[k] = location.hash; } return out; })()"""
+      for (let z = 0; z < 33000; z += 150) t += ' ' + window.planTest.tip(z); for (const k of t.match(/\\bR\\d+\\b|\\bQr\\d+z\\b|\\bOTHER-\\d+/g)) out[k] = location.hash; } return out; })()"""
     seen, *found, link = page_.in_chromium(simple, scan, *find, "--hash=tab=REGIONAL&mode=today&sel=R44", said)
     for f in found:
         assert f["hash"] == "#tab=REGIONAL&mode=today" and f["said"].startswith("Nothing matches"), f
@@ -1265,11 +1271,11 @@ def test_who_is_named_and_coloured_follows_the_choices():
     views = [(i, t, m, by) for i in range(len(sets)) for t in (*CH, "ALL") for m in ("mode=today", "mode=plan", "chg=1&area=NY NJ PA") for by in ("", "&by=sales") if t != "ALL" or "chg" not in m]
     hashes = [f"tab={t}&{m}{by}" + "".join(f"&{g}={o}" for g, o in sets[i].items()) for i, t, m, by in views]
     look = """(h) => { const html = (s) => document.querySelector(s).innerHTML, palette = %s;
-      return [[...new Set([html('#cmp'), html('#legend'), document.body.dataset.labs, ...%s.map((z) => window.planTest.tip(z))].join(' ').match(/\\bR\\d+\\b|\\bQr\\d+z\\b|\\bNEW-\\w+/g))], [...document.querySelectorAll('#find-list option')].map((o) => o.value),
+      return [[...new Set([html('#cmp'), html('#legend'), document.body.dataset.labs, ...%s.map((z) => window.planTest.tip(z))].join(' ').match(/\\bR\\d+\\b|\\bQr\\d+z\\b|\\bNEW-\\w+|\\bOTHER-\\d+/g))], [...document.querySelectorAll('#find-list option')].map((o) => o.value),
         /today(?!.*sales)/.test(h) && !/ALL/.test(h) ? window.planTest.col()[0].map((c) => c ? palette.indexOf(c).toString(36) : '-').join('') : '']; }""" % (json.dumps(palette), json.dumps(zs))
     seen = each_in_chromium(got[1], hashes, look)
     key = lambda n: n.replace("Qr", "R").replace("z", "")
-    new, elsewhere = sales_maps(page_.page_data(got[0]), {"g": "G2"})[2], 0
+    new, elsewhere = sales_maps(everybody(), {"g": "G2"})[2], 0
     for (i, t, m, by), (names, listed, col) in zip(views, seen):
         plan = people(P, sets[i])
         ours = {P["keys"][k] for k in plan}
@@ -1312,7 +1318,7 @@ def test_by_sales_the_map_the_legend_and_the_table_have_the_same_sales_in_curren
     got = pages()
     if got is None:
         return
-    P, full = page_.page_data(got[1]), page_.page_data(got[0])
+    P, full = page_.page_data(got[1]), everybody()
     CH, palette = P["channels"], [*pdash.PLAN_COLOURS, DARK, ORANGE, GREY]
     sets = [{}, *({g["id"]: o["id"]} for g in P["groups"] for o in g["options"] if "off" not in o and o["id"] != g["default"])]
     views = [(i, t, m, "both", a) for i in range(len(sets)) for t in CH for m in ("today", "plan", "chg") for a in ("", "CA")]
@@ -1392,7 +1398,7 @@ def test_by_sales_a_persons_label_is_on_their_own_colour_and_never_on_a_dark_or_
     import shapely
     _, path, _, _ = got
     P = page_.page_data(path)
-    _, now, new = sales_maps(page_.page_data(got[0]), {})
+    _, now, new = sales_maps(everybody(), {})
     views = [("REGIONAL", "today", "CA"), ("REGIONAL", "plan", "CA"), ("NATIONAL", "today", "CA"), ("REGIONAL", "today", "")]
     seen = page_.in_chromium(path, *[s for t, m, a in views for s in ("--hash=" + "&".join([f"tab={t}&by=sales", *(["mode=today"] if m == "today" else []), *([f"area={a}"] if a else [])]), "--dump=window.planTest.labels()[0]")])
     drawn = pdash.display_shapes.load()["zips"]
@@ -1451,7 +1457,7 @@ def test_the_sales_switch_and_what_the_hover_text_says_in_sales_and_in_current()
     _, path, names, _ = got
     P = page_.page_data(path)
     d = "--dump=({grey: [...document.querySelectorAll('#by button')].every((b) => b.disabled), shown: document.querySelector('#by').getClientRects().length > 0, col: [...new Set(window.planTest.col()[0])], hash: location.hash, legend: document.querySelector('#legend').textContent})"
-    _, sold, new = sales_maps(page_.page_data(got[0]), {})
+    _, sold, new = sales_maps(everybody(), {})
     name, CH, ours = lambda k: names.get(P["keys"][k], P["keys"][k]).replace("Ann ", ""), P["channels"], people(P)
     sellers = lambda z, cs: sorted((-v, CH.index(c), k, h) for c in cs for k, (v, h) in sold[c].get(z, {}).items() if cents(v) > 0)
     asked = []
@@ -1497,7 +1503,7 @@ def test_with_a_person_selected_the_hover_text_and_a_click_are_the_territorys_wi
         return
     _, path, names, _ = got
     P = page_.page_data(path)
-    _, own, new = sales_maps(page_.page_data(got[0]), {})
+    _, own, new = sales_maps(everybody(), {})
     sold, name = own["NATIONAL"], lambda k: names[P["keys"][k]].replace("Ann ", "")
     z, one, other = next((z, one, *by.keys() - {one}) for z, by in sorted(sold.items()) if z < P["nShape"] and len(by) == 2 and all(cents(v) > 0 for v, _ in by.values()) and held_by(P, names, z, "NATIONAL").count("(") == 1 for one in [new["NATIONAL"].get(z, [None])[0]] if by.get(one, [0, 0])[1])
     key, one, other, state = P["keys"][one], name(one), name(other), P["states"][P["zst"][z]]["id"]
@@ -1608,7 +1614,7 @@ def test_changes_has_every_zip_in_its_new_owners_colour_and_every_edge_of_a_tran
     bare = ("", "&by=sales", "&mode=today", "&chg=1&sel=R161", "&chg=1&by=sales&sel=R161")
     seen = page_.in_chromium(got[1], *[s for t, a, c, by in views for s in ("--hash=" + "&".join([f"tab={t}&area={a}&chg=1{by}", *(f"{g}={o}" for g, o in c.items())]), lines)], *[s for h in bare for s in (f"--hash=tab=REGIONAL&area=NY NJ PA{h}", lines)], "--hash=tab=REGIONAL&chg=1", page_.CLICK("#tabs [data-go='tab=ALL']"), lines)
     owns = node_simple("(() => { const E = makeEngine(P); return %s.map(([c, ci]) => [...E.run({...E.defaults(), ...c}).own[ci]]); })()" % json.dumps([[c, P["channels"].index(t)] for t, _, c, _ in views]), P)
-    shapes, full = pdash.display_shapes.load()["zips"], page_.page_data(got[0])
+    shapes, full = pdash.display_shapes.load()["zips"], everybody()
 
     @functools.lru_cache(maxsize=None)
     def sides(z):                                               # every step (from, to) round a ZIP's shape, the ZIP on its right
@@ -1766,7 +1772,7 @@ def test_the_hover_text_of_changes_has_who_has_the_zip_and_who_gets_it_in_one_bo
         return
     _, path, names, _ = got
     P = page_.page_data(path)
-    full, name = page_.page_data(got[0]), lambda k: names.get(P["keys"][k], P["keys"][k]).replace("Ann ", "")
+    full, name = everybody(), lambda k: names.get(P["keys"][k], P["keys"][k]).replace("Ann ", "")
     cases = [(c, t) for c in ({}, {"ca": "C"}) for t in P["channels"]]
     news = [sales_maps(full, c)[2] for c in ({}, {"ca": "C"})]
     kind_of = lambda r: (cents(r[3]) != 0, cents(r[4]) != 0, sum(cents(v) != 0 for v, _ in r[2].values()) > 3, any(cents(a) and cents(a) != cents(v) for v, a in r[2].values()), r[0] if r[0] in ("shared", "open", None) else cents(r[1]) > 0, any(cents(v) < 0 for v, _ in r[2].values()))
