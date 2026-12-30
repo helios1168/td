@@ -776,7 +776,7 @@ def test_only_the_two_pages_are_written_names_and_sales_only_when_given():
         bare = open(path, encoding="utf-8").read()
         assert not any(n in bare for n in NAMES.values()) and '"names":{}' in bare
         bare_data = json.loads(re.search(r'<script type="application/json" id="data">(.*?)</script>', bare, re.S).group(1))
-        assert bare_data["sales"] == {"k": [], "z": [], "v": []} and bare_data["salesOff"] == 0 and bare_data["salesNoKey"] == 0, "no sales given, none on the page"
+        assert bare_data["sales"] == {"k": [], "z": [], "d": [], "v": []} and bare_data["salesOff"] == 0 and bare_data["salesNoKey"] == 0, "no sales given, none on the page"
     sales = made_up_sales()
     with built(NAMES, sales) as (d, path):
         assert sorted(os.listdir(d)) == ["plan.html", "wifi_scenarios.html"], os.listdir(d)
@@ -786,10 +786,10 @@ def test_only_the_two_pages_are_written_names_and_sales_only_when_given():
     data = json.loads(re.search(r'<script type="application/json" id="data">(.*?)</script>', page, re.S).group(1))
     assert data["names"] == NAMES and len(data["sales"]["k"]) > 1000 and data["sales"]["k"] and len(data["sales"]["k"]) == len(data["sales"]["z"]) == len(data["sales"]["v"]), "the made-up sales are in the page's data"
     keys, zips = set(data["keys"]), set(data["zips"])
-    kept = sum(v for k, z, v in sales if k in keys and z in zips)
+    kept = sum(v for k, z, _, v in sales if k in keys and z in zips)
     gone = sum(o["sales"] for o in data["offMap"])
-    assert gone == sum(v for k, z, v in sales if k and off(z)) > 0
-    assert abs(sum(data["sales"]["v"]) - kept) < 1.0 and abs(data["salesOff"] + sum(data["sales"]["v"]) + data["salesNoKey"] + gone - sum(v for _, _, v in sales)) < 1.0, "every sale is on a row, off the page, with no key, or Hawaii's or Alaska's"
+    assert round(gone, 2) == round(sum(v for k, z, _, v in sales if k and off(z)), 2) > 0
+    assert abs(sum(data["sales"]["v"]) - kept) < 1.0 and abs(data["salesOff"] + sum(data["sales"]["v"]) + data["salesNoKey"] + gone - sum(v for *_, v in sales)) < 1.0, "every sale is on a row, off the page, with no key, or Hawaii's or Alaska's"
     assert size < dash.MAX_BYTES, size / 2 ** 20
     lib = re.search(r'<script type="module">\n(/\*\*\n\* MapLibre GL JS\n.*?)</script>', page, re.S).group(1)
     licence = re.search(r'<script type="text/plain" id="licence">(.*?)</script>', page, re.S).group(1)
@@ -869,7 +869,7 @@ def test_the_page_opens_in_chromium_shows_the_plan_and_asks_for_nothing_online()
 
 def fake_dashboard(path, products="excluding FIXED", made_up=(), sales=None):
     """The parts of a finished run's dashboard.html that plan.html's build reads: names, the run label (page_data's other fields are for dashboard.py)."""
-    data = {"keys": ["R47", "R11"], "zips": ["90001", "96813"], "sales": sales or {"k": [], "z": [], "v": []}, "salesNoKey": 9 if sales else 0, "names": NAMES, "run": "run_2026-12-08", "products": products, "madeUp": list(made_up)}
+    data = {"keys": ["R47", "R11"], "zips": ["90001", "96813"], "dists": ["FI", "WH"], "sales": sales or {"k": [], "z": [], "v": []}, "salesNoKey": 9 if sales else 0, "names": NAMES, "run": "run_2026-12-08", "products": products, "madeUp": list(made_up)}
     with open(path, "w", encoding="utf-8") as f:
         f.write(f'<html><script type="application/json" id="data">{json.dumps(data)}</script></html>')
 
@@ -1753,6 +1753,54 @@ def test_the_sales_colours_classes_are_every_keyed_sellers_company_by_zip():
             assert sum(n) == zips and near(usd, chan, 0.01), (n, zips, usd, chan)
 
 
+def test_a_sellers_row_has_its_firm_type_and_plan_html_shows_what_it_showed_without():
+    """`sales` {k, z, d, v} (2026-12-30: "sales should follow the zip x channel"), MADE UP on the owner's run, with a blank and two unknown firm types, three that cancel out and one in a ZIP with no state for its sales put in.  To the
+    cent: one entry per seller, ZIP and firm type; the entries, the sellers with no row and the ones with no key together are `zsal` in every ZIP and firm type, so no one's own is ever over the ZIP's; what zsal has in no channel is d -1.
+    With the same sales as one row a seller and ZIP (a dashboard.html made before) d is null, all else in the page's data is the same, and the engine gives plan.html the same figures.  The file to share has the rows of its people only."""
+    if not have_run():
+        return
+    cent, made, p0 = lambda v: round(v * 100), made_up_sales(), core()
+    known = [z for z, s in zip(p0["zips"], p0["zst"]) if s >= 0]
+    stateless = pdash.core(RUN, STATES, zip_sales=[(z, "FI", 1) for z in known])
+    none = [z for z, s, v in zip(stateless["zips"], stateless["zst"], stateless["zsal"]["u"][pdash.DISTS.index("FI")]) if s >= 0 and not v]          # a state on the page, none for their sales
+    free = sorted(set(known) - {r[1] for r in made} - set(none))[:3]
+    assert len(none) == stateless["zsal"]["noState"] == 9 and len(free) == 3, (none, free)
+    rows = made + [("R47", free[0], "", 10.25), ("R47", free[0], "OTHER", 5), ("R47", free[0], "UNMAPPED", 1), ("R47", free[0], "FI", 2), ("R47", none[0], "FI", 40), ("R47", none[0], "WH", 2.5),
+                   ("R47", free[1], "WH", 100.1), ("R47", free[1], "FI", 0.2), ("R47", free[1], "WELLS FI", -100.3), ("R172", free[2], "WH", 900), ("", free[2], "WH", 8)]
+    plain = collections.Counter()
+    for k, z, _, v in rows:
+        plain[k, z] += cent(v)
+    by_zip = sm.by_zip(rows)
+    p, old = (pdash.core(RUN, STATES, sales=s, zip_sales=by_zip) for s in (rows, [(*u, v / 100) for u, v in plain.items()]))
+    s, zix = p["sales"], {z: i for i, z in enumerate(p["zips"])}
+    got = {(k, z, d): cent(v) for k, z, d, v in zip(s["k"], s["z"], s["d"], s["v"], strict=True)}
+    assert len(got) == len(s["k"]) and set(s["d"]) == {-1, 0, 1, 2, 3, 4}, "one entry per seller, ZIP and firm type"
+    r47 = p["keys"].index("R47")
+    assert {u[1:]: v for u, v in got.items() if u[0] == r47 and p["zips"][u[1]] in (free[0], none[0])} == {(zix[free[0]], -1): 1625, (zix[free[0]], 4): 200, (zix[none[0]], -1): 4250}
+    left, own, zsal = collections.Counter(), collections.Counter(), {(i, d): cent(v) for d, a in enumerate(p["zsal"]["u"]) for i, v in enumerate(a) if v}
+    for k, z, d, v in rows:
+        if d in pdash.DISTS and not off(z) and z not in none and not (k in p["keys"] and p["zst"][zix[z]] >= 0):
+            left[zix[z], pdash.DISTS.index(d)] += cent(v)
+    for (_, z, d), v in got.items():
+        if d >= 0:
+            own[z, d] += v
+    assert {u: v for u in own.keys() | left.keys() if (v := own[u] + left[u])} == zsal and sum(own.values()) > 0.9 * sum(zsal.values()) > 0, "by ZIP and firm type"
+    seller = collections.Counter()
+    for (k, z, _), v in got.items():
+        seller[k, z] += v
+    assert old["sales"]["d"] is None and {u: v for u, v in seller.items() if v} == {(k, z): cent(v) for k, z, v in zip(old["sales"]["k"], old["sales"]["z"], old["sales"]["v"]) if v}, "by seller and ZIP"
+    assert {k: v for k, v in p.items() if k != "sales"} == {k: v for k, v in old.items() if k != "sales"} and p["sold"][zix[free[1]]] == "0", [k for k in p if k != "sales" and p[k] != old[k]]
+    for page in (p, old):
+        share = pdash.for_sharing(page)
+        mine = [i for i, k in enumerate(page["sales"]["k"]) if k in share["inPlan"]]
+        assert 1000 < len(mine) < len(page["sales"]["k"]) and share["sales"] == {c: a and [a[i] for i in mine] for c, a in page["sales"].items()} and set(share["sales"]["k"]) <= set(share["inPlan"]), "nobody else's rows"
+    body = f"""(() => {{ const now = E.run({DEFAULTS}), base = E.run({DEFAULTS}, true), out = [P.zips.map((_, z) => E.sellersAt(z)), P.keys.map((_, k) => [...E.ownSales(k)].filter(([, v]) => v))];
+      for (const s of [-1, P.states.findIndex((x) => x.id === 'CA')]) {{ const at = s < 0 ? null : (z) => P.zst[z] === s; out.push(E.table(now, base, [0, 1, 2], at, 'compare').rows.map((r) => [r.k, r.ci, Math.round(r.sales * 100), Math.round(r.salesPlan * 100)])); }}
+      return out; }})()"""
+    a, b = (node_engine(body, page=page) for page in (p, old))
+    assert a == b and (a is None or len(a[2]) > 40 and a[0][zix[free[1]]] == [] and a[0][zix[none[0]]] == [[r47, 42.5]]), "plan.html's sales figures"
+
+
 def test_the_sales_switch_colours_the_same_on_every_tab_has_a_legend_and_is_off_with_no_sales():
     """In Chromium: Sales is one switch over the map, in the hash, and every ZIP drawn has its class's colour, the same on every tab and in Today, Plan and both maps of Compare; the legend has the ZIPs and the tab's $
     of each class in the area (the engine's), says the sales have no channel and the $ with no seller; a class of unknown sellers is there only with one; the hover text says the ZIP's class; a selection dims what it
@@ -2102,8 +2150,7 @@ def test_a_floating_labels_text_is_the_hover_tooltips_block_and_its_numbers_tie_
     (two or more hold it) or shared, not yet split; a cluster below $2MM has no label."""
     if not have_run():
         return
-    sales = [(k, z, v) for k, z, v in made_up_sales()]
-    page = pdash.core(RUN, STATES, sales=sales)
+    page = pdash.core(RUN, STATES, sales=made_up_sales())
     body = f"""(() => {{ const centre = (z) => [(z % 400) * 0.02, Math.floor(z / 400) * 0.02], now = E.run({DEFAULTS}), base = E.run({DEFAULTS}, true), out = [];
       const sold = new Map(); P.sales.k.forEach((k, i) => sold.set(k + '|' + P.sales.z[i], (sold.get(k + '|' + P.sales.z[i]) || 0) + P.sales.v[i]));
       for (const ci of [0, 1, 2]) for (const c of E.areas(now, base, ci, centre)) {{
@@ -2654,15 +2701,18 @@ def page_json(path):
 
 
 def test_a_rebuild_keeps_the_source_pages_made_up_list_and_products():
-    """`--rebuild` reads the dashboard.html's `madeUp` and `products` and the plan page carries them (it dropped both): made-up sales stay made-up, an all-products run says so."""
+    """`--rebuild` reads the dashboard.html's `madeUp` and `products` and the plan page carries them (it dropped both): made-up sales stay made-up, an all-products run says so.
+    And the firm type of each sale; of a dashboard.html made before 2026-12-30, which has none, d is null in both pages."""
     if not have_geo():
         return
-    for products, made_up in (("all products", []), ("excluding FIXED", ["today's territories", "2025 sales"])):
+    for products, made_up, d in (("all products", [], {}), ("excluding FIXED", ["today's territories", "2025 sales"], {"d": [1, 0]})):
         with tempfile.TemporaryDirectory() as tmp:
             for f in ("gap_cell.csv", "gap_person.csv", "territory_today.csv"):
                 os.symlink(os.path.join(RUN, f), os.path.join(tmp, f))
-            fake_dashboard(os.path.join(tmp, "dashboard.html"), products, made_up, {"k": [0, 1], "z": [0, 1], "v": [12, 3]})
+            fake_dashboard(os.path.join(tmp, "dashboard.html"), products, made_up, {"k": [0, 1], "z": [0, 1], "v": [12, 3], **d})
             data = page_json(pdash.rebuild(tmp, geo_()))
+            both = [p["sales"] for p in (data, page_json(os.path.join(tmp, "wifi_scenarios.html")))]
+        assert all((s["d"], s["v"]) == ([data["dists"].index("WH")] if d else None, [12]) for s in both), both
         assert data["products"] == products and data["madeUp"] == made_up, (data["products"], data["madeUp"])
         assert data["sold"][data["zips"].index("90001")] == "1" and data["sold"].count("0") == len(data["zips"]) - 1 and [o["sales"] for o in data["offMap"]] == [3, 0, 0] and data["salesNoKey"] == 9, "the Sales colours from the source page's sales, no Snowflake"
 

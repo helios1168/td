@@ -723,7 +723,7 @@ def test_the_sales_query_is_04s_rows_keyed_as_08_and_the_today_fetch_is_keys_and
                                   ("EQH", "R2", None, None, "00503", None, "FI")] if "td_map_piece" in sql else [("CRBG", "00501", "NY", "WH", 5), ("EQH", "00502", None, "", None)])
             return Cu()
     conn = C([])
-    assert sm.fetch_sales(conn, sql04, ("FIXED",)) == ([("R1", "00501", 12.5), ("", "00501", 3.0), ("R2", "00502", 0.0)],
+    assert sm.fetch_sales(conn, sql04, ("FIXED",)) == ([("R1", "00501", "FI", 10.0), ("R1", "00501", "WH", 2.5), ("", "00501", "", 3.0), ("R2", "00502", "FI", 0.0)],
                                                         [("00501", "", 3.0), ("00501", "FI", 10.0), ("00501", "WH", 2.5)]) and conn.queries == [sm.sales_sql(sql04, ("FIXED",))]
     got = sm.fetch_today(conn, "S1")
     assert got["today"] == (sm.TODAY_COLS, [("S1", "CRBG", "R1", "Y", "WIFI", "00501", "NY", "WH"), ("S1", "EQH", "NO KEY", "Y", "INVALID", "00502", "", "FI"),
@@ -762,7 +762,8 @@ def _duckdb_sales_rows(sql):
 
 def test_the_sales_sql_in_duckdb_splits_firm_types_and_adds_up_to_the_same_sales():
     """Hand rows in DuckDB: a seller with two firm types in one ZIP (R10 00501 WH and FI), a blank and a ' wh ' NEW_DIST,
-    a seller with no key, FIXED left out, IFA left out; sales identical to the old query's and zip_sales summing to sales to the cent."""
+    a seller with no key, FIXED left out, IFA left out; sales keep the firm type, are the old query's once it is added up, and zip_sales are
+    theirs by ZIP and firm type to the cent, also when the amounts are finer than a cent."""
     with open(sm.SQL04, encoding="utf-8") as f:
         sql04 = f.read()
     new = sm.sales_sql(sql04, ("FIXED",))
@@ -791,9 +792,15 @@ def test_the_sales_sql_in_duckdb_splits_firm_types_and_adds_up_to_the_same_sales
         def cursor(self):
             return C(("HOLDER", "ZIP_CODE", "NEW_DIST", "AMT"), got)
     sales, zip_sales = sm.fetch_sales(One(), sql04, ("FIXED",))
-    assert sorted(sales) == old_rows, sorted(sales)                       # sales is the old query's rows, firm types added up
+    assert sorted(sales) == sorted(want), sorted(sales)                   # one row per seller, ZIP and firm type
+    by = collections.Counter()
+    for h, z, _, v in sales:
+        by[h, z] += v
+    assert sorted((*u, v) for u, v in by.items()) == old_rows, by         # the firm types added up are the old query's rows
     assert zip_sales == [("00501", "", 3.0), ("00501", "FI", 105.5), ("00501", "WH", 105.0), ("00502", "", 62.0), ("00503", "FI", 22.0)], zip_sales
     assert round(sum(v for *_, v in zip_sales), 2) == round(sum(v for *_, v in sales), 2) == 297.5       # zero sums dropped: 00502 WH 10 - 10
+    got = [("R10", "00501", "FI", "10.004"), ("R20", "00501", "FI", "10.004"), ("R20", "00501", "WH", "-0.004")]
+    assert sm.fetch_sales(One(), sql04, ("FIXED",)) == ([("R10", "00501", "FI", 10.0), ("R20", "00501", "FI", 10.0), ("R20", "00501", "WH", 0.0)], [("00501", "FI", 20.0)])      # not 20.01
 
 
 def test_07_failing_must_be_zero_rows_refuse_the_gap_output_and_name_the_items():
@@ -971,6 +978,7 @@ def test_main_writes_the_four_csvs_and_the_gaps_pdf_and_skips_when_07_is_missing
         sale = str(int(SALE))
         assert sale in run.texts["dashboard.html"] and not any(sale in text for f, text in run.texts.items() if f.endswith(".csv")), [f for f, x in run.texts.items() if sale in x]
         assert '"zipSales":{' in run.texts["dashboard.html"]                  # the same sales by ZIP and firm type are in the page only
+        assert re.search(r'"sales":\{"k":\[[\d,]+\],"z":\[[\d,]+\],"d":\[\d', run.texts["dashboard.html"])                  # and each seller's row has its firm type
         assert pdfs == {"maps.pdf": 12 + 11} and "safe to send to an agent" in out, (pdfs, out)
         assert out.count("08_seat_fit.sql is not in this checkout") == 1 and "seat_fit" not in out.replace("08_seat_fit.sql", "")   # no 08: no seat file, a page saying so
         assert csvs["gap_cell.csv"] == 1 + len(fake_cells()) and csvs["gap_summary.csv"] == 1 + len(GOOD)

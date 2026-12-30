@@ -86,6 +86,9 @@ SALES = [("R1", "90001", SALE), ("R1", "91001", 5000.0), ("R2", "90002", 250.4),
 # The same sales by ZIP and firm type (NEW_DIST): R1's 90001 sale in two firm types, the keyless 7 under a blank firm type; sums to SALES.
 ZIP_SALES = [("90001", "FI", SALE - 1000.0), ("90001", "WH", 1000.0), ("90001", "", 7.0), ("91001", "FI", 5000.0), ("90002", "FI", 250.4),
              ("90002", "WH", 0.25), ("92001", "WH", 300.0), ("93001", "FI", -20.0), ("99999", "FI", 40.0)]
+# And with the seller and the firm type both, as fetch_sales gives them: added up they are SALES and ZIP_SALES.
+TYPED = [("R1", "90001", "FI", SALE - 1000.0), ("R1", "90001", "WH", 1000.0), ("R1", "91001", "FI", 5000.0), ("R2", "90002", "FI", 250.4), ("R7", "92001", "WH", 300.0),
+         ("R6", "93001", "FI", -20.0), ("R6", "99999", "FI", 40.0), ("R4", "91001", "FI", 0.0), ("R3", "90002", "WH", 0.25), ("", "90001", "", 7.0)]
 
 
 def fake_geo():
@@ -375,7 +378,36 @@ def test_the_sales_are_in_the_page_and_in_no_csv():
         assert p["zipSales"]["zip"] and round(sum(p["zipSales"]["usd"]), 2) == round(sum(v for *_, v in SALES), 2)     # keyless included, ties to SALES
         assert set(dash.read_dev(d)["S1"]) == set(dash.KINDS)                                        # a run folder read back has no sales: dev makes them up
     with built(sales=None) as (text, p, _):
-        assert p["sales"] == {"k": [], "z": [], "v": []} and "zipSales" not in p and str(int(SALE)) not in text
+        assert p["sales"] == {"k": [], "z": [], "d": [], "v": []} and "zipSales" not in p and str(int(SALE)) not in text
+
+
+def test_a_sellers_row_has_its_firm_type_and_the_page_shows_what_it_showed_without():
+    """The rows by seller, ZIP and firm type, added up over the firm types and over the sellers, are SALES and ZIP_SALES to the cent, and come back from the page as they went in (page_data), a blank firm type too (-1).
+    The rest of the page is the same as with one row a seller and ZIP, and so is all of its text, in Chromium: also where a seller's three firm types cancel out ($100.10 + $0.20 - $100.30: no sale)."""
+    def by(rows, *at):                                                # {the fields `at` of a row: whole cents}, zeros left out
+        out = collections.Counter()
+        for r in rows:
+            out[tuple(r[i] for i in at)] += round(r[-1] * 100)
+        return {u: v for u, v in out.items() if v}
+    assert by(TYPED, 0, 1) == by(SALES, 0, 1) and sm.by_zip(TYPED) == sorted(ZIP_SALES)
+    more = [("R5", "91002", "WH", 100.1), ("R5", "91002", "FI", 0.2), ("R5", "91002", "WELLS FI", -100.3), ("R2", "91001", "", 12.5), ("R2", "91001", "FI", 2.0)]
+    typed, plain = TYPED + more, SALES + [("R5", "91002", 0.0), ("R2", "91001", 14.5)]
+    keyed = sorted(r for r in typed if r[0] and r[3])
+    with built(names=NAMES, sales=typed, zip_sales=sm.by_zip(typed)) as (_, p, path), built(names=NAMES, sales=plain, zip_sales=sm.by_zip(typed)) as (_, old, old_path):
+        s = p["sales"]
+        got = [(p["keys"][k], p["zips"][z], p["dists"][d] if d >= 0 else "", v) for k, z, d, v in zip(s["k"], s["z"], s["d"], s["v"], strict=True)]
+        assert got == keyed and len({r[:3] for r in got}) == len(got) and s["d"].count(-1) == 1, got
+        assert old["sales"]["d"] is None and p["dists"][:len(old["dists"])] == old["dists"], (old["sales"], p["dists"])          # rows with no firm type: null, never a wrong one
+        assert {k: v for k, v in p.items() if k not in ("sales", "dists")} == {k: v for k, v in old.items() if k not in ("sales", "dists")}
+        zs = p["zipSales"]
+        assert by(got + [("", "90001", "", p["salesNoKey"])], 1, 2) == by(list(zip(zs["zip"], zs["dist"], zs["usd"])), 0, 1)
+        assert dash.page_data(path)[1] == [*keyed, ("", p["zips"][0], 7)] and dash.page_data(old_path)[1] == [*sorted(r for r in plain if r[0] and r[2]), ("", p["zips"][0], 7)]
+        if chromium() is None:
+            return
+        views = ["", "sold=1", "sel=R1", "sel=R2&sold=1", "of=EQH", "of=EQH&sold=1", "of=EQH&tch=FI&sel=R2", "of=EQH&sel=R5&sold=1"]
+        text = "--dump=[document.body.innerText, document.body.dataset.lit]"
+        a, b = (in_chromium(f, *(x for h in views for x in ("--hash=" + h, text))) for f in (path, old_path))
+        assert len(a) == len(views) and a == b, [h for h, x, y in zip(views, a, b) if x != y]
 
 
 def test_the_zip_sales_payload_is_written_only_when_given_one_entry_per_zip_and_firm_type():
@@ -443,7 +475,7 @@ def test_the_dev_command_reads_a_run_folder_and_writes_keys_only():
             del r["today"], r["cell_today"]
         dash.made_up_today(fake_geo(), runs)
     assert a == b and dash.made_up_sales(a) == dash.made_up_sales(b) and dash.made_up_sales(a, seed=1) != dash.made_up_sales(a)
-    assert all(re.fullmatch(r"R\d+|", k) for k, _, _ in dash.made_up_sales(a))
+    assert all(re.fullmatch(r"R\d+|", k) for k, *_ in dash.made_up_sales(a))
 
 
 def test_made_up_zip_sales_splits_by_the_zips_crbg_opportunity_and_ties_to_the_cent():
@@ -470,6 +502,17 @@ def test_made_up_zip_sales_splits_by_the_zips_crbg_opportunity_and_ties_to_the_c
     assert all(z in per_zip and round(per_zip[z] * 100) == round(per_sale[z] * 100) for z in per_sale), (per_zip, per_sale)
     assert dash.made_up_zip_sales(runs, [("R2", "90002", -100.0)]) == [("90002", "FI", -71.43), ("90002", "WELLS FI", -28.57)]
     assert dash.made_up_zip_sales(runs, [("R1", "95555", 0.0)]) == []               # a $0 sale is no piece
+    # by seller too: one row per seller, ZIP and firm type, each seller's sale in a ZIP whole; a row with its firm type stays as it is
+    typed = dash.split_sales(runs, sales + [("R2", "90002", 0.1)])
+    assert [r for r in typed if r[:2] == ("R2", "90002")] == [("R2", "90002", "FI", 178.93), ("R2", "90002", "WELLS FI", 71.57)] and len({r[:3] for r in typed}) == len(typed), typed
+    assert dash.split_sales(runs, typed) == typed and sm.by_zip(dash.split_sales(runs, sales)) == got
+    # made_up_sales: the sellers' totals in each ZIP are the ones it gave for this seed before a sale had a firm type
+    made, per = dash.made_up_sales(fake_runs()), collections.Counter()
+    for k, z, _, v in made:
+        per[k, z] += round(v * 100)
+    assert {u: v for u, v in per.items() if u[0]} == {("R1", "90002"): 815598300, ("R3", "90002"): 86838500, ("R6", "93001"): 301992600, ("R6", "94001"): 46411100, ("R6", "94002"): 20204700, ("R7", "92001"): 146990300,
+                                                      ("R7", "92002"): 18166900, ("R7", "93001"): 280168200} and sum(per.values()) == 2087108100, per
+    assert dash.made_up_zip_sales(fake_runs(), made) == sm.by_zip(made) and len({r[:3] for r in made}) == len(made)
 
 
 def licence_of(text):
@@ -1011,6 +1054,7 @@ def test_a_finished_runs_page_is_built_again_with_its_names_and_sales_and_no_sno
         text = open(path, encoding="utf-8").read()
         now = payload_of(text)
         sales = lambda p: sorted((p["keys"][k], p["zips"][z], v) for k, z, v in zip(p["sales"]["k"], p["sales"]["z"], p["sales"]["v"]))
+        assert now["sales"]["d"] is None and old.count('"d":null,') == 1
         assert now["names"] == NAMES and sales(now) == sales(was) and now["salesNoKey"] == was["salesNoKey"] == 7, (now["names"], now["salesNoKey"])
         assert "zipSales" not in was and "zipSales" not in now                                         # an older page has none, and rebuild invents none
         assert now["products"] == "excluding FIXED" and now["run"] == was["run"] == "2026-11-19-0200" and now["madeUp"] == ["2025 sales"]
@@ -1023,10 +1067,18 @@ def test_a_finished_runs_page_is_built_again_with_its_names_and_sales_and_no_sno
         assert "zipSales" in was and was["zipSales"]["zip"]
         write_run(d, fake_runs())
         shutil.copyfile(old_path, os.path.join(d, "dashboard.html"))
+        with open(os.path.join(d, "dashboard.html"), "w", encoding="utf-8") as f:                 # as a page made before 2026-12-30 has it: no firm type with the seller, not even the word
+            f.write(old.replace('"d":null,', ""))
         path = dash.rebuild(d, geo=fake_geo(), plans=fake_plans())
         now = payload_of(open(path, encoding="utf-8").read())
+        assert sales(now) == sales(was) and now["sales"]["d"] is None, now["sales"]
         assert now["zipSales"] == was["zipSales"], (now["zipSales"], was["zipSales"])              # the old page's zipSales passes through
         assert dash.rebuild(d, geo=fake_geo(), plans=fake_plans()) and payload_of(open(path, encoding="utf-8").read())["zipSales"] == was["zipSales"]
+    with tempfile.TemporaryDirectory() as d, built(names=NAMES, sales=TYPED, zip_sales=ZIP_SALES) as (_, was, old_path):
+        write_run(d, fake_runs())
+        shutil.copyfile(old_path, os.path.join(d, "dashboard.html"))
+        now = payload_of(open(dash.rebuild(d, geo=fake_geo(), plans=fake_plans()), encoding="utf-8").read())
+        assert sales(now) == sales(was) and [now[k] for k in ("dists", "salesNoKey", "zipSales")] == [was[k] for k in ("dists", "salesNoKey", "zipSales")] and now["sales"]["d"] == was["sales"]["d"] and None not in now["sales"]["d"], now["sales"]
     with tempfile.TemporaryDirectory() as d:
         write_run(d, fake_runs())
         try:

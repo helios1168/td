@@ -42,7 +42,7 @@ and drawn in EPSG:5070.  Pages are images (a vector page of 30,000 ZIPs runs to 
 With gap output the run also writes dashboard.html next to maps.pdf (issue #153, tools/maps/dashboard.py): one self-contained page for
 Chrome, opened from disk, with the same cells as the CSVs and the names next to the keys (your screen only).  For its "today" views and its
 sales it reads, per scenario after 04, today's WH and FI territories and the opportunity by the cell's channel today (territory_today.csv and
-cell_today.csv: keys only, safe to send) and, once, the 2025 sales per seller key and ZIP (04 step 3b's rows): the sales go into dashboard.html
+cell_today.csv: keys only, safe to send) and, once, the 2025 sales per seller key, ZIP and firm type (04 step 3b's rows): the sales go into dashboard.html
 only, never into a CSV.  The dashboard's WH plan view (#153, #154) reads the plans' ledgers, results/wh/2026-12-08/<plan>/wh_ledger.csv.gz (tracked: git pull).
 A finished run's dashboard.html is built again with a newer dashboard and no Snowflake login by `.\\tools\\maps\\scenario_maps.ps1 -DashboardOnly`
 (dashboard.py --rebuild: the newest run folder, or -Run <folder>; its CSVs, the names and sales of the page already there, the cached shapes).
@@ -316,18 +316,21 @@ def sales_sql(sql04, exclude):
 
 def fetch_sales(conn, sql04, exclude):
     """(sales, zip_sales) of sales_sql, for dashboard.html only (your screen only): never written to a CSV.  sales: [(seller key or '',
-    ZIP, $)] one row per seller and ZIP, the firm types added up (in the order the query first gives the pair); zip_sales: [(ZIP,
-    NEW_DIST, $)] summed over every seller (a seller with no key too), sorted, zero sums left out."""
-    sales, order, zips = {}, [], collections.defaultdict(decimal.Decimal)
+    ZIP, NEW_DIST, $)] one row per seller, ZIP and firm type, to the cent (in the order the query first gives them); zip_sales: by_zip
+    of these rows, so the two add up to the same cent in every ZIP and firm type."""
+    out = collections.defaultdict(decimal.Decimal)
     for k, z, d, v in query(conn, sales_sql(sql04, exclude)):
-        k, z, d, v = str(k or ""), str(z), str(d or "").strip().upper(), decimal.Decimal(str(v or 0))
-        if (k, z) not in sales:
-            sales[k, z] = decimal.Decimal(0)
-            order.append((k, z))
-        sales[k, z] += v
-        zips[z, d] += v
-    return ([(k, z, float(sales[k, z])) for k, z in order],
-            [(z, d, float(v)) for (z, d), v in sorted(zips.items()) if v])
+        out[str(k or ""), str(z), str(d or "").strip().upper()] += decimal.Decimal(str(v or 0))
+    sales = [(*u, float(round(v, 2))) for u, v in out.items()]
+    return sales, by_zip(sales)
+
+
+def by_zip(sales):
+    """[(ZIP, NEW_DIST, $)] of [(seller key, ZIP, NEW_DIST, $)], summed over every seller (a seller with no key too), sorted, zero sums left out."""
+    out = collections.defaultdict(decimal.Decimal)
+    for _, z, d, v in sales:
+        out[z, d] += decimal.Decimal(str(v))
+    return [(z, d, float(v)) for (z, d), v in sorted(out.items()) if v]
 
 
 def today_sql():

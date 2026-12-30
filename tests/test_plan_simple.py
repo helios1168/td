@@ -76,32 +76,10 @@ def people(P, choices=()):
 
 
 @functools.lru_cache(maxsize=None)
-def made_up_units():
-    """{(seller key, ZIP): {firm type: $}}, MADE-UP: page_.made_up_sales(), each sale split as dashboard.made_up_zip_sales splits it (one sale a ZIP at a time, so a split is one seller's)."""
-    left, out, runs = collections.defaultdict(list), collections.defaultdict(collections.Counter), pdash.dev_runs(RUN)
-    for k, z, v in page_.made_up_sales():
-        left[z].append((k, v))
-    while left:
-        now = {z: rows.pop() for z, rows in left.items()}
-        for z, d, v in dash.made_up_zip_sales(runs, [(k, z, v) for z, (k, v) in now.items()]):
-            out[now[z][0], z][d] = round(out[now[z][0], z][d] + v, 2)
-        left = {z: rows for z, rows in left.items() if rows}
-    return out
-
-
-def typed(P):
-    """P, whose sales are the made-up ones, with the firm type of each (`sales.d`): one entry per person, ZIP and firm type.  As it is when the payload has them."""
-    if P["sales"].get("d") or not P["sales"]["k"]:
-        return P
-    rows = [(k, z, P["dists"].index(d), v) for k, z in dict.fromkeys(zip(P["sales"]["k"], P["sales"]["z"])) for d, v in made_up_units()[P["keys"][k], P["zips"][z]].items() if v]
-    return {**P, "sales": {c: [r[i] for r in rows] for i, c in enumerate("kzdv")}}
-
-
-@functools.lru_cache(maxsize=None)
 def full_page():
     """The owner's page's data of the owner's run, with MADE-UP sales by seller, everybody's, ZIP and firm type and by ZIP and firm type."""
     s = page_.made_up_sales()
-    return typed(pdash.core(RUN, STATES, sales=s, zip_sales=pdash.dev_zip_sales(RUN, s)))
+    return pdash.core(RUN, STATES, sales=s, zip_sales=pdash.dev_zip_sales(RUN, s))
 
 
 def run_page():
@@ -562,7 +540,7 @@ def test_own_sales_by_zip_by_hand_are_the_peoples_only_the_most_first():
     rows = [("R44", zips[0], 900), ("R85", zips[0], 10), ("R1", zips[0], 10), ("R85", zips[1], 5), ("R1", zips[1], 3), ("R1", zips[1], 3), ("R1", zips[2], 50), ("R1", zips[2], -80), ("R44", zips[3], 7), ("", zips[0], 40), ("R999999", zips[0], 60)]
     P = pdash.for_sharing(pdash.core(RUN, STATES, sales=rows))
     ix = P["keys"].index
-    assert sorted((P["keys"][k], P["zips"][z], v) for k, z, v in zip(*(P["sales"][c] for c in "kzv"))) == sorted(r for r in rows if r[0] in ("R1", "R85")) and P["sold"] == "", P["sales"]
+    assert sorted((P["keys"][k], P["zips"][z], v) for k, z, v in zip(*(P["sales"][c] for c in "kzv"))) == sorted((*u, sum(r[2] for r in rows if r[:2] == u)) for u in {r[:2] for r in rows} if u[0] in ("R1", "R85")) and P["sold"] == "" and P["sales"]["d"] is None, P["sales"]
     got = node_simple("(() => { const E = makeEngine(P); return [E.HAS_SALES, %s.map((z) => E.sellersAt(P.zips.indexOf(z))), [...E.ownSales(%d)].length]; })()" % (json.dumps(zips), ix("R1")), P)
     if got is None:
         return
@@ -803,12 +781,7 @@ def pages():
     rows = pdash.dev_zip_sales(RUN, sales) + [("10001", "", 1e6), ("00802", "FI", 2e6)]
     names = {k: f"Ann Q{k.lower()}z" for k in pdash.core(RUN, STATES)["keys"] if k.startswith("R")}
     pages.folder = tempfile.TemporaryDirectory()                # (kept until the process ends)
-    share = pdash.for_sharing
-    try:
-        pdash.for_sharing = lambda data: share(typed(data))
-        path = pdash.build(page_.geo_(), RUN, os.path.join(pages.folder.name, "plan.html"), names, "run_2026-12-08", None, sales, "excluding FIXED", ["2025 sales"], rows)
-    finally:
-        pdash.for_sharing = share
+    path = pdash.build(page_.geo_(), RUN, os.path.join(pages.folder.name, "plan.html"), names, "run_2026-12-08", None, sales, "excluding FIXED", ["2025 sales"], rows)
     return path, os.path.join(pages.folder.name, "wifi_scenarios.html"), names, rows
 
 
@@ -827,7 +800,7 @@ def test_one_build_makes_the_two_files_of_the_same_data():
     da, db = page_.page_data(plan), page_.page_data(simple)
     assert "simple" not in da and "inPlan" not in da and db.pop("simple") is True and len(ours := db.pop("inPlan")) == 52 and len(da["sales"]["k"]) > 1000 and da["sold"]
     less, h = ("sales", "sold", "names"), db.pop("handed")
-    assert "handed" not in da and set(db["sales"]["k"]) <= set(ours) and dict(zip(zip(h["c"], h["z"], h["d"]), h["v"])) == outsiders(typed(da), ours) and len(h["v"]) > 1000, "of everyone else, what they sold in the ZIPs they hold today, added up"
+    assert "handed" not in da and set(db["sales"]["k"]) <= set(ours) and dict(zip(zip(h["c"], h["z"], h["d"]), h["v"])) == outsiders(da, ours) and len(h["v"]) > 1000, "of everyone else, what they sold in the ZIPs they hold today, added up"
     assert len(da.pop("mid")) == 2 * da["nShape"] and "mid" not in db          # which contested ZIPs are one area: the owner's page only
     sold = lambda d: {(k, z): round(v, 2) for z, by in own_sales(d).items() for k, v in by.items()}                       # (by firm type in the simple page: the same $ by person and ZIP)
     mine = {kz: v for kz, v in sold(da).items() if kz[0] in ours}
@@ -1213,7 +1186,7 @@ def test_who_is_named_and_coloured_follows_the_choices():
     CH, palette, r36 = P["channels"], [*pdash.PLAN_COLOURS, "#20113E"], P["keys"].index("R36")
     sets = [{}, *({g["id"]: o["id"]} for g in P["groups"] for o in g["options"] if "off" not in o and o["id"] != g["default"])]
     holds = {c: [{k for f in P["firms"] for h in [P["today"][f][c][z]] if h >= 0 for k in P["sets"][h]} for z in range(P["nShape"])] for c in CH}
-    zs = [z for z, ks in enumerate(holds["REGIONAL"]) if r36 in ks][::6] + [z for k, z in dict.fromkeys(zip(P["sales"]["k"], P["sales"]["z"])) if k == r36 and z < P["nShape"]][::6]
+    zs = [z for z, ks in enumerate(holds["REGIONAL"]) if r36 in ks][::6] + [*dict.fromkeys(z for k, z in zip(P["sales"]["k"], P["sales"]["z"]) if k == r36 and z < P["nShape"])][::6]
     assert len(sets) == 11 and len(zs) > 100, (len(sets), len(zs))
     views = [(i, t, m, by) for i in range(len(sets)) for t in (*CH, "ALL") for m in ("mode=today", "mode=plan", "chg=1&area=NY NJ PA") for by in ("", "&by=sales") if t != "ALL" or "chg" not in m]
     hashes = [f"tab={t}&{m}{by}" + "".join(f"&{g}={o}" for g, o in sets[i].items()) for i, t, m, by in views]
@@ -1648,13 +1621,13 @@ def test_the_line_and_the_list_under_the_table_in_changes_by_hand():
         return
     bea = "Not in the table: Bea &lt;x&gt; &amp; Y (1 ZIP today), with no place on this tab under these choices."
     assert got["opp"][0] == "Lost $9.00MM of today's opportunity: $3.00MM to another channel, $2.00MM in ZIPs no one takes, $4.00MM shared, not yet split. Gained $9.00MM: $6.00MM in ZIPs they take over, $3.00MM from another channel in ZIPs they keep. " + bea, got["opp"]
-    assert got["own"][0] == "Lost $1.50MM of their own sales: $(0.50)MM in ZIPs no one takes, $2.00MM shared, not yet split. Gained $2.50MM of sales: $0.25MM handed over by people in the plan, $0.50MM handed over by people not in the plan, $0.75MM in ZIPs no one holds today, $1.00MM their own that was not in Current. " + bea, got["own"]
+    assert got["own"][0] == "Lost $1.50MM of their own sales: $(0.50)MM in ZIPs no one takes, $2.00MM shared, not yet split. Gained $2.50MM of sales: $0.25MM handed over by people in the plan, $0.50MM handed over by people not in the plan, $0.75MM in ZIPs no one holds today, $1.00MM their own sales that did not count for them before. " + bea, got["own"]
     assert got["opp"][1:] == got["own"][1:] == ["All moves (4)", [["sel=R1", "Bea &lt;x&gt; &amp; Y", "Ann", "1", "$5.00", "$1.75"], ["", "Ann", "No one", "1", "$2.00", "$(0.50)"], ["sel=R1", "No one in the plan", "Ann", "1", "$1.00", "$0.75"], ["sel=R4", "Ann", "Dee &lt;z&gt; &amp; Co", "1", "$0.00", "$0.00"]]], got["opp"]
     assert got["cents"] == ["Lost $1,120.29MM of today's opportunity: $733.45MM to someone else in the plan, $386.84MM where two or more hold it today and one keeps it.", None, []], got["cents"]
     assert got["gained"] == ["Gained $3.01MM: $1.00MM in ZIPs they take over, $2.01MM from another channel in ZIPs they keep.", ""] and got["more"] == 3e6, (got["gained"], got["more"])
     assert got["three"] == ["", "All moves (1)", [["sel=R3", "Ann, Bea &lt;x&gt; &amp; Y and Dee &lt;z&gt; &amp; Co", "Cyrus Offplan", "1", "$0.00", "n/a"]]] and got["none"] == "", got["three"]
     assert {t: [s["n"], s["opp"], s["own"]] for t, s in got["sums"].items()} == {"kept": [2, 9e6, 3e6], "move": [2, 5e6, 1.75e6], "gain": [1, 1e6, 0.75e6], "lost": [1, 2e6, -0.5e6], "shared": [1, 4e6, 2e6]}, got["sums"]
-    assert got["fourth"] == "Gained $4.02MM of sales: $1.00MM handed over by people in the plan, $1.01MM handed over by people not in the plan, $1.01MM in ZIPs no one holds today, $1.00MM their own that was not in Current.", got["fourth"]
+    assert got["fourth"] == "Gained $4.02MM of sales: $1.00MM handed over by people in the plan, $1.01MM handed over by people not in the plan, $1.01MM in ZIPs no one holds today, $1.00MM their own sales that did not count for them before.", got["fourth"]
     assert got["old"][0] == bea and {r[-1] for r in got["old"][2]} == {"n/a"}, got["old"]
 
 
@@ -1719,7 +1692,7 @@ def test_the_legend_the_line_and_the_list_of_changes_agree_with_the_tables_total
             said = set(re.findall(r"(\S+) \([\d,]+ ZIPs? today\)", v["line"]))
             assert gone <= said and not said & names, (h, gone, said)
             away += bool(gone)
-    assert parts_ == {"to someone else in the plan", "where two or more hold it today and one keeps it", "to another channel", "in ZIPs no one takes", "shared, not yet split"} and came_ == {"handed over by people in the plan", "handed over by people not in the plan", "in ZIPs no one holds today", "their own that was not in Current"} and away and none_drawn and len(seen) == 99 and from_channel == {"WH": 22, "REGIONAL": 2, "NATIONAL": 2}, (parts_, came_, away, none_drawn, len(seen), from_channel)
+    assert parts_ == {"to someone else in the plan", "where two or more hold it today and one keeps it", "to another channel", "in ZIPs no one takes", "shared, not yet split"} and came_ == {"handed over by people in the plan", "handed over by people not in the plan", "in ZIPs no one holds today", "their own sales that did not count for them before"} and away and none_drawn and len(seen) == 99 and from_channel == {"WH": 22, "REGIONAL": 2, "NATIONAL": 2}, (parts_, came_, away, none_drawn, len(seen), from_channel)
 
 
 def test_the_hover_text_of_changes_has_who_has_the_zip_and_who_gets_it_in_one_bold_line():

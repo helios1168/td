@@ -144,8 +144,8 @@ const byState = memo((firm, ch) => {              // state -> person -> the ZIPs
   for (let z = 0; z < NZ; z++) for (const k of holders(H, z)) add(m.get(P.zst[z]) || m.set(P.zst[z], new Map()).get(P.zst[z]), k, 1);
   return m;
 });
-const SALES = new Map();
-for (let i = 0; i < P.sales.k.length; i++) (SALES.get(P.sales.k[i]) || SALES.set(P.sales.k[i], new Map()).get(P.sales.k[i])).set(P.sales.z[i], P.sales.v[i]);
+const SALES = new Map();                         // a row for each firm type of a ZIP: added up here, to the cent
+P.sales.k.forEach((k, i) => { const m = SALES.get(k) || SALES.set(k, new Map()).get(k), z = P.sales.z[i]; m.set(z, Math.round(((m.get(z) || 0) + P.sales.v[i]) * 100) / 100); });
 const sold = (k, z) => (SALES.get(k)?.get(z) || 0) > 0;          // "sells there": any sale above $0
 const soldIn = memo(() => { const m = new Map(); for (const [k, zs] of SALES) for (const [z, v] of zs) if (v > 0) list(m, z).push([k, v]); return m; });
 function salesOf(k, mine, F) {                    // a person's sales in the focus: all, in their own territory (mine(z)), outside it, and the ZIPs where they sold

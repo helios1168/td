@@ -55,7 +55,8 @@ function makeEngine(P) {
   // 2025 sales (the owner's run; this page only): seller -> [ZIP, $], credited to the seller, the products of the source page (P.products), as dashboard.html has them.  Without them every sales figure is null: never 0.
   // HAS_SALES: some for the people and ZIPs of the rows; ANY_SALES: the file has some at all (offMap's sales is null only when it was given none).
   const HAS_SALES = P.sales.k.length > 0, ANY_SALES = P.offMap.some((o) => o.sales !== null), SALES = new Map();
-  for (let i = 0; i < P.sales.k.length; i++) (SALES.get(P.sales.k[i]) || SALES.set(P.sales.k[i], []).get(P.sales.k[i])).push([P.sales.z[i], P.sales.v[i]]);
+  P.sales.k.forEach((k, i) => { const m = SALES.get(k) || SALES.set(k, new Map()).get(k), z = P.sales.z[i]; m.set(z, Math.round(((m.get(z) || 0) + P.sales.v[i]) * 100) / 100); });       // a row for each firm type (P.sales.d) of a ZIP: added up, to the cent
+  for (const [k, m] of SALES) SALES.set(k, [...m]);
   const salesToday = (k, inArea) => !HAS_SALES ? null : (SALES.get(k) || []).reduce((a, [z, v]) => P.zst[z] >= 0 && (!inArea || inArea(z)) ? a + v : a, 0);       // all their sales on the page's ZIPs of the area
   const salesPlan = (res, ci, k, inArea) => !HAS_SALES ? null : (SALES.get(k) || []).reduce((a, [z, v]) => P.zst[z] >= 0 && res.own[ci][z] === k && (!inArea || inArea(z)) ? a + v : a, 0);    // their sales on the ZIPs they own in the channel
   const ownCache = new Map();

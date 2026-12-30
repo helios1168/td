@@ -137,7 +137,7 @@ function makeSimple(P, E, ui) {
   // Under the everyone table in Changes, from `changes` of its area (c): a line on what the table's Lost is made of, of the opportunity or (`sales`) the sales, on its Gained (of the opportunity where some of it is in ZIPs they had), and who loses ZIPs here but has no role in the channel, so no row; then, closed, all the moves,
   // the most $ first, a row going to the person who gets the ZIPs.
   const WHY = {move: 'to someone else in the plan', overlap: 'where two or more hold it today and one keeps it', channel: 'to another channel', none: 'in ZIPs no one takes', shared: 'shared, not yet split'};
-  const CAME = {plan: 'handed over by people in the plan', outside: 'handed over by people not in the plan', nobody: 'in ZIPs no one holds today', self: 'their own that was not in Current'};       // (self: a wirehouse sale of theirs in a WH ZIP they hold can be regional's today, so not "in ZIPs they did not hold")
+  const CAME = {plan: 'handed over by people in the plan', outside: 'handed over by people not in the plan', nobody: 'in ZIPs no one holds today', self: 'their own sales that did not count for them before'};       // (self: a wirehouse sale of theirs in a WH ZIP they hold can be regional's today, so not "in ZIPs they did not hold")
   const mm = (n) => `${acct(n * 1e4)}MM`;
   function made(what, of, words) {               // "Lost $3.00MM of ...: $1.00MM to ..., $2.00MM ...", '' when there is nothing: the parts as shown add up to the total as shown, the table's; the first is left as it is, the legend can have it too
     const v = Object.keys(words).map((w) => of[w] / 1e4), cents = v.map(Math.round), sum = (a) => a.reduce((x, y) => x + y, 0), all = Math.round(sum(v));
