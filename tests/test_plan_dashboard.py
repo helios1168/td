@@ -1766,7 +1766,7 @@ def test_a_sellers_row_has_its_firm_type_and_plan_html_shows_what_it_showed_with
     free = sorted(set(known) - {r[1] for r in made} - set(none))[:3]
     assert len(none) == stateless["zsal"]["noState"] == 9 and len(free) == 3, (none, free)
     rows = made + [("R47", free[0], "", 10.25), ("R47", free[0], "OTHER", 5), ("R47", free[0], "UNMAPPED", 1), ("R47", free[0], "FI", 2), ("R47", none[0], "FI", 40), ("R47", none[0], "WH", 2.5),
-                   ("R47", free[1], "WH", 100.1), ("R47", free[1], "FI", 0.2), ("R47", free[1], "WELLS FI", -100.3), ("R172", free[2], "WH", 900), ("", free[2], "WH", 8)]
+                   ("R47", free[1], "WH", 100.2), ("R47", free[1], "FI", 0.4), ("R47", free[1], "WELLS FI", -100.6), ("R172", free[2], "WH", 900), ("", free[2], "WH", 8)]
     plain = collections.Counter()
     for k, z, _, v in rows:
         plain[k, z] += cent(v)
