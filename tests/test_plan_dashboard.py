@@ -31,6 +31,7 @@ import itertools
 import json
 import os
 import pathlib
+import random
 import re
 import shutil
 import subprocess
@@ -91,6 +92,15 @@ def core():
     if key not in _CACHE:
         _CACHE[key] = pdash.core(RUN, STATES)
     return _CACHE[key]
+
+
+def plan_first(data):
+    """The owner's page's data with its people numbered as the simple page has them, those it can show first, else in the same order: the same data, for the tests that compare the two by number."""
+    order = sorted(range(len(data["keys"])), key=lambda k: (k not in pdash.in_plan(data), k))
+    new = {k: i for i, k in enumerate(order)}
+    return {**data, "keys": [data["keys"][k] for k in order], "base": [[new[k], *r] for k, *r in data["base"]], "sets": [sorted(new[k] for k in s) for s in data["sets"]], "psets": [sorted(new[x >> 1] * 2 + (x & 1) for x in s) for s in data["psets"]],
+            "sales": {**data["sales"], "k": [new[k] for k in data["sales"]["k"]]}, **({"colour": {c: [a[k] for k in order] for c, a in data["colour"].items()}} if "colour" in data else {}),
+            "groups": [{**g, "options": [{**o, "add": {c: [[new[k], s] for k, s in a] for c, a in o["add"].items()}, **({"people": [new[k] for k in o["people"]]} if "people" in o else {})} for o in g["options"]]} for g in data["groups"]]}
 
 
 def with_the_older_wh_plans(test):
@@ -1009,7 +1019,7 @@ def test_the_two_people_of_a_transfer_wear_colours_far_enough_apart():
         page = pdash.payload(geo_(), RUN)
     finally:
         pdash.look.colouring = colouring
-    plan = set(pdash.for_sharing(page)["inPlan"])
+    plan = pdash.in_plan(page)
     got = node_engine("""(() => { const D = %s, ids = (g) => P.groups.find((x) => x.id === g).options.filter((o) => !o.off).map((o) => o.id), plan = new Set(%s);
       const sets = [...P.groups.flatMap((g) => ids(g.id).map((o) => ({...D, [g.id]: o}))), ...ids('ca').flatMap((ca) => ids('tx').map((tx) => ({...D, ca, tx})))].map((c) => E.run(c));
       return P.channels.map((_, ci) => { const H = E.holdersOf('both', ci), out = new Set();
@@ -1039,7 +1049,7 @@ def test_the_build_says_which_people_of_a_transfer_the_palette_cannot_tell_apart
     finally:
         pdash.APART = floor
     colour, lines = said[0.4]
-    far, plan = (lambda a, b: float(np.linalg.norm(pdash.oklab(a) - pdash.oklab(b)))), set(pdash.for_sharing(page)["inPlan"])
+    far, plan = (lambda a, b: float(np.linalg.norm(pdash.oklab(a) - pdash.oklab(b)))), pdash.in_plan(page)
     want = []
     for c, tab in zip(pdash.CHANNELS, ("National", "WH", "Regional")):
         under = [f"{page['keys'][a]} and {page['keys'][b]}" for a, b in sorted(pdash.transfers(page, c, plan)) if far(colour[c][a], colour[c][b]) < 0.4]
@@ -1790,7 +1800,7 @@ def test_a_sellers_row_has_its_firm_type_and_plan_html_shows_what_it_showed_with
         seller[k, z] += v
     assert old["sales"]["d"] is None and {u: v for u, v in seller.items() if v} == {(k, z): cent(v) for k, z, v in zip(old["sales"]["k"], old["sales"]["z"], old["sales"]["v"]) if v}, "by seller and ZIP"
     assert {k: v for k, v in p.items() if k != "sales"} == {k: v for k, v in old.items() if k != "sales"} and p["sold"][zix[free[1]]] == "0", [k for k in p if k != "sales" and p[k] != old[k]]
-    for page in (p, old):
+    for page in map(plan_first, (p, old)):
         share = pdash.for_sharing(page)
         mine = [i for i, k in enumerate(page["sales"]["k"]) if k in share["inPlan"]]
         assert 1000 < len(mine) < len(page["sales"]["k"]) and share["sales"] == {c: a and [a[i] for i in mine] for c, a in page["sales"].items()} and set(share["sales"]["k"]) <= set(share["inPlan"]), "nobody else's rows"
@@ -2840,3 +2850,130 @@ def test_a_persons_label_is_on_their_own_zips_or_beside_them_with_a_line_never_o
             if mode == "plan":
                 shown[tab, area] = {l["who"] for l in labels} - {None}
     assert seen > 30 and shown["NATIONAL", "CA"] == {"R27", "R47", "R50", "R114"} and shown["REGIONAL", "CA"] == {"R38", "R108"} and shown["NATIONAL", "NY NJ PA"] == {"R11", "R95", "R113"} and shown["NATIONAL", "NJ"] == {"R11", "R113"}, (seen, shown)
+
+
+# ---------------------------------------------------------------- the file to share: no one outside the plan can be told apart in its data (tests/test_plan_simple.py has the rest of the simple page)
+
+def holders(data, c, z):
+    """[{who holds the ZIP today in the channel}, a company each]."""
+    return [set(data["sets"][h]) if h >= 0 else set() for f in data["firms"] for h in [data["today"][f][c][z]]]
+
+
+def same_holders(data, share):
+    """The people of the plan who hold each ZIP today, by channel and company, are the same in both, and so is how many others do, of each company and of the two together; {stand-in: the people it is on ZIPs of}."""
+    plan, n, on = pdash.in_plan(data), len(share["inPlan"]), collections.defaultdict(set)
+    assert [data["keys"][k] for k in sorted(plan)] == share["keys"][:n] and share["inPlan"] == list(range(n)) and share["keys"][n:] == [f"OTHER-{i + 1}" for i in range(len(share["keys"]) - n)]
+    for c in data["channels"]:
+        for z in range(len(data["zips"])):
+            a, b = holders(data, c, z), holders(share, c, z)
+            for x, y in zip([*a, set().union(*a)], [*b, set().union(*b)], strict=True):
+                assert {data["keys"][k] for k in x & plan} == {share["keys"][k] for k in y if k < n} and len(x - plan) == sum(k >= n for k in y), (c, data["zips"][z], x, y)
+                for k in y:
+                    if k >= n:
+                        on[share["keys"][k]] |= x - plan
+    return on
+
+
+def test_the_file_to_share_has_no_key_of_anyone_outside_the_plan_and_no_number_that_leads_to_one():
+    """Owner, 2026-12-24: "we only want to see the shortlisted people and that's it"; 2026-12-30, on the sales of the others: "as a total, with no names".  The built file, names and sales MADE UP: the key and the name of none of the 45 people outside the plan are anywhere in it, nor in any field of its data a number of theirs:
+    who holds a ZIP today beside the people of the plan is OTHER-1, OTHER-2 or OTHER-3, as many of them as plan.html has people there, by ZIP, channel and company.  They are in the starting list, for the channel a $ is in today, but in no option, sale, name or company, and grey; the people of the plan keep their colours.  OTHER-1 is on ZIPs of all 45, OTHER-2 of 31, and OTHER-3, on the 21 ZIPs three of them hold, of 4."""
+    if not have_geo():
+        return
+    names = {k: f"Ann Q{k.lower()}z" for k in core()["keys"] if k.startswith("R")}
+    with built(names, made_up_sales()) as (d, path):
+        text = open(os.path.join(d, "wifi_scenarios.html"), encoding="utf-8").read()
+        full, share = (page_data(os.path.join(d, f)) for f in ("plan.html", "wifi_scenarios.html"))
+    plan, n = pdash.in_plan(full), len(share["inPlan"])
+    others = {k for i, k in enumerate(full["keys"]) if i not in plan}
+    assert len(others) == 45 and {"R13", "R44"} <= others and not others & set(share["keys"])
+    for part in (r'id="geom">[^<]*<', r'<script type="module">\n/\*\*\n\* MapLibre GL JS\n.*?</script>', r'id="v-worker">[^<]*<', r'id="v-css">[^<]*<'):          # packed shapes and the map library
+        text = re.sub(part, "", text, flags=re.S)
+    assert len(text) > 1e6 and not {w for w in re.findall(r"\bR\d+\b", text)} & others and not {w for w in re.findall(r"\bQr\d+z\b", text)} & {names[k].split()[1] for k in others}
+    on = same_holders(full, share)
+    assert {k: len(v) for k, v in on.items()} == {"OTHER-1": 45, "OTHER-2": 31, "OTHER-3": 4} and share["keys"][n:] == sorted(on), {k: len(v) for k, v in on.items()}
+    options = [o for g in share["groups"] for o in g["options"]]
+    used = [*share["sales"]["k"], *(k for o in options for k in o.get("people", [])), *(k for o in options for a in o["add"].values() for k, _ in a)]
+    assert len(used) > 1000 and set(used) <= set(share["inPlan"]) and set(share["firm"]) | set(share["names"]) <= set(share["keys"][:n])
+    assert [[share["keys"][k], *r] for k, *r in share["base"] if k >= n] == [["OTHER-1", "WH", [STATES.index("TX")]]] and [[share["keys"][k], *r] for k, *r in share["base"] if k < n] == [[full["keys"][k], *r] for k, *r in full["base"] if k in plan]
+    assert share["colour"] == {c: [a[k] for k in sorted(plan)] + ["#9A9A9A"] * 3 for c, a in full["colour"].items()}
+    listed = {*map(tuple, share["sets"])}
+    assert len(listed) == len(share["sets"]) and set(share["held"]) | {h for f in share["today"].values() for a in f.values() for h in a} == {-1, *range(len(share["sets"]))} and set(share["pc"]) == {-1, *range(len(share["psets"]))}, "no set twice, by which two people could be told apart, and none that nothing uses"
+
+
+def test_the_file_to_share_would_be_the_same_with_other_people_outside_the_plan():
+    """What the file has instead of the people outside the plan is made of how many hold the ZIP: with others of them in their place, drawn anew for each ZIP (R13, in the starting list, stays), it is the same file, entry by entry, so it cannot say who holds a ZIP, nor that one person holds two.  Also with a person of both companies on 500 ZIPs, once among the two together."""
+    if not have_run():
+        return
+    data, rng = json.loads(json.dumps(core())), random.Random(4)
+    plan, start = pdash.in_plan(data), {k for k, *_ in data["base"]}
+    others = [k for k in range(len(data["keys"])) if k not in plan and k not in start]
+    table = {tuple(s): i for i, s in enumerate(data["sets"])}
+    put = lambda s: table.setdefault(tuple(sorted(s)), len(table)) if s else -1
+    a, b = (data["today"][f]["REGIONAL"] for f in data["firms"])
+    alone = [z for z, (x, y) in enumerate(zip(a, b)) if x < 0 and y >= 0 and set(data["sets"][y]) & set(others)]
+    for z in rng.sample(alone, 500):
+        a[z] = put(set(data["sets"][b[z]]) & set(others))
+    data["sets"] = [list(s) for s in table]
+    other = json.loads(json.dumps(data))
+    for z in range(len(data["zips"])):
+        lists = [other["held"], *(x for f in other["today"].values() for x in f.values())]
+        here = sorted({k for x in lists if x[z] >= 0 for k in data["sets"][x[z]]} & set(others))
+        if here:
+            swap = dict(zip(here, rng.sample(others, len(here))))
+            for x in lists:
+                x[z] = put({swap.get(k, k) for k in data["sets"][x[z]]}) if x[z] >= 0 else -1
+    other["sets"] = [list(s) for s in table]
+    assert sum(x != y for x, y in zip(data["held"], other["held"])) > 25000
+    share = pdash.for_sharing(data)
+    same_holders(data, share)
+    assert share == pdash.for_sharing(other) and share["sets"] != data["sets"]
+
+
+def test_the_file_to_share_has_the_same_channels_owners_and_classes_whoever_is_outside_the_plan():
+    """The page's engine on the owner's page's data and on the data to share.  All, Current has the same colour in every ZIP, and every ZIP the same $ by channel, today and under two sets of choices, with the same owner; class_today is the engine's class in every ZIP.  Of R13, the one person outside the plan in the starting list
+    (WH, Texas), `held` and `pc` keep a stand-in in the 14 ZIPs that colour is of alone.  The same with no one in the plan and with three made-up halves of the starting list out of it, one of them WH in California and a national in Texas too: there two or more of them are in one state, or hold ZIPs where they are not assigned."""
+    if not have_run():
+        return
+    full, none = core(), {"groups": [], "sales": {"k": [], "z": [], "d": [], "v": []}, "inPlan": []}
+    more = {**full, **none, "base": full["base"] + [[full["keys"].index("R47"), "WH", [STATES.index("CA")]], [full["keys"].index("R47"), "NATIONAL", [STATES.index("TX")]]]}
+    listed, rng = sorted({k for k, *_ in full["base"]}), random.Random(5)
+    halves = [(d, set(rng.sample(listed, len(listed) // 2))) for d in ({**full, **none}, {**full, **none}, more)] + [({**full, **none}, set())]
+    today = "((r) => [[...r.allCls], ...[...r.usd, ...r.openNat].map((a) => [...a])])(E.run(E.defaults(), true))"
+    picked = "[{}, {ca: 'C', tx: 'national', wh: 'compact', n: 'N0', g: 'G2'}].map((c) => { const r = E.run({...E.defaults(), ...c}); return [r.own.map((o) => [...o].map((k) => (k < 0 ? k : P.keys[k]))), [...r.allCls], r.usd.map((a) => [...a])]; })"
+    share = pdash.for_sharing(full)
+    want = node_engine(f"[{today}, {picked}]", page=full)
+    if want is None:
+        return
+    assert node_engine(f"[{today}, {picked}]", page=share) == want
+    top, stand_in = len(share["inPlan"]), lambda s, table, top: [z for z, h in enumerate(s) if h >= 0 and any(k >= top for k in table[h])]
+    kept = stand_in(share["held"], share["sets"], top)
+    without = {**share, "sets": [[k for k in s if k < top] for s in share["sets"]], "psets": [[x for x in s if x < 2 * top] for s in share["psets"]]}
+    assert len(kept) == 14 and kept == stand_in(share["pc"], share["psets"], 2 * top) and {share["zst"][z] for z in kept} == {STATES.index("TX")}
+    assert kept == [z for z, (x, y) in enumerate(zip(want[0][0], node_engine(today, page=without)[0])) if x != y], "only where the colour is of them"
+    some = collections.Counter()
+    for data, plan in halves:
+        start = [{k: set(s for i, r, ss in data["base"] if (i, r) == (k, c) for s in ss) for k, r, _ in data["base"] if r == c} for c in data["channels"]]
+        got, now = pdash.without_outsiders(data, plan), node_engine(today, page=data)
+        assert node_engine(today, page=got) == now, sorted(plan)
+        at = lambda table, h: table[h] if h >= 0 else ()
+        assert now[0] == [pdash.class_today(data, start, z, at(data["sets"], h), at(data["psets"], p)) for z, (h, p) in enumerate(zip(data["held"], data["pc"]))], "class_today is the engine's class"
+        some[len({k for k, *_ in got["base"] if k >= len(plan)})] += 1
+        some["held"] += len(stand_in(got["held"], got["sets"], len(plan)))
+    assert max(k for k in some if k != "held") > 4 and some["held"] > 5000, some
+
+
+def test_a_ledgers_owner_outside_the_plan_is_an_open_zip_in_the_file_to_share():
+    """A person a ledger gives ZIPs to, with a role under no option (all of them in states the ledger does not assign), made by hand: their ZIPs are open, as the page has them, and the file has no letter for them, by which they would be one territory."""
+    if not have_run():
+        return
+    data = json.loads(json.dumps(core()))
+    o, k = next(o for g in data["groups"] if g["id"] == "g" for o in g["options"] if o["id"] == "G1"), data["keys"].index("R44")
+    zs, mark = [z for z, x in enumerate(o["t"]["REGIONAL"]) if x not in "-~"][:7], pdash.b36(len(o["people"]))
+    o["people"].append(k)
+    o["t"]["REGIONAL"] = "".join(mark if z in zs else x for z, x in enumerate(o["t"]["REGIONAL"]))
+    share = pdash.for_sharing(data)
+    p = next(p for g in share["groups"] if g["id"] == "g" for p in g["options"] if p["id"] == "G1")
+    assert mark not in p["t"]["REGIONAL"] and all(p["t"]["REGIONAL"][z] == "~" for z in zs) and [share["keys"][i] for i in p["people"][:-1]] == [data["keys"][i] for i in o["people"][:-1]] and p["people"][-1] is None
+    own = "[...E.run(E.defaults()).own[2]].map((k) => (k < 0 ? k : P.keys[k]))"
+    a = node_engine(own, page=data)
+    assert a is None or a == node_engine(own, page=share) and {a[z] for z in zs} == {-2}
