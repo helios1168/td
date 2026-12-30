@@ -77,9 +77,9 @@ def people(P, choices=()):
 
 @functools.lru_cache(maxsize=None)
 def full_page():
-    """The owner's page's data of the owner's run, with MADE-UP sales by seller, everybody's, ZIP and firm type and by ZIP and firm type."""
+    """The owner's page's data of the owner's run, with MADE-UP sales by seller, everybody's, ZIP and firm type and by ZIP and firm type; its people numbered as in the simple page's data."""
     s = page_.made_up_sales()
-    return pdash.core(RUN, STATES, sales=s, zip_sales=pdash.dev_zip_sales(RUN, s))
+    return page_.plan_first(pdash.core(RUN, STATES, sales=s, zip_sales=pdash.dev_zip_sales(RUN, s)))
 
 
 def run_page():
@@ -514,7 +514,7 @@ def test_the_people_are_those_with_a_role_under_the_choices_and_the_file_has_all
         return
     keys = P["keys"]
     r36, r108 = keys.index("R36"), keys.index("R108")
-    assert len(every) == 192 and sorted(set().union(*(ks for _, ks, _ in every))) == P["inPlan"] and len(P["inPlan"]) == 52 and keys.index("R13") not in P["inPlan"], P["inPlan"]
+    assert len(every) == 192 and sorted(set().union(*(ks for _, ks, _ in every))) == P["inPlan"] and len(P["inPlan"]) == 52 and "R13" not in keys, P["inPlan"]
     for c, shown, role in every:
         assert shown == role == sorted(people(P, c)), (c, shown, role)
         assert {keys[k] for k in set(P["inPlan"]) - set(shown) if not keys[k].startswith("NEW")} == ({"R36"} if c["g"] != "G2" else set()) and (r36 in shown) == (c["g"] == "G2") and r108 in shown, c
@@ -525,7 +525,7 @@ def test_the_people_are_those_with_a_role_under_the_choices_and_the_file_has_all
             who = [{k for f in P["firms"] for h in [P["today"][f][c][z]] if h >= 0 for k in P["sets"][h]} & people for z in range(len(P["zips"]))]
             out[c] = (len(set().union(*who)), sum(len(w) == 1 for w in who), sum(len(w) > 1 for w in who))
         return out
-    kept = {keys.index(k) for k, _, yes, *_ in pdash.read_today(RUN) if yes} - {keys.index("R13")}
+    kept = {keys.index(k) for k in {r[0] for r in pdash.read_today(RUN) if r[2]} - {"R13"}}
     others = {"NATIONAL": (10, 8593, 398), "WH": (6, 11995, 0)}
     assert held(people(P)) == held(kept) == {**others, "REGIONAL": (28, 27424, 4217)}, (held(people(P)), held(kept))
     assert held(people(P, {"g": "G2"})) == {**others, "REGIONAL": (29, 26820, 4823)}, held(people(P, {"g": "G2"}))
@@ -560,7 +560,7 @@ def test_sales_follow_the_unit_by_hand():
             (7, WHS): (4, {2: 1}), (8, WHS): (2.5, {}), (9, FI): (-0.5, {1: -0.5}), (10, FI): (8, {1: 5, 4: 1}), (11, FI): (10, {3: 3}), (12, FI): (9, {4: 4, 2: 1}), (12, CHASE): (1, {4: 1}), (12, WHS): (3, {4: 0.75, 2: 0.25})}
     own = [(k, z, d, v * 1e6) for (z, d), (_, by) in sold.items() for k, v in by.items()] + [(1, 0, -1, 1e6)]
     sets, none = [[0], [1], [1, 4], [1, 3], [2], [0, 1], [1, 2], [3], [2, 4]], [-1] * n
-    full = {"zips": zips, "states": [{"id": "CA", "name": "California"}, {"id": "NV", "name": "Nevada"}], "channels": list(pdash.CHANNELS), "dists": D, "keys": ["R1", "R2", "R3", "R4", "R5", "NEW-1"], "names": {}, "nShape": n,
+    full = {"zips": zips, "states": [{"id": "CA", "name": "California"}, {"id": "NV", "name": "Nevada"}], "channels": list(pdash.CHANNELS), "dists": D, "keys": ["R1", "R2", "R3", "R4", "R5", "NEW-1"], "firm": {}, "names": {}, "nShape": n,
             "natural": [pdash.CHANNELS.index(pdash.NATURAL[d]) for d in D], "rule": [pdash.rule_table()[d] for d in D], "zst": [0] * 7 + [1, 1] + [0] * 4, "ust": [0] * 7 + [1, 1] + [0] * 4, "u": [[1] * n] * 5, "target": 1, "band": 0.1, "whHome": 0, "offMap": [], "pc": none, "psets": [], "pm": [0] * n,
             "base": [[0, "NATIONAL", [0, 1]], [1, "REGIONAL", [0]]], "sets": sets, "held": [5, 2, 1, -1, 3, 1, 6, 4, -1, 1, 1, 7, 8], "firms": ["CRBG"],
             "today": {"CRBG": {"NATIONAL": [0] + none[1:], "WH": [-1] * 6 + [4, 4] + [-1] * 5, "REGIONAL": [1, 2, 1, -1, 3, 1, 1, -1, -1, 1, 1, 7, 8]}},
@@ -568,7 +568,7 @@ def test_sales_follow_the_unit_by_hand():
                        {"id": "wh", "default": "wh", "options": [{"id": "wh", "people": [2, 5], "t": {"WH": "0----0001---0"}, "dom": [0, 1], "replace": {"WH": "all"}, "add": {"WH": [[2, [0, 1]], [5, [1]]]}}]}],
             "sales": {c: [r[i] for r in own] for i, c in enumerate("kzdv")}, "zsal": {"u": [[sold.get((z, d), (0,))[0] * 1e6 for z in range(n)] for d in range(5)]}}
     P = pdash.for_sharing(full)
-    assert P["inPlan"] == [0, 1, 2, 3, 5] and set(P["sales"]["k"]) == {0, 1, 2, 3} and P["handed"] == {"c": [2] * 4, "z": [1, 12, 12, 12], "d": [FI, CHASE, WHS, FI], "v": [2.5e6, 1e6, 0.75e6, 4e6]}, (P["inPlan"], P["sales"], P["handed"])
+    assert P["keys"] == ["R1", "R2", "R3", "R4", "NEW-1", "OTHER-1"] and P["inPlan"] == [0, 1, 2, 3, 4] and set(P["sales"]["k"]) == {0, 1, 2, 3} and P["handed"] == {"c": [2] * 4, "z": [1, 12, 12, 12], "d": [FI, CHASE, WHS, FI], "v": [2.5e6, 1e6, 0.75e6, 4e6]}, (P["inPlan"], P["sales"], P["handed"])
     got = node_simple(r"""(() => { const show = (P) => { const E = makeEngine(P), S = makeSimple(P, E, {label: (k) => P.keys[k], dot: () => '', channel: String, esc: String, money: (v) => String(v / 1e6)}), now = E.run(E.defaults()), base = E.run(E.defaults(), true), rows = (ci, at) => Object.fromEntries([...now.per[ci].keys()].map((k) => [P.keys[k], S.steps(now, base, k, ci, at).own]));
       return [0, 1, 2].map((ci) => { const c = S.changes(now, base, ci, null); return {rows: rows(ci, null), swap: rows(ci, (z) => z === 10 || z === 11), pairs: c.pairs.map((p) => [p.from, p.to, p.zs, p.own]), lost: c.ownLost, gain: c.ownGain, card: S.person(now, base, 1, ci, null).match(/[^>]* of their 2025 sales[^<]*/g)}; }); };
       return [show(P), show({...P, sales: {...P.sales, d: null}}), show({...P, zsal: null}), show({...P, handed: null})]; })()""", P)
@@ -580,7 +580,7 @@ def test_sales_follow_the_unit_by_hand():
     assert {k: mm(v) for k, v in wh["rows"].items()} == {"R3": [1, 1, 6.75, 0, 7.75, 6.75], "NEW-1": [0, 0, 2.5, 0, 2.5, 2.5]}, wh
     assert {k: mm(v) for k, v in reg["rows"].items()} == {"R2": [24, 6.5, 5.5, 17.5, 12, -12], "R4": [5, 2, 24, 3, 26, 21]}, reg
     assert {k: mm(v) for k, v in reg["swap"].items()} == {"R2": [5, 0, 3, 5, 3, -2], "R4": [3, 0, 5, 3, 5, 2]}, reg["swap"]
-    assert sorted((f, t or -1, z, v / 1e6) for f, t, z, v in reg["pairs"]) == [([], 3, [3], 6), ([1], -1, [5], 1.5), ([1], 3, [2, 10], 10), ([2], 3, [12], 5), ([3], 1, [11], 3)] and sorted((f, t, z, v / 1e6) for f, t, z, v in wh["pairs"]) == [([], 2, [0, 5, 12], 4.5), ([], 5, [8], 2.5)], (reg["pairs"], wh["pairs"])
+    assert sorted((f, t or -1, z, v / 1e6) for f, t, z, v in reg["pairs"]) == [([], 3, [3], 6), ([1], -1, [5], 1.5), ([1], 3, [2, 10], 10), ([2], 3, [12], 5), ([3], 1, [11], 3)] and sorted((f, t, z, v / 1e6) for f, t, z, v in wh["pairs"]) == [([], 2, [0, 5, 12], 4.5), ([], 4, [8], 2.5)], (reg["pairs"], wh["pairs"])
     lost, gain = ([dict(zip(c[f], mm(c[f].values()))) for c in (nat, wh, reg)] for f in ("lost", "gain"))
     assert lost == [dict(move=0, overlap=0, channel=0, none=0, shared=0)] * 2 + [dict(move=12, overlap=3, channel=4.5, none=1, shared=0)], lost
     assert gain == [dict(plan=0, outside=0, nobody=1, self=0), dict(plan=4.75, outside=0.75, nobody=2.5, self=1.25), dict(plan=16, outside=6.5, nobody=6, self=1)], gain
@@ -787,7 +787,7 @@ def pages():
 
 def test_one_build_makes_the_two_files_of_the_same_data():
     """plan.html is the owner's page: none of the simple page's code or class; wifi_scenarios.html is the same data (every number, option, name) with the simple flag, the people it shows and the same shapes, and without the
-    names and the own sales of everyone else, which it does not show, and which company's sellers sold in a ZIP, by which nothing is coloured.  The engine and map code is the same text, once in each.  Both are under 15 MB and ask for nothing outside."""
+    keys, the names and the own sales of everyone else, which it does not show (who holds a ZIP today is in tests/test_plan_dashboard.py), and which company's sellers sold in a ZIP, by which nothing is coloured.  The engine and map code is the same text, once in each.  Both are under 15 MB and ask for nothing outside."""
     got = pages()
     if got is None:
         return
@@ -797,9 +797,10 @@ def test_one_build_makes_the_two_files_of_the_same_data():
     js, css = (ROOT / "tools" / "maps" / "plan_dashboard.js").read_text(encoding="utf-8"), CSS.read_text(encoding="utf-8")
     assert a.count(js) == b.count(js) == 1 and "function makeSimple" not in a and "body.simple" not in a and '<body class="simple">' not in a
     assert b.count("function makeSimple(") == 1 and b.count(css) == 1 and b.count('<body class="simple">') == 1
-    da, db = page_.page_data(plan), page_.page_data(simple)
+    da, db = page_.plan_first(page_.page_data(plan)), page_.page_data(simple)
     assert "simple" not in da and "inPlan" not in da and db.pop("simple") is True and len(ours := db.pop("inPlan")) == 52 and len(da["sales"]["k"]) > 1000 and da["sold"]
-    less, h = ("sales", "sold", "names"), db.pop("handed")
+    less, h = ("sales", "sold", "names", "keys", "firm", "base", "colour", "held", "today", "sets", "pc", "psets"), db.pop("handed")
+    assert db["keys"][:52] == da["keys"][:52] and db["firm"] == {k: f for k, f in da["firm"].items() if k in db["keys"]} and [r for r in db["base"] if r[0] < 52] == [r for r in da["base"] if r[0] < 52] and all(a[:52] == da["colour"][c][:52] for c, a in db["colour"].items())
     assert "handed" not in da and set(db["sales"]["k"]) <= set(ours) and dict(zip(zip(h["c"], h["z"], h["d"]), h["v"])) == outsiders(da, ours) and len(h["v"]) > 1000, "of everyone else, what they sold in the ZIPs they hold today, added up"
     assert len(da.pop("mid")) == 2 * da["nShape"] and "mid" not in db          # which contested ZIPs are one area: the owner's page only
     sold = lambda d: {(k, z): round(v, 2) for z, by in own_sales(d).items() for k, v in by.items()}                       # (by firm type in the simple page: the same $ by person and ZIP)
@@ -1147,7 +1148,7 @@ def test_the_file_to_share_has_no_one_elses_name_and_no_screen_of_it_names_or_fi
     plan, simple, names, _ = got
     P, texts = page_.page_data(simple), [open(p, encoding="utf-8").read() for p in (plan, simple)]
     ours = {P["keys"][k] for k in P["inPlan"]}
-    others = [k for k in P["keys"] if k not in ours]
+    others = [k for k in names if k not in ours]
     word = lambda k: re.compile(rf"\bQ{k.lower()}z\b")
     assert len(others) > 40 and "R13" in others and "R44" in others and set(P["names"]) == {k for k in ours if k.startswith("R")}, others
     assert all(word(k).search(texts[0]) and not word(k).search(texts[1]) for k in others) and all(word(k).search(texts[1]) for k in P["names"])
@@ -1929,8 +1930,8 @@ def test_what_the_page_does_not_have_and_a_hash_that_asks_for_it_falls_back():
     assert today["view"]["firm"] == "CompanyBothCRBGEQH" and "Held by two or more" in today["view"]["legend"] and eqh["view"]["hash"].endswith("firm=EQH") and eqh["view"]["zips"] != today["view"]["zips"], (today["view"], eqh["view"])
     assert both["view"] == neither["view"] and both["view"]["hash"] == "#mode=today" and crbg["view"]["hash"] == "#mode=today&firm=CRBG" and crbg["view"]["zips"] < both["view"]["zips"], (both["view"], neither["view"], crbg["view"])
     roles = node_simple("(() => { const E = makeEngine(P); return [...E.run(E.defaults()).per[2].keys()].map((k) => P.keys[k]); })()", P)
-    held = {P["keys"][k] for f in P["firms"] for h in P["today"][f]["REGIONAL"] if h >= 0 for k in P["sets"][h]}
-    off = held - set(roles)
+    all_ = page_.page_data(got[0])                              # (plan.html's: the simple page's data has no one outside the plan)
+    off = {all_["keys"][k] for f in all_["firms"] for h in all_["today"][f]["REGIONAL"] if h >= 0 for k in all_["sets"][h]} - set(roles)
     table = today["text"][today["text"].index("Person"):today["text"].index("Current counts a ZIP")]
     assert len(off) > 10 and set(today["view"]["rows"]) <= set(roles) and not [k for k in off if re.search(rf"\bQ{k.lower()}z\b", table)], sorted(off)
     assert "hold ZIPs here today" not in today["text"], table[-200:]

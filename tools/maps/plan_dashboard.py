@@ -25,7 +25,7 @@ Hawaii, Alaska and Puerto Rico (2026-12-23) are in none of the above: OFF_MAP sa
 (a building, a PO box) takes the one state territory_today.csv records for it, and a California or NY/NJ/PA ledger that does not hold it its prefix's owner: both in `core`, the ledger files are as they were.  The page is
 read by people outside the project: DECISIONS and OPEN_ITEMS are its first panel, and no word on screen may need the project to be read (tests/test_plan_dashboard.py scans it).  `sold` is the map's Sales colours.
 The simple page (2026-12-23) is made by the same `build`: the same payload with `simple` set, the same engine and map code, plan_simple.js and .css with them.  Its sales are `zsal` (zip_channel_sales): ALL 2025 sales in a ZIP, whoever
-sold them, by firm type, which the engine gives to the channels by the opportunity's own rule (`sal`, `salOpen`); and `sales`, a seller's own, of the people it shows only: it names and shows no one but those with a role under an option (for_sharing, 2026-12-24).
+sold them, by firm type, which the engine gives to the channels by the opportunity's own rule (`sal`, `salOpen`); and `sales`, a seller's own, of the people it shows only: it names and shows no one but those with a role under an option (for_sharing, 2026-12-24), and has no key of anyone else (without_outsiders, 2026-12-30).
 Both pages draw display_shapes' ZIPs and states (the Census cartographic boundaries), to look at, never to measure: `geo` still says which ZIPs are drawn and everything that is worked out, also which contested ZIPs are one area (`mid`)."""
 import argparse
 import collections
@@ -512,7 +512,7 @@ def colours(geo, data):
     """{channel: [colour per key]}: the two people of a transfer (`transfers`) wear colours at least APART, and people who coincide or touch (by the states they are assigned in any option, or hold today) different ones,
     as far as PLAN_COLOURS goes: look.colouring for the latter, then one person's colour at a time, the change that helps most, and a printed line on the pairs that are still under it; a key with no place in the channel gets grey (it may still be picked on another tab)."""
     alike = {(a, b) for a in PLAN_COLOURS for b in PLAN_COLOURS if np.linalg.norm(oklab(a) - oklab(b)) < APART}
-    plan, index = set(for_sharing(data)["inPlan"]), {s["id"]: i for i, s in enumerate(data["states"])}
+    plan, index = in_plan(data), {s["id"]: i for i, s in enumerate(data["states"])}
     adj = collections.defaultdict(set)
     for a, b in sm.state_adjacency(geo.states):
         adj[index[a]].add(index[b])
@@ -601,15 +601,83 @@ def handed(data, people):
     return {c: [r[i] for r in rows] for i, c in enumerate("czdv")}
 
 
-def for_sharing(data):
-    """The simple page's data (JSON-ready), from the detailed page's: `simple` set; `inPlan`, the people it can show (owner, 2026-12-24: "we only want to see the shortlisted people and that's it"): the key indices of everyone with a role in any
-    channel under at least one option on the page, of whom it shows those with one under the choices selected (owner, 2026-12-29; plan_simple.js, `people`); nobody else's name, and the 2025 sales by seller (`sales`) of these people only (owner, 2026-12-24: "yes it should show each person's own sales"); of the others who hold ZIPs today what they sold there, added up (`handed`).  No `sold`: nothing there is coloured by company; no `mid`: it has no areas."""
+def in_plan(data):
+    """The people the simple page can show (owner, 2026-12-24: "we only want to see the shortlisted people and that's it"): the key indices of everyone with a role in any channel under at least one option on the page."""
     on = [[o for o in g["options"] if "off" not in o] for g in data["groups"]]
     stays = lambda c, s: all(any(o["replace"].get(c) != "all" and s not in o["replace"].get(c, ()) for o in opts) for opts in on)      # a role of the scenario's own assignment that some option of every choice leaves there
-    people = {k for k, c, sts in data["base"] if any(stays(c, s) for s in sts)} | {k for opts in on for o in opts for adds in o["add"].values() for k, _ in adds}
+    return {k for k, c, sts in data["base"] if any(stays(c, s) for s in sts)} | {k for opts in on for o in opts for adds in o["add"].values() for k, _ in adds}
+
+
+def class_today(data, start, z, held, pieces):
+    """The class of a ZIP on the page's All, Current: `allCls` of plan_dashboard.js's `run` with no choices (3 open, 4 shared, 2 transition, 1 contested, 0 uncontested, -1 nothing).  start: per channel {person: the states they start with}; held, pieces: who holds the ZIP today and the codes of `psets`."""
+    s, t = data["zst"][z], data["ust"][z]
+    on = lambda c, s: {k for k, sts in start[c].items() if s in sts}
+    row, best, shared = 4 * bool(on(0, t)) + 2 * bool(on(1, s)) + bool(on(2, t)), -1, False
+    for c in {data["rule"][d][row] for d, u in enumerate(data["u"]) if t >= 0 and u[z]}:
+        if c == 3 or not on(c, s):
+            return 3
+        who, own = {x >> 1 for x in pieces if x >> 1 in start[c] and not (c == 1 and x & 1)}, on(c, s)
+        if len(own) > 1 and len(own & set(held)) == 1:
+            own = own & set(held)
+        if not who and not data["pm"][z] & (2 if c == 1 else 1):
+            return 3
+        shared, best = shared or len(own) > 1, max(best, 1 if len(who) > 1 else 0 if who and who <= own else 2)
+    return 4 if shared else best
+
+
+def without_outsiders(data, people):
+    """`data` with no one but `people` (key indices) in it.  Who else holds a ZIP today is a stand-in, "OTHER-1" for the first of them there, "OTHER-2" for the second: made of how many there are in the ZIP, channel and company, so it says nothing of who, nor that two ZIPs are one person's.
+    One of them with a role in the starting list is there as the first (second ...) of the channel in the state, which says which channel a $ is in today; in `held` and `pc`, which only the colours of All, Current need, only in a ZIP whose colour would be another without (`class_today`)."""
+    new = {k: i for i, k in enumerate(sorted(people))}
+    start, seats, sets, psets = [collections.defaultdict(set) for _ in CHANNELS], {}, {}, {}          # seats: (channel, 0 for the first ...) -> the states; the stand-in's number is its place
+    seat = lambda c, i: (seats.setdefault((c, i), []), len(new) + list(seats).index((c, i)))
+    intern = lambda table, t: table.setdefault(tuple(sorted(t)), len(table)) if t else -1
+    for k, role, sts in data["base"]:
+        start[CHANNELS.index(role)][k].update(sts)
+    many = lambda c, s: sum(s in sts for k, sts in start[c].items() if k not in new)
+    for c in range(len(CHANNELS)):
+        for s in range(len(data["states"])):
+            for i in range(many(c, s)):
+                seat(c, i)[0].append(s)
+    held, pc = [], []
+    for s, z, h, p in zip(data["zst"], range(len(data["zips"])), data["held"], data["pc"]):
+        who, pieces = data["sets"][h] if h >= 0 else (), data["psets"][p] if p >= 0 else ()
+        ours, others, mine = [k for k in who if k in new], [k for k in who if k not in new], [x for x in pieces if x >> 1 in new]
+        holds, has = [new[k] for k in ours], [new[x >> 1] * 2 + (x & 1) for x in mine]
+        if any(k in a for k in others for a in start) and class_today(data, start, z, who, pieces) != class_today(data, start, z, ours, mine):
+            for c, a in enumerate(start):
+                here = [k for k in others if s in a.get(k, ())]
+                for i, k in [*enumerate(here), *enumerate((k for k in others if k in a and k not in here), many(c, s))]:
+                    holds.append(seat(c, i)[1])
+                    has += [holds[-1] * 2 + (x & 1) for x in pieces if x >> 1 == k]
+        held.append(intern(sets, holds))
+        pc.append(intern(psets, has))
+    today, most = {f: {c: [] for c in CHANNELS} for f in data["firms"]}, len(seats)
+    for c in CHANNELS:
+        for at in zip(*(data["today"][f][c] for f in data["firms"])):
+            who = [data["sets"][h] if h >= 0 else () for h in at]
+            others = [{k for k in w if k not in new} for w in who]
+            n = len(set().union(*others))
+            most = max(most, n)
+            for f, w, o, first in zip(data["firms"], who, others, (0, n - len(others[-1]))):          # the first company's from the first on, the second's to the last: one person of both is counted once
+                today[f][c].append(intern(sets, [new[k] for k in w if k in new] + [len(new) + first + i for i in range(len(o))]))
+    opened = lambda o: {ord(b36(i)): OPEN_CHAR for i, k in enumerate(o["people"]) if k not in new}          # the ZIPs of an owner with no role under any option are open, as the page has them
+    ledger = lambda o: {"people": [new.get(k) for k in o["people"]], "t": {c: t.translate(opened(o)) for c, t in o["t"].items()}} if "t" in o else {}
+    options = lambda g: [{**o, "add": {c: [[new[k], sts] for k, sts in adds] for c, adds in o["add"].items()}, **ledger(o)} for o in g["options"]]
+    keys = [data["keys"][k] for k in new]
+    return {**data, "keys": keys + [f"OTHER-{i + 1}" for i in range(most)], "firm": {k: f for k, f in data["firm"].items() if k in keys},
+            "base": [[new[k], c, sts] for k, c, sts in data["base"] if k in new] + [[len(new) + i, CHANNELS[c], sts] for i, ((c, _), sts) in enumerate(seats.items())],
+            "held": held, "pc": pc, "today": today, "sets": [list(t) for t in sets], "psets": [list(t) for t in psets], "groups": [{**g, "options": options(g)} for g in data["groups"]],
+            "sales": {**data["sales"], "k": [new[k] for k in data["sales"]["k"]]}, **({"colour": {c: [a[k] for k in new] + ["#9A9A9A"] * most for c, a in data["colour"].items()}} if "colour" in data else {})}
+
+
+def for_sharing(data):
+    """The simple page's data (JSON-ready), from the detailed page's: `simple` set; `inPlan`, the people it can show (in_plan), of whom it shows those with a role under the choices selected (owner, 2026-12-29; plan_simple.js, `people`); nobody else's key or name (without_outsiders), and the 2025 sales by seller (`sales`) of these people only
+    (owner, 2026-12-24: "yes it should show each person's own sales"); of the others who hold ZIPs today what they sold there, added up (`handed`).  No `sold`: nothing there is coloured by company; no `mid`: it has no areas."""
+    people = in_plan(data)
     keys, mine = {data["keys"][k] for k in people}, [i for i, k in enumerate(data["sales"]["k"]) if k in people]
-    return {**{k: v for k, v in data.items() if k != "mid"}, "simple": True, "inPlan": sorted(people), "names": {k: n for k, n in data.get("names", {}).items() if k in keys},
-            "sales": {c: a and [a[i] for i in mine] for c, a in data["sales"].items()}, "handed": handed(data, people), "sold": ""}
+    return without_outsiders({**{k: v for k, v in data.items() if k != "mid"}, "simple": True, "inPlan": list(range(len(people))), "names": {k: n for k, n in data.get("names", {}).items() if k in keys},
+                              "sales": {c: a and [a[i] for i in mine] for c, a in data["sales"].items()}, "handed": handed(data, people), "sold": ""}, people)
 
 
 def build(geo, folder, out_path, names=None, run_label="", results=None, sales=None, products="", made_up=(), zip_sales=None):
