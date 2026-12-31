@@ -206,6 +206,11 @@ function makeSimple(P, E, ui) {
     return said.some(Boolean) && `${what.replace('$', () => mm(all))}: ${[...Object.values(words), 'rounding adjustment'].flatMap((w, i) => (said[i] ? `${mm(said[i])} ${w}` : [])).join(', ')}.`;
   }
   const lostOf = (c, M, ci, sales) => ({...(sales ? c.ownLost : c.lost), ...before(M, ci, sales ? 'own' : 'opp', 3)});
+  // coheld: '' or, by Territory, the line over the list where the opportunity of its "keeps it" rows, each rounded by itself, is not what the legend has of them (plan_dashboard.js's moving: to the cent the Lost's second part where they are the same $, else their own): the rows as shown, what rounding leaves, the legend's.
+  function coheld(c, M, ci) {
+    const usd = c.pairs.filter((p) => p.keeps).map((p) => p.opp), sum = total(usd), inRows = total(usd.map(cents)), all = Math.abs(sum - c.lost.overlap) < 0.5 ? inCents(Object.values(lostOf(c, M, ci, false)))[1] : cents(sum), left = all - inRows;
+    return left ? `<p class="notes">Opportunity of co-held ZIPs: ${mm(inRows)} in “keeps it” rows ${left < 0 ? '−' : '+'} ${mm(Math.abs(left))} rounding = ${mm(all)}.</p>` : '';
+  }
   function moved(c, now, ci, sales, M = []) {
     const why = {...WHY, ...Object.fromEntries(Object.keys(before(M, ci, 'opp', 3)).map((w) => [w, `in ${w} by people who join this team`]))};
     const over = cents(c.sums.move.opp + c.sums.gain.opp), got = cents(c.sums.move.opp + c.sums.gain.opp + c.fromChannel), shown = c.ownGain ? sold(c) : {rows: new Map()};
@@ -215,7 +220,7 @@ function makeSimple(P, E, ui) {
       const go = p.to === null ? '' : ` data-go="sel=${esc(P.keys[p.to])}"`, mark = (k) => dot(k, ci);
       return `<tr${go}><td class="l">${names(p.from, mark) || 'No one in the plan'}</td><td class="l">${go ? `<button class="who"${go}>${names([p.to], mark)}</button>${p.keeps ? ' (keeps it)' : ''}` : 'No one'}</td><td>${cnt(p.zs.length)}</td><td>${acct(p.opp)}</td><td>${p.own === null ? 'n/a' : acct(shown.rows.has(p) ? shown.rows.get(p) * 1e4 : p.own)}</td></tr>`;
     });
-    return `${line && `<p class="notes" id="why-lost">${line}</p>`}${rows.length ? `<details id="moves"><summary>All moves${joins(M, ci) ? ` in ${ui.channel(ci)}` : ''} (${rows.length})</summary><table class="pdf"><thead><tr class="h"><th class="l">From</th><th class="l">To</th><th>ZIPs</th><th>Opportunity $MM</th><th>Sales $MM</th></tr></thead><tbody>${rows.join('')}</tbody></table></details>` : ''}`;
+    return `${line && `<p class="notes" id="why-lost">${line}</p>`}${rows.length ? `<details id="moves"><summary>All moves${joins(M, ci) ? ` in ${ui.channel(ci)}` : ''} (${rows.length})</summary>${sales ? '' : coheld(c, M, ci)}<table class="pdf"><thead><tr class="h"><th class="l">From</th><th class="l">To</th><th>ZIPs</th><th>Opportunity $MM</th><th>Sales $MM</th></tr></thead><tbody>${rows.join('')}</tbody></table></details>` : ''}`;
   }
 
   // The everyone table: every person with a role in the plan (now.per[ci]) who has $ or ZIPs there, or in a channel they leave (`whole`), sorted by New (mode 'plan')

@@ -1848,7 +1848,8 @@ def test_the_line_and_the_list_under_the_table_in_changes_by_hand():
     REVIEW (2026-12-30), rounding with returns, no part ever a cent or more off its own $ (so none made of $0, no sign turned), what is left said as rounding.  `team`: Bea, on no National team in New, hands Ann $20,000 in a ZIP both hold, Dee $5,000 in another, and Dee's -$10,000 in Regional are Lost too: -$5,000, $(0.01)MM, is $0.01MM and $(0.01)MM and a rounding of $(0.01)MM, not a co-holder's loss.
     `kept`: Ann keeps a ZIP with $5,000, Bea gives it up with -$10,000: Kept $0.01MM and $(0.01)MM are $0.00, New is $(0.01)MM.  `other`: $1B that only someone of another team hands over is no loss of this one, nor (`apart`) do Bea's $2,000 beside Dee's $4,000 make Dee's $0.01MM.  `same`: a co-holder's $15,000 of the team is the legend's.  Then every mix of a few amounts, against all the ways there are to round each part up or down.
     REVIEW 2 (2026-12-30), the $ are whole real cents, so what they add up to is, in any order: `order`, Ann keeps $4,999.99 and Dee hands over $0.03 and -$0.02, $5,000.00, $0.01MM in the table as in the legend, and a real cent less $0.00 in both.  `half`: Ann keeps $5,000 of a ZIP where Dee, of the same team, gives up $5,000: $0.01MM in the legend, the list and the Lost, and the New's cent less is the legend's rounding.
-    `pinned`: Dee's $5,000 there and a return of $10,000 no one takes are $(0.01)MM lost: the $0.01MM stays the legend's, the rest is a rounding adjustment.  All with every sign turned too."""
+    `pinned`: Dee's $5,000 there and a return of $10,000 no one takes are $(0.01)MM lost: the $0.01MM stays the legend's, the rest is a rounding adjustment.  All with every sign turned too.
+    REVIEW 3 (2026-12-30), the list's line on the opportunity of the ZIPs another keeps: $236,882,400 and $149,952,500 are $386.83MM in the rows and $386.84MM in a Lost of $1,120.29MM; they are $386.83MM, with no line, where one of the two has no place in the table, so the Lost has the other's only; twice $5,000 is $0.02MM in the rows and $0.01MM, twice $4,000 $0.00MM and $0.01MM; $3MM is $3MM."""
     got = node_simple("(() => {" + _mk_node_objects() + ALL_ROWS + r"""const c = S.changes(now, base, 0, null), said = (h) => [h.replace(/<details.*/, '').replace(/<[^>]*>/g, ''), (h.match(/<summary>(.*?)<\/summary>/) || [])[1], rowsOf(h).map((r) => [r.go, ...r.cells])], zero = {move: 0, overlap: 0, channel: 0, none: 0, shared: 0};
       const made = (lost, pairs, over = 0, fromChannel = 0) => S.moved({lost: {...zero, ...lost}, from: new Map(), pairs, sums: {move: {opp: over}, gain: {opp: 0}}, fromChannel}, now, 0, false);
       return {sums: c.sums, team: [[1, false], [1, true], [0, false]].map(([ci, sales]) => said(S.moved(S.changes(now, base, ci, null), now, ci, sales, S.movers(now, base, null)))), opp: said(S.moved(c, now, 0, false)), own: said(S.moved(c, now, 0, true)), cents: said(made({move: 733454900, overlap: 386834900}, [])), back: said(made({move: -5000}, []))[0], gained: [[1004900, 2004900], [5e6, 0]].map((g) => said(made({}, [], ...g))[0]), more: c.fromChannel, three: said(made({}, [{from: [0, 1, 3], to: 2, zs: [1], opp: 0, own: null}])), keeps: said(made({}, [{from: [1], to: 0, keeps: false, zs: [1], opp: 1e6, own: 0}, {from: [1], to: 0, keeps: true, zs: [2, 3], opp: 3e6, own: 5e5}])), none: made({}, []),
@@ -1865,6 +1866,11 @@ def test_the_line_and_the_list_under_the_table_in_changes_by_hand():
     assert got["three"] == ["", "All moves (1)", [["sel=R3", "Ann, Bea &lt;x&gt; &amp; Y and Dee &lt;z&gt; &amp; Co", "Cyrus Offplan", "1", "$0.00", "n/a"]]] and got["none"] == "", got["three"]
     assert got["keeps"] == ["", "All moves (2)", [["sel=R1", "Bea &lt;x&gt; &amp; Y", "Ann (keeps it)", "2", "$3.00", "$0.50"], ["sel=R1", "Bea &lt;x&gt; &amp; Y", "Ann", "1", "$1.00", "$0.00"]]], got["keeps"]
     assert {t: [s["n"], s["opp"], s["own"]] for t, s in got["sums"].items()} == {"kept": [2, 9e6, 3e6], "move": [2, 5e6, 1.75e6], "gain": [1, 1e6, 0.75e6], "lost": [1, 2e6, -0.5e6], "shared": [1, 4e6, 2e6]}, got["sums"]
+    held = node_simple("(() => {" + _mk_node_objects() + r"""const said = (opps, overlap) => { const h = S.moved({lost: {move: 733454900, overlap, channel: 0, none: 0, shared: 0}, pairs: opps.map((opp, i) => ({from: [i + 1], to: 0, keeps: true, zs: [i], opp, own: null})), sums: {move: {opp: 0}, gain: {opp: 0}}, fromChannel: 0}, now, 0, false); return [(h.match(/<\/summary>(.*?)<table/) || [])[1], (h.match(/<summary>(.*?)<\/summary>/) || [])[1]]; };
+      const two = [236882400, 149952500]; return [said(two, 386834900), said(two, 236882400), said([5000, 5000], 0), said([4000, 4000], 0), said([3e6], 3e6), said([...two].reverse(), 386834900)]; })()""", hand_fixture())
+    line = lambda *of: '<p class="notes">Opportunity of co-held ZIPs: %sMM in “keeps it” rows %s %sMM rounding = %sMM.</p>' % of
+    ca = line("$386.83", "+", "$0.01", "$386.84")
+    assert held == [[ca, "All moves (2)"], ["", "All moves (2)"], [line("$0.02", "−", "$0.01", "$0.01"), "All moves (2)"], [line("$0.00", "+", "$0.01", "$0.01"), "All moves (2)"], ["", "All moves (1)"], [ca, "All moves (2)"]], held
     assert got["fourth"] == "Gained $4.02MM of sales: $1.00MM handed over by people in the plan, $1.01MM handed over by people not in the plan, $1.01MM in ZIPs no one holds today, $1.00MM their own sales that did not count for them before.", got["fourth"]
     assert got["old"][0] == "" and {r[-1] for r in got["old"][2]} == {"n/a"}, got["old"]
 
@@ -1929,6 +1935,7 @@ def test_the_line_and_the_list_under_the_table_in_changes_by_hand():
 def test_the_legend_the_line_and_the_list_of_changes_agree_with_the_tables_total_and_with_each_other():
     """On the page, for the suggested choices and every single option, on each channel, the country, California and NY NJ PA, by Territory and by Sales, all from the text on screen.  The legend: Kept is the Total's Kept, and the ZIPs of Kept, of Outline to someone else and of White outline are the Total's New; Outline's two parts, White outline and Lost, no one takes it are the list's rows from
     someone to someone, to one who keeps it, from no one and to no one: the ZIPs, and the $ within the rows' rounding.  The ZIPs of Outline to another holder are Kept's too, and their $, today's, are not in the Total's Gained but in its Lost: to the cent the line's "where two or more hold it today and one keeps it", but where two people give up one ZIP or one of them has no place in the table.  By Sales the $ only, where there are any: Outline's two and White outline are what the rows as shown add up to, to the cent, Kept the Total's, and what is gained in ZIPs they keep, but for what a co-holder of the plan hands over, has what rounding leaves, 0.02 at most, so that the five add up to the Total's New as shown; with nothing gained there they can be 0.01 off it.  With ca=C, California, Regional, the one row of Outline to someone else is $22.09MM in both.  The line's Lost is the Total's Lost, its parts add up to it as shown, what those who join the team lose in the channel they leave being one of its own; and it names who has a place in the list and none in the table, and the team they are on; then the list says whose channel it is.  Where people keep ZIPs that have more $ in New than today, and only there, it has the Total's Gained too, in two parts that add up to it as shown: those $, worked out here from the engine's, and the $ of the ZIPs taken over, the list's.  By Sales it has the Total's Gained wherever there is one, in up to four parts, by from whom, that add up to it as shown; the list's are the Gained but for what comes to people in ZIPs they keep, worked out here from the engine's.  The list is closed, biggest first.
+    REVIEW 3 (2026-12-30): by Territory, where the $ of the rows that say "keeps it" as shown are not what the legend says of them (California, National: $236.88MM and $149.95MM, $386.84MM), and only there, a line between the list's head and its table, in sight once it is open, has the three: the rows', the rounding and the legend's, to the cent, which is the Lost's where both are of the same people.  It is no row and not in the count; by Sales, where the rows are the legend's, there is none.
     A class with no ZIP is not in the legend; one with none drawn says so, and the ZIPs not drawn are counted from the page's data."""
     got = pages()
     if got is None:
@@ -1938,7 +1945,8 @@ def test_the_legend_the_line_and_the_list_of_changes_agree_with_the_tables_total
     views = [("&".join([f"tab={t}", "chg=1", *([f"area={a}"] if a else []), *(f"{g}={o}" for g, o in c.items())]), t, a, c) for c in sets for t in P["channels"] for a in ("", "CA", "NY NJ PA")]
     read = """() => { const row = (r) => [...r.cells].map((c) => c.textContent);
       return {total: row(document.querySelector('#cmp .tscroll tr.t')), names: [...document.querySelectorAll('#cmp .tscroll .who')].map((b) => b.textContent), keys: [...document.querySelectorAll('#legend > span:not(.end):not(.scope)')].map((e) => e.textContent), line: document.querySelector('#why-lost')?.textContent || '', scope: document.querySelector('#legend .scope')?.textContent,
-        open: document.querySelector('#moves')?.open, head: document.querySelector('#moves summary')?.textContent, rows: [...document.querySelectorAll('#moves tbody tr')].map((r) => [r.dataset.go || '', ...row(r)])}; }"""
+        open: document.querySelector('#moves')?.open, head: document.querySelector('#moves summary')?.textContent, rows: [...document.querySelectorAll('#moves tbody tr')].map((r) => [r.dataset.go || '', ...row(r)]),
+        notes: [...document.querySelectorAll('#moves p')].map((p) => { const m = p.parentElement, box = (e) => e.getBoundingClientRect(); m.open = true; const seen = p.previousElementSibling.tagName === 'SUMMARY' && p.nextElementSibling.tagName === 'TABLE' && box(p).height > 10 && box(p).top >= box(m).top && box(p).bottom <= Math.min(box(m).bottom, innerHeight); m.open = false; return [p.textContent, seen]; })}; }"""
     seen = each_in_chromium(got[1], [h + by for h, *_ in views for by in ("", "&by=sales")], read)
     seen = list(zip(seen[::2], seen[1::2]))
     types = node_simple("""(() => { const E = makeEngine(P), S = makeSimple(P, E, {label: String, dot: () => '', esc: String}), base = E.run(E.defaults(), true);
@@ -1946,7 +1954,7 @@ def test_the_legend_the_line_and_the_list_of_changes_agree_with_the_tables_total
         for (const [z, t] of s) { for (const x of [t, ...(t === 'kept' && from.get(z).length ? ['over'] : [])]) (n[x] ||= [0, 0])[z < P.nShape ? 0 : 1]++; if (t === 'kept') more += Math.max(0, now.usd[ci][z] - base.usd[ci][z] - base.openNat[ci][z]); } return [n, more, still]; }); })()""" % json.dumps([v[1:] for v in views]), P)
     num = lambda s: (-1 if "(" in s else 1) * round(float(re.sub(r"[^\d.]", "", s)) * 100) if re.search(r"\d", s) else 0       # "$(1,234.50)" in whole cents of $MM; "–" is none
     kinds = {"Kept": "kept", "Outline: who gives it up": "move", "White outline: gained, no one in the plan has it today": "gain", "Lost, no one takes it": "lost", "Shared, not yet split": "shared"}
-    parts_, came_, away, none_drawn, n_c, from_channel, tied = set(), set(), 0, 0, 0, collections.Counter(), collections.Counter()
+    parts_, came_, away, none_drawn, n_c, from_channel, tied, noted = set(), set(), 0, 0, 0, collections.Counter(), collections.Counter(), collections.Counter()
     for (h, tab, a, c), two, (n, more, still) in zip(views, seen, types):
         switch, word = any(tab in cs for old_new in switch_of(P, c, a).values() for cs in old_new), dict(WH="WH").get(tab, tab.title())
         for sales, v in enumerate(two):
@@ -1981,6 +1989,13 @@ def test_the_legend_the_line_and_the_list_of_changes_agree_with_the_tables_total
             lost_ = next((num(p) for p, w in parts if w.startswith("where two or more hold it today")), 0)
             assert not same or abs(usd.get("over", 0) - lost_) <= sales * (0.5 * len(keeps) + 1), (h, sales, usd, v["line"])
             tied[sales, usd.get("over", 0) == lost_] += bool(keeps)
+            in_rows, notes = sum(num(r[4]) for r in keeps), v["notes"]
+            assert len(notes) == (not sales and in_rows != usd.get("over", 0)) and all(seen_ for _, seen_ in notes), (h, sales, in_rows, usd, notes)
+            for note, _ in notes:
+                a, sign, left, all_ = re.fullmatch(r"Opportunity of co-held ZIPs: (\$[\d,.]+)MM in “keeps it” rows ([+−]) (\$[\d,.]+)MM rounding = (\$[\d,.]+)MM\.", note).groups()
+                assert num(a) == in_rows and 0 < num(left) <= 0.5 * len(keeps) + 1 and in_rows + (num(left) if sign == "+" else -num(left)) == num(all_) == usd["over"] and (not same or num(all_) == lost_), (h, note, usd, v["line"])
+                noted[sign, same, switch] += 1
+            assert sales or h != "tab=NATIONAL&chg=1&area=CA" or [r[4] for r in keeps] == ["$236.88", "$149.95"] and notes == [["Opportunity of co-held ZIPs: $386.83MM in “keeps it” rows + $0.01MM rounding = $386.84MM.", True]] and usd["over"] == lost_ == 38684, (h, keeps, notes, v["line"])
             if sales:
                 came = re.search(r"Gained (\S+)MM of sales: (.*?)\.(?: Qr|$)", v["line"])
                 parts = re.findall(r"(\$\(?[\d,.]+\)?)MM ([\w ,]+?)(?=, \$|$)", came[2]) if came else []
@@ -1997,7 +2012,7 @@ def test_the_legend_the_line_and_the_list_of_changes_agree_with_the_tables_total
             said = set(re.findall(r"(\S+) \([\d,]+ ZIPs? today\) is now on the (?:National|Regional) team\.", v["line"]))
             assert gone <= said and not said & names, (h, gone, said)
             away += bool(gone)
-    assert parts_ == {"in National by people who join this team", "in Regional by people who join this team", "to someone else in the plan", "where two or more hold it today and one keeps it", "to another channel", "in ZIPs no one takes", "shared, not yet split"} and came_ == {"handed over by people in the plan", "handed over by people not in the plan", "in ZIPs no one holds today", "their own sales that did not count for them before"} and away and none_drawn and n_c == 1 and len(seen) == 99 and from_channel == {"WH": 22, "REGIONAL": 2, "NATIONAL": 2} and tied[0, True] > 50 and tied[0, False] > 1, (parts_, came_, away, none_drawn, len(seen), from_channel, tied)
+    assert parts_ == {"in National by people who join this team", "in Regional by people who join this team", "to someone else in the plan", "where two or more hold it today and one keeps it", "to another channel", "in ZIPs no one takes", "shared, not yet split"} and came_ == {"handed over by people in the plan", "handed over by people not in the plan", "in ZIPs no one holds today", "their own sales that did not count for them before"} and away and none_drawn and n_c == 1 and len(seen) == 99 and from_channel == {"WH": 22, "REGIONAL": 2, "NATIONAL": 2} and tied[0, True] > 50 and tied[0, False] > 1 and [set(x) for x in zip(*noted)] == [{"+", "−"}, {True, False}, {True, False}], (parts_, came_, away, none_drawn, len(seen), from_channel, tied, noted)
 
 
 def test_the_hover_text_of_changes_has_who_has_the_zip_and_who_gets_it_in_one_bold_line():
@@ -2084,6 +2099,7 @@ def test_the_hover_text_has_all_the_sales_that_leave_the_tab_for_another_channel
 
 def test_some_cents_and_a_return_of_half_a_cent_of_a_million_are_said_the_same_everywhere():
     """The page with these sales only.  REVIEW (2026-12-30): a -$5,000 return of who holds 90010 today, ca=C, California, Regional, Changes: $(0.01) in All moves and in the table, and in the legend too, which had nothing.  Current's legend, WH: of a -$5,000 return of someone who does not hold the ZIP all is "not in the table".
+    Current's legend, Regional, Texas: of a person's $4,999.94 in a ZIP they hold and $5,000 in one they do not, $0.01MM in all, the $5,000, $0.01MM, is "not in the table (in ZIPs they do not hold)"; the table's Current is $0.00.
     National, California: a transfer's label with $0.41 of sales, or a return of as much, is "under $1 sales", not $0; with none "no sales"."""
     got = pages()
     if got is None:
@@ -2096,7 +2112,9 @@ def test_some_cents_and_a_return_of_half_a_cent_of_a_million_are_said_the_same_e
     holder, = holds("REGIONAL", z) & set(P["inPlan"])
     wh = min(k for x in range(P["nShape"]) for k in holds("WH", x) if k in people(P))
     apart = next(x for x in range(P["nShape"]) if P["zst"][x] >= 0 and holds("WH", x) and wh not in holds("WH", x))
-    rows = [(holder, z, FI, -5000), (wh, apart, WHS, -5000), *((p["from"][0], p["zs"][0], CHASE, v) for p, v in zip(pairs, (0.41, -0.41)))]
+    texas = [x for x in range(P["nShape"]) if P["zst"][x] >= 0 and P["states"][P["zst"][x]]["id"] == "TX" and holds("REGIONAL", x)]
+    seller, has, not_ = next((k, a, b) for a in texas for k in sorted(holds("REGIONAL", a) & people(P)) if ("REGIONAL", k) in roles_of(P) for b in texas if k not in holds("REGIONAL", b))
+    rows = [(holder, z, FI, -5000), (wh, apart, WHS, -5000), (seller, has, FI, 4999.94), (seller, not_, FI, 5000), *((p["from"][0], p["zs"][0], CHASE, v) for p, v in zip(pairs, (0.41, -0.41)))]
     u = [[0] * len(P["zips"]) for _ in P["dists"]]
     for _, x, d, v in rows:
         u[d][x] += v
@@ -2107,10 +2125,11 @@ def test_some_cents_and_a_return_of_half_a_cent_of_a_million_are_said_the_same_e
             g.write(before + json.dumps({**P, "sales": dict(zip("kzdv", map(list, zip(*rows)))), "handed": {c: [] for c in "czdv"}, "zsal": {**P["zsal"], "u": u}}) + after)
         look = """--dump=({keys: [...document.querySelectorAll('#legend .key, #own-note')].map((e) => e.textContent), rows: [...document.querySelectorAll('#moves tbody tr')].map((r) => r.cells[4].textContent), total: [...document.querySelectorAll('#cmp .tscroll tr.t td')].slice(-6).map((c) => c.textContent), line: document.querySelector('#why-lost')?.textContent,
           labels: Object.fromEntries(JSON.parse(document.body.dataset.labs).map((l) => l.split('\\n')))})"""
-        ca, current, national = page_.in_chromium(path, *[s for h in ("tab=REGIONAL&area=CA&chg=1&by=sales&ca=C", "tab=WH&mode=today&by=sales", "area=CA&chg=1&by=sales") for s in (f"--hash={h}", look)], size="1366x950")
+        ca, current, national, mixed = page_.in_chromium(path, *[s for h in ("tab=REGIONAL&area=CA&chg=1&by=sales&ca=C", "tab=WH&mode=today&by=sales", "area=CA&chg=1&by=sales", "tab=REGIONAL&area=TX&mode=today&by=sales") for s in (f"--hash={h}", look)], size="1366x950")
     assert [r for r in ca["rows"] if r != "$0.00"] == ["$(0.01)"] and ca["total"] == ["$0.00", "$0.00", "$(0.01)", "$0.00", "$(0.01)", "$(0.01)"] and "Outline: who gives it up: $(0.01)MM sales to someone else; to another holder" in ca["keys"] and "Kept" not in "".join(ca["keys"]), ca
     assert re.fullmatch(r"Gained \$\(0\.01\)MM of sales: \$\(0\.01\)MM handed over by people in the plan\. Qr108z \(570 ZIPs today\) is now on the National team\.", ca["line"]), ca["line"]
     assert current["keys"][-1] == "Their own 2025 sales: $(0.01)MM, in 0 ZIPs; $(0.01)MM of it not in the table (in ZIPs they do not hold)" and current["total"] == ["$0.00"] * 6, current
+    assert mixed["keys"][-1] == "Their own 2025 sales in Texas: $0.01MM, in 2 ZIPs; $0.01MM of it not in the table (in ZIPs they do not hold)" and mixed["total"][0] == "$0.00", mixed
     name = lambda k: got[2].get(P["keys"][k], P["keys"][k]).replace("Ann ", "")
     assert [national["labels"].get(" and ".join(map(name, p["from"])) + f" → {name(p['to'])}") for p in pairs] == ["under $1 sales"] * 2 + ["no sales"], (pairs, national["labels"])
 
