@@ -1424,7 +1424,7 @@ def test_by_sales_the_map_the_legend_and_the_table_have_the_same_sales_in_curren
             if f == "both":
                 assert v["total"][9] == acct(mm(team)), (where, v["total"], row)
             why = [*(["in ZIPs they do not hold"] if any(cents(x - h) for *_, x, h in ours) else []), *(["of people with no row in it"] if t != "ALL" and any(k not in roles[c] for c, k, *_ in ours) else [])]
-            off = mm(usd) + more - mm(team) if f == "both" else mm(usd) - mm(row)
+            off = mm(usd - row)
             from_ = sorted({c for old, new in switch_of(P, sets[i], a).values() if t in new for c in old if c != t})
             joined[t] += more > 0
             n = sum(want[z] != GREY for z in range(len(want)) if inside(z))
@@ -1844,7 +1844,9 @@ def test_an_outline_is_drawn_inside_its_block_and_two_peoples_side_by_side():
 
 def test_the_line_and_the_list_under_the_table_in_changes_by_hand():
     """hand_fixture: Ann loses $3MM of ZIP 1 to another channel, ZIP 4 ($2MM) that no one takes and ZIP 3 ($4MM), shared: the table's $9MM; of own sales $2MM less a $0.5MM return.  Ann gains ZIPs 2 ($5MM) and 7 ($1MM), and $3MM of ZIP 6, which Ann keeps, from another channel: the table's $9MM too; of the sales Bea hands over $0.25MM and Cyrus $0.5MM, $0.75MM are in ZIP 7, no one's, and $1MM are Ann's own in ZIP 2.  Bea, whose ZIP 2 goes to Ann, has no role in the channel: in the list, the most $ first; a row goes to who gets the ZIPs.  On WH, the team Bea joins, the $9MM and $0.25MM Bea loses in National are a part of their own, the last; the list there has no move, and National's says it is National's, and where Bea is.
-    The parts as shown add up to the Lost as shown: $733.4549MM and $386.8349MM are $1,120.29MM, so the second is $386.84MM, and the first stays the legend's $733.45MM; $1.0049MM and $2.0049MM gained are $3.01MM; -$5,000 is $(0.01)MM, as the table has it.  With no $ from another channel there is nothing on Gained.  By Sales the four parts of Gained, of made-up ones, are as shown the Gained as shown.  With no firm types in the file there is no line on sales, and n/a in the list.  Three people are named, each of them; with nothing lost there is no line, with no move no list.  Who gives up ZIPs that another keeps has a row too, to that one, who "keeps it"."""
+    The parts as shown add up to the Lost as shown: $733.4549MM and $386.8349MM are $1,120.29MM, so the second is $386.84MM, and the first stays the legend's $733.45MM; $1.0049MM and $2.0049MM gained are $3.01MM; -$5,000 is $(0.01)MM, as the table has it.  With no $ from another channel there is nothing on Gained.  By Sales the four parts of Gained, of made-up ones, are as shown the Gained as shown.  With no firm types in the file there is no line on sales, and n/a in the list.  Three people are named, each of them; with nothing lost there is no line, with no move no list.  Who gives up ZIPs that another keeps has a row too, to that one, who "keeps it".
+    REVIEW (2026-12-30), rounding with returns, no part ever a cent or more off its own $ (so none made of $0, no sign turned), what is left said as rounding.  `team`: Bea, on no National team in New, hands Ann $20,000 in a ZIP both hold, Dee $5,000 in another, and Dee's -$10,000 in Regional are Lost too: -$5,000, $(0.01)MM, is $0.01MM and $(0.01)MM and a rounding of $(0.01)MM, not a co-holder's loss.
+    `kept`: Ann keeps a ZIP with $5,000, Bea gives it up with -$10,000: Kept $0.01MM and $(0.01)MM are $0.00, New is $(0.01)MM.  `other`: $1B that only someone of another team hands over is no loss of this one, nor (`apart`) do Bea's $2,000 beside Dee's $4,000 make Dee's $0.01MM.  `same`: a co-holder's $15,000 of the team is the legend's.  Then every mix of a few amounts, against all the ways there are to round each part up or down."""
     got = node_simple("(() => {" + _mk_node_objects() + ALL_ROWS + r"""const c = S.changes(now, base, 0, null), said = (h) => [h.replace(/<details.*/, '').replace(/<[^>]*>/g, ''), (h.match(/<summary>(.*?)<\/summary>/) || [])[1], rowsOf(h).map((r) => [r.go, ...r.cells])], zero = {move: 0, overlap: 0, channel: 0, none: 0, shared: 0};
       const made = (lost, pairs, over = 0, fromChannel = 0) => S.moved({lost: {...zero, ...lost}, from: new Map(), pairs, sums: {move: {opp: over}, gain: {opp: 0}}, fromChannel}, now, 0, false);
       return {sums: c.sums, team: [[1, false], [1, true], [0, false]].map(([ci, sales]) => said(S.moved(S.changes(now, base, ci, null), now, ci, sales, S.movers(now, base, null)))), opp: said(S.moved(c, now, 0, false)), own: said(S.moved(c, now, 0, true)), cents: said(made({move: 733454900, overlap: 386834900}, [])), back: said(made({move: -5000}, []))[0], gained: [[1004900, 2004900], [5e6, 0]].map((g) => said(made({}, [], ...g))[0]), more: c.fromChannel, three: said(made({}, [{from: [0, 1, 3], to: 2, zs: [1], opp: 0, own: null}])), keeps: said(made({}, [{from: [1], to: 0, keeps: false, zs: [1], opp: 1e6, own: 0}, {from: [1], to: 0, keeps: true, zs: [2, 3], opp: 3e6, own: 5e5}])), none: made({}, []),
@@ -1863,6 +1865,35 @@ def test_the_line_and_the_list_under_the_table_in_changes_by_hand():
     assert {t: [s["n"], s["opp"], s["own"]] for t, s in got["sums"].items()} == {"kept": [2, 9e6, 3e6], "move": [2, 5e6, 1.75e6], "gain": [1, 1e6, 0.75e6], "lost": [1, 2e6, -0.5e6], "shared": [1, 4e6, 2e6]}, got["sums"]
     assert got["fourth"] == "Gained $4.02MM of sales: $1.00MM handed over by people in the plan, $1.01MM handed over by people not in the plan, $1.01MM in ZIPs no one holds today, $1.00MM their own sales that did not count for them before.", got["fourth"]
     assert got["old"][0] == "" and {r[-1] for r in got["old"][2]} == {"n/a"}, got["old"]
+
+    def rounded(own, today, new=(0, 0)):                         # {person: [$ in National by ZIP, $ in Regional in the third]}, who holds the first two ZIPs today, who has them in New
+        f, none = hand_fixture(), [[] for _ in range(8)]
+        f.update(__H=[[*today, *none[2:]], [], [[], [], [3], *none[3:]]], __in=[0, 2], __own={k: {z: [v, 0] if z < 2 else [0, v] for z, v in enumerate(vs)} for k, vs in own.items()}, zsal={"u": [[0] * 8] * 2})
+        f["__now"]["own"][0] = [*new, *[-1] * 6]
+        return node_simple("(() => {" + _mk_node_objects() + ALL_ROWS + """const c = S.changes(now, base, 0, null), {rows, ...sold} = S.sold(c);
+          return {sold, rows: [...rows.values()], line: S.moved(c, now, 0, true, S.movers(now, base, null)).replace(/<details.*/, '').replace(/<[^>]*>/g, ''), total: rowsOf(S.everyone(now, base, 0, null, 'plan')).pop().cells.slice(-6)}; })()""", f)
+    bea = " Bea &lt;x&gt; &amp; Y (1 ZIP today) is now on the WH team."
+    team, kept, other, apart, same = rounded({1: [20000], 3: [0, 5000, -10000]}, [[0, 1], [3]]), rounded({0: [5000], 1: [-10000]}, [[0, 1], []], (0, -1)), rounded({1: [1e9]}, [[0, 1], []], (0, -1)), rounded({1: [2000], 3: [4000, 6000]}, [[0, 1, 3], [3]]), rounded({0: [4000], 3: [15000]}, [[0, 3], []], (0, -1))
+    assert team["line"] == "Lost $(0.01)MM of their own sales: $0.01MM to someone else in the plan, $(0.01)MM in Regional by people who join this team, $(0.01)MM rounding adjustment. Gained $0.03MM of sales: $0.03MM handed over by people in the plan." + bea and team["total"][3] == "$(0.01)", team
+    assert team["sold"] == {"kept": 0, "move": 1, "over": 2, "gain": 0, "more": 0, "rounding": 0} and team["rows"] == [1, 2], team
+    assert kept["sold"] == {"kept": 1, "move": 0, "over": -1, "gain": 0, "more": 0, "rounding": -1} and kept["rows"] == [-1] and kept["total"] == ["$0.01", "$0.01", "$(0.01)", "$0.00", "$(0.01)", "$(0.01)"], kept
+    assert other["line"] == "Gained $1,000.00MM of sales: $1,000.00MM handed over by people in the plan." + bea and other["sold"]["over"] == 100000, other
+    assert apart["line"] == "Lost $0.01MM of their own sales: $0.01MM to someone else in the plan. Gained $0.01MM of sales: $0.01MM handed over by people in the plan." + bea and apart["sold"]["over"] == 1, apart
+    assert same["sold"]["over"] == 2 and same["sold"]["rounding"] == 0 and same["line"].startswith("Lost $0.02MM of their own sales: $0.02MM where two or more hold it today and one keeps it."), same
+    amounts = [-15000, -10000, -5000, -3000, 0, 0.41, 4000, 5000, 10000]
+    mixes, parts = [list(m) for m in itertools.product(amounts, repeat=4)], [list(m) for m in itertools.product([-10000, -5000, 0, 0.41, 5000, 10000], repeat=5)]
+    tried = node_simple("""(() => { const S = makeSimple(P.p, {UNITS: true}, {}), pair = (from, keeps, own) => ({from, to: 0, keeps, own});
+      return {far: S.inCents([0, 0], [, 100000]), mixes: P.mixes.map((m) => S.inCents(m)), sold: P.parts.map(([kept, move, over, gain, more]) => { const {rows, ...s} = S.sold({sums: {kept: {own: kept}}, ownGain: {plan: move + over, outside: gain + more}, pairs: [pair([1], false, move - 5000), pair([2], false, 5000), pair([1], true, over), pair([], false, gain)]}); return [s, [...rows.values()]]; })}; })()""", {"p": hand_fixture(), "mixes": mixes, "parts": parts})
+    whole, ways = lambda v: int(abs(v) / 1e4 + 0.5) * (-1 if v < 0 else 1), lambda v: {math.floor(v / 1e4), math.ceil(v / 1e4)}
+    can = lambda usd: any(whole(usd[0]) + sum(w) == whole(sum(usd)) for w in itertools.product(*map(ways, usd[1:])))       # the first is as it is
+    assert tried["far"] == [0, 100000], tried["far"]             # one step a part at most, not one for each cent there is to go
+    for usd, c in zip(mixes, tried["mixes"]):
+        assert c[0] == whole(usd[0]) and all(n in ways(v) for n, v in zip(c, usd)) and (sum(c) == whole(sum(usd))) == can(usd) and (can(usd) or c == list(map(whole, usd))), (usd, c)
+    for usd, (s, rows) in zip(parts, tried["sold"]):
+        c = [s[k] for k in ("kept", "move", "over", "gain", "more")]
+        assert c[0] == whole(usd[0]) and all(n in ways(v) for n, v in zip(c, usd)) and sum(c) + s["rounding"] == whole(sum(usd)) and (s["rounding"] == 0) == can(usd), (usd, s)
+        assert [rows[0] + rows[1], *rows[2:]] == c[1:4] and all(n in ways(v) for n, v in zip(rows, (usd[1] - 5000, 5000, *usd[2:4]))), (usd, s, rows)
+    assert 0 < sum(not can(m) for m in mixes) < len(mixes) and {s["rounding"] for s, _ in tried["sold"]} == {-1, 0, 1}, "both kinds are there"
 
 
 def test_the_legend_the_line_and_the_list_of_changes_agree_with_the_tables_total_and_with_each_other():
