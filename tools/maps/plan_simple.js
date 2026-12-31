@@ -111,7 +111,7 @@ function makeSimple(P, E, ui) {
   // What the page's Changes shows: who has each ZIP of the area in the channel today and under the plan, the people of the plan only (`people`: also one with a role in another channel and none in this one).
   // type: ZIP -> 'kept' (its New owner holds it today), 'move' (others of the plan do), 'gain' (none of them does), 'lost' (held today, nobody's in New) or 'shared' (not yet split); nothing for a ZIP nobody has in either.
   // from: the same ZIPs -> who holds it today and does not own it in New, in key order.  pairs: the moves, gains (from: []) and losses (to: null) by who and to whom: their ZIPs, opp (the New owner's $ there; lost: today's)
-  // and own (the 2025 sales that come to `to` with them; lost: those `from` made there and give up; null as in steps).
+  // and own (the 2025 sales that come to `to` with them; lost: those `from` made there and give up; null as in steps); and, with keeps, the kept ZIPs that `from` hold today too and give up to `to`: opp today's $, own what `from` hand over: with one of them, and that one in the table, lost's and ownLost's overlap.
   // lost: the Total's Lost of the everyone table by why, for its people (now.per[ci]): move (to another), overlap (another of today's holders keeps it), channel (the $ of a ZIP they keep that change channel), none (nobody's), shared; ownLost: the same of their own sales, unit by unit: one that changes channel is channel where someone has it there, else none or shared; null as in steps.
   // sums: the ZIPs (n; off: those with no shape on the map), opp and own of each type, as the pairs have them; of 'kept' the everyone table's Kept, of 'shared' the $ there and what those who hold it today sold.
   // came: ZIP -> the sales its New owner has there in New, usd (shared, or no one's: what would come with it), and what comes by from whom, as `comes` has it; nothing without what sales need (E.UNITS).
@@ -143,11 +143,11 @@ function makeSimple(P, E, ui) {
         if (own >= 0) for (const f in ownGain) ownGain[f] += c.got[f];
         came.set(z, {usd: c.kept + total(c.got), ...c.got});
       }
-      if (t === 'kept' || t === 'shared') continue;
-      const to = own < 0 ? null : own, id = who + '>' + to;       // (nobody's, open or not, is one)
-      if (!pairs.has(id)) pairs.set(id, {from: who, to, zs: [], opp: 0, own: E.UNITS ? 0 : null});
+      if (t === 'shared' || had && !who.length) continue;
+      const to = own < 0 ? null : own, id = who + '>' + to + had;       // (nobody's, open or not, is one)
+      if (!pairs.has(id)) pairs.set(id, {from: who, to, keeps: had, zs: [], opp: 0, own: E.UNITS ? 0 : null});
       const p = pairs.get(id);
-      p.zs.push(z); p.opp += opp; if (E.UNITS) p.own += sales;
+      p.zs.push(z); p.opp += had ? a : opp; if (E.UNITS) p.own += had ? comes(now, base, plan, own, ci, z, ci).got.plan : sales;
     }
     return {type, from, came, pairs: [...pairs.values()], lost, ownLost, ownGain, sums, fromChannel};
   }
@@ -175,7 +175,7 @@ function makeSimple(P, E, ui) {
       away.size && `Not in the table: ${[...away].map(([k, n]) => `${esc(label(k))} (${zips(n)} today)`).join(', ')}, with no place on this tab under these choices.`].filter(Boolean).join(' ');
     const rows = [...c.pairs].sort((a, b) => b.opp - a.opp || b.zs.length - a.zs.length).map((p) => {
       const go = p.to === null ? '' : ` data-go="sel=${esc(P.keys[p.to])}"`, mark = (k) => dot(k, ci);
-      return `<tr${go}><td class="l">${names(p.from, mark) || 'No one in the plan'}</td><td class="l">${go ? `<button class="who"${go}>${names([p.to], mark)}</button>` : 'No one'}</td><td>${cnt(p.zs.length)}</td><td>${acct(p.opp)}</td><td>${p.own === null ? 'n/a' : acct(p.own)}</td></tr>`;
+      return `<tr${go}><td class="l">${names(p.from, mark) || 'No one in the plan'}</td><td class="l">${go ? `<button class="who"${go}>${names([p.to], mark)}</button>${p.keeps ? ' (keeps it)' : ''}` : 'No one'}</td><td>${cnt(p.zs.length)}</td><td>${acct(p.opp)}</td><td>${p.own === null ? 'n/a' : acct(p.own)}</td></tr>`;
     });
     return `${line && `<p class="notes" id="why-lost">${line}</p>`}${rows.length ? `<details id="moves"><summary>All moves (${rows.length})</summary><table class="pdf"><thead><tr class="h"><th class="l">From</th><th class="l">To</th><th>ZIPs</th><th>Opportunity $MM</th><th>Sales $MM</th></tr></thead><tbody>${rows.join('')}</tbody></table></details>` : ''}`;
   }
@@ -241,5 +241,5 @@ function makeSimple(P, E, ui) {
     return `<div class="tscroll"><div class="pp"><div><h3>Opportunity and Sales Impact</h3><table class="pdf">${head}<tbody>${tr('Opportunity', t.opp, acct)}${tr('Sales', t.own, acct)}${tr('ZIPs', t.zip, cnt)}</tbody></table>${more}${shared}${elsewhere}${NO_SALES}</div>${list('Gained from', t.from, also)}${list('Lost to', t.to)}</div></div>`;
   }
 
-  return {people, steps, changes, comes, sellers, moved, everyone, person, acct, cents, mm, cnt, zips, names};
+  return {people, steps, changes, comes, sellers, moved, everyone, person, acct, cents, inCents, mm, cnt, zips, names};
 }

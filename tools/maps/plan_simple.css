@@ -77,6 +77,12 @@ body.simple #notes table.pdf thead th { position: static; }
 body.simple .notes { padding: 0 0 8px; margin-top: 6px; font-size: 12px; color: var(--ink-2); }
 body.simple .small { margin-top: 6px; font-size: 12px; color: var(--ink-2); }
 body.simple .proto { background: #FA9454; color: #20113E; border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 700; }
+/* Changes' bottom line has the most to say: under 1366 px its keys run on like text, so that two lines, three in a narrow window, are enough */
+@media (max-width: 1365px) {
+  body.simple .legend:has(.edged) { display: flow-root; line-height: 20px; }
+  body.simple .legend:has(.edged) > span { margin-right: 10px; }
+  body.simple .legend:has(.edged) > .end { float: right; margin-right: 0; }
+}
 /* a tablet on its side: the table is as wide as the page, under the map and the questions */
 @media (min-width: 1101px) and (max-width: 1365px) {
   body.simple main { grid-template-columns: minmax(0, 1fr) 340px; }
