@@ -108,6 +108,32 @@ function makeSimple(P, E, ui) {
     return {opp: net(o), own: E.UNITS ? net(w) : null, zip: net(n), from: rows(from), to: rows(to), shared, sharedN, sharedHeld, mixed};
   }
 
+  // A person who changes channel, a role in one in New and ZIPs held today in another where they have none (owner, 2026-12-30: "he loses all of his national business"; what the total compares: "A. Same people"), is one row, on the team they join, and one card, with all their business in the area: the steps of each of their channels, added up
+  // before any rounding.  A ZIP they have in both is not kept: it is lost in one channel and gained in the other.  So a team's total is the same people before and after; the map, `changes` and All moves are one channel's.
+  const chans = (is) => P.channels.map((_, i) => i).filter(is);
+  let HELD = null;                               // channel -> who holds ZIPs in it today
+  const holds = (i, k) => (HELD ||= P.channels.map((_, c) => new Set((E.holdersOf('both', c) || []).flat())))[i].has(k);
+  const teams = (now, k) => chans((i) => now.per[i].has(k)), left = (now, k) => chans((i) => !now.per[i].has(k) && holds(i, k));       // the channels k has a role in in New; those k holds ZIPs in today and has none in in New
+  const words = (cis) => cis.map(ui.channel).join(' and ');
+  const via = (now, k) => left(now, k).length ? `${words(chans((i) => holds(i, k)))} → ${words(teams(now, k))}` : '';       // "National → Regional", '' for everyone else
+  // whole: steps of k on tab ci with, in opp, own and zip, what k leaves in other channels (old: the steps there, ci: which).  On the tab of a channel k leaves it is the same, the new team's; with more than one new role, which no choice gives, what k leaves is counted once, with the first.
+  function whole(now, base, k, ci, inArea) {
+    const to = teams(now, k), c = to.length && !to.includes(ci) ? to[0] : ci, t = steps(now, base, k, c, inArea), old = c === to[0] ? left(now, k).map((i) => ({...steps(now, base, k, i, inArea), ci: i})) : [];
+    const sum = (f) => t[f] && old.reduce((a, o) => a.map((v, i) => v + o[f][i]), t[f]);
+    return {...t, ci: c, opp: sum('opp'), own: sum('own'), zip: sum('zip'), old};
+  }
+  const some = (t) => t.zip[0] || t.zip[4] || t.opp[0] || t.opp[4] || t.shared;       // has a row
+  // movers: those who change channel and have a row in the area, as `whole`, and the channels each joins and leaves; joins: does one of them join or leave channel ci (-1: any)?  before: {channel they leave: what those who join ci have there today (i 0) or lose (i 3), opp or own}
+  const movers = (now, base, inArea) => [...people(now)].filter((k) => left(now, k).length).map((k) => ({k, ...whole(now, base, k, teams(now, k)[0], inArea), joins: teams(now, k), leaves: left(now, k)})).filter(some);
+  const joins = (M, ci) => M.some((m) => ci < 0 || m.joins.includes(ci) || m.leaves.includes(ci));
+  function before(M, ci, f, i) {
+    const out = {};
+    for (const m of M) if (m.ci === ci) for (const o of m.old) if (o[f]) out[ui.channel(o.ci)] = (out[ui.channel(o.ci)] || 0) + o[f][i];
+    return out;
+  }
+
+  const gone = (M, ci) => M.flatMap((m) => m.old.filter((o) => o.ci === ci && o.zip[0]).map((o) => ` ${esc(label(m.k))} (${zips(o.zip[0])} today) is now on the ${words(m.joins)} team.`)).join('');       // who has ZIPs in the area today in channel ci, so on its Current map, and their row on another team
+
   // What the page's Changes shows: who has each ZIP of the area in the channel today and under the plan, the people of the plan only (`people`: also one with a role in another channel and none in this one).
   // type: ZIP -> 'kept' (its New owner holds it today), 'move' (others of the plan do), 'gain' (none of them does), 'lost' (held today, nobody's in New) or 'shared' (not yet split); nothing for a ZIP nobody has in either.
   // from: the same ZIPs -> who holds it today and does not own it in New, in key order.  pairs: the moves, gains (from: []) and losses (to: null) by who and to whom: their ZIPs, opp (the New owner's $ there; lost: today's)
@@ -152,8 +178,8 @@ function makeSimple(P, E, ui) {
     return {type, from, came, pairs: [...pairs.values()], lost, ownLost, ownGain, sums, fromChannel};
   }
 
-  // Under the everyone table in Changes, from `changes` of its area (c): a line on what the table's Lost is made of, of the opportunity or (`sales`) the sales, on its Gained (of the opportunity where some of it is in ZIPs they had), and who loses ZIPs here but has no role in the channel, so no row; then, closed, all the moves,
-  // the most $ first, a row going to the person who gets the ZIPs.
+  // Under the everyone table in Changes, from `changes` of its area (c): a line on what the table's Lost is made of, of the opportunity or (`sales`) the sales, on its Gained (of the opportunity where some of it is in ZIPs they had), and who loses ZIPs here but has their row on another team; then, closed, all the moves of the channel,
+  // the most $ first, a row going to the person who gets the ZIPs.  M: `movers` of the area: what those who join this team lose in the channel they leave is in the table's Lost too, a part of its own, the last (lostOf).
   const WHY = {move: 'to someone else in the plan', overlap: 'where two or more hold it today and one keeps it', channel: 'to another channel', none: 'in ZIPs no one takes', shared: 'shared, not yet split'};
   const CAME = {plan: 'handed over by people in the plan', outside: 'handed over by people not in the plan', nobody: 'in ZIPs no one holds today', self: 'their own sales that did not count for them before'};       // (self: a wirehouse sale of theirs in a WH ZIP they hold can be regional's today, so not "in ZIPs they did not hold")
   const mm = (n) => `${acct(n * 1e4)}MM`;
@@ -166,33 +192,33 @@ function makeSimple(P, E, ui) {
     const cents = inCents(Object.keys(words).map((w) => of[w])), all = total(cents);
     return cents.some(Boolean) && `${what.replace('$', () => mm(all))}: ${Object.values(words).flatMap((w, i) => (cents[i] ? `${mm(cents[i])} ${w}` : [])).join(', ')}.`;
   }
-  function moved(c, now, ci, sales) {
-    const away = new Map();
-    for (const ks of c.from.values()) for (const k of ks) if (!now.per[ci].has(k)) away.set(k, (away.get(k) || 0) + 1);
+  const lostOf = (c, M, ci, sales) => ({...(sales ? c.ownLost : c.lost), ...before(M, ci, sales ? 'own' : 'opp', 3)});
+  function moved(c, now, ci, sales, M = []) {
+    const why = {...WHY, ...Object.fromEntries(Object.keys(before(M, ci, 'opp', 3)).map((w) => [w, `in ${w} by people who join this team`]))};
     const over = Math.round((c.sums.move.opp + c.sums.gain.opp) / 1e4), got = Math.round((c.sums.move.opp + c.sums.gain.opp + c.fromChannel) / 1e4);
-    const line = [...!sales ? [made("Lost $ of today's opportunity", c.lost, WHY), got !== over && `Gained ${mm(got)}: ${mm(over)} in ZIPs they take over, ${mm(got - over)} from another channel in ZIPs they keep.`]
-      : E.UNITS ? [made('Lost $ of their own sales', c.ownLost, WHY), made('Gained $ of sales', c.ownGain, CAME)] : [],
-      away.size && `Not in the table: ${[...away].map(([k, n]) => `${esc(label(k))} (${zips(n)} today)`).join(', ')}, with no place on this tab under these choices.`].filter(Boolean).join(' ');
+    const line = [...!sales ? [made("Lost $ of today's opportunity", lostOf(c, M, ci, false), why), got !== over && `Gained ${mm(got)}: ${mm(over)} in ZIPs they take over, ${mm(got - over)} from another channel in ZIPs they keep.`]
+      : E.UNITS ? [made('Lost $ of their own sales', lostOf(c, M, ci, true), why), made('Gained $ of sales', c.ownGain, CAME)] : [], gone(M, ci).trim()].filter(Boolean).join(' ');
     const rows = [...c.pairs].sort((a, b) => b.opp - a.opp || b.zs.length - a.zs.length).map((p) => {
       const go = p.to === null ? '' : ` data-go="sel=${esc(P.keys[p.to])}"`, mark = (k) => dot(k, ci);
       return `<tr${go}><td class="l">${names(p.from, mark) || 'No one in the plan'}</td><td class="l">${go ? `<button class="who"${go}>${names([p.to], mark)}</button>${p.keeps ? ' (keeps it)' : ''}` : 'No one'}</td><td>${cnt(p.zs.length)}</td><td>${acct(p.opp)}</td><td>${p.own === null ? 'n/a' : acct(p.own)}</td></tr>`;
     });
-    return `${line && `<p class="notes" id="why-lost">${line}</p>`}${rows.length ? `<details id="moves"><summary>All moves (${rows.length})</summary><table class="pdf"><thead><tr class="h"><th class="l">From</th><th class="l">To</th><th>ZIPs</th><th>Opportunity $MM</th><th>Sales $MM</th></tr></thead><tbody>${rows.join('')}</tbody></table></details>` : ''}`;
+    return `${line && `<p class="notes" id="why-lost">${line}</p>`}${rows.length ? `<details id="moves"><summary>All moves${joins(M, ci) ? ` in ${ui.channel(ci)}` : ''} (${rows.length})</summary><table class="pdf"><thead><tr class="h"><th class="l">From</th><th class="l">To</th><th>ZIPs</th><th>Opportunity $MM</th><th>Sales $MM</th></tr></thead><tbody>${rows.join('')}</tbody></table></details>` : ''}`;
   }
 
-  // The everyone table: every person with a role in the plan (now.per[ci]) who has $ or ZIPs there, sorted by New (mode 'plan')
-  // or Current (mode 'today'), and a Total row.
+  // The everyone table: every person with a role in the plan (now.per[ci]) who has $ or ZIPs there, or in a channel they leave (`whole`), sorted by New (mode 'plan')
+  // or Current (mode 'today'), and a Total row; mode 'changes' is New's, and `moved`, under it, says who is `gone`.
   // ci -1 is All: each channel's rows under their subtotal (there with no row too), then the $ of the three; a ZIP can be in several channels, so no ZIP total.
   function everyone(now, base, ci, inArea, mode) {
-    const all = ci < 0, col = mode === 'today' ? 0 : 4;
+    const all = ci < 0, col = mode === 'today' ? 0 : 4, M = movers(now, base, inArea);
     const zero = () => ({opp: [0, 0, 0, 0, 0, 0], own: E.UNITS ? [0, 0, 0, 0, 0, 0] : null, zip: [0, 0, 0, 0, 0, 0]});
     const add = (dst, t) => { for (const f in dst) if (dst[f]) t[f].forEach((v, i) => { dst[f][i] += v; }); };
-    const numCells = (v) => HDR.map((_, i) => `<td class="${i === 0 ? 'b' : i === 5 ? 'net' : ''}">${v ? acct(v[i]) : 'n/a'}</td>`).join('');
+    const numCells = (v, moves) => HDR.map((_, i) => `<td class="${i === 0 ? 'b' : i === 5 ? 'net' : ''}${moves && (i === 3 || i === 5) ? ' via' : ''}">${v ? acct(v[i]) : 'n/a'}</td>`).join('');
     const zipCells = (v) => `<td class="b">${cnt(v.zip[0])}</td><td>${cnt(v.zip[4])}</td>`;
-    const numbers = (t) => numCells(t.opp) + numCells(t.own);
+    const numbers = (t, moves) => numCells(t.opp, moves) + numCells(t.own, moves);
     const row = (c, {k, t}) => {
+      const from = via(now, k), tag = from && `<span class="via">${from}${t.old.length ? '' : `, counted in ${ui.channel(teams(now, k)[0])}`}</span>`;
       const go = `${all ? `tab=${P.channels[c]}&` : ''}sel=${esc(P.keys[k])}`;
-      return `<tr data-go="${go}"><td class="l"><button class="who" data-go="${go}">${dot(k, c)}${esc(label(k))}</button></td>${zipCells(t)}${numbers(t)}</tr>`;
+      return `<tr data-go="${go}"><td class="l"><button class="who" data-go="${go}">${dot(k, c)}${esc(label(k))}</button>${tag}</td>${zipCells(t)}${numbers(t, from)}</tr>`;
     };
     const sum = (cls, name, t, zips) => `<tr class="${cls}"><td class="l">${name}</td>${zips}${numbers(t)}</tr>`;
     const sixHead = HDR.map((h, i) => `<th class="${i === 0 ? 'b' : ''}">${h}</th>`).join('');
@@ -203,33 +229,36 @@ function makeSimple(P, E, ui) {
     for (const c of all ? P.channels.keys() : [ci]) {
       const rows = [], S = zero();
       for (const k of now.per[c].keys()) {
-        const t = steps(now, base, k, c, inArea);
-        if (t.zip[0] || t.zip[4] || t.opp[0] || t.opp[4] || t.shared) rows.push({k, t});
+        const t = whole(now, base, k, c, inArea);
+        if (some(t)) rows.push({k, t});
       }
       rows.sort((a, b) => b.t.opp[col] - a.t.opp[col] || a.k - b.k);
       for (const r of rows) add(S, r.t);
       add(T, S);
-      body += (all ? sum('s', `${ui.channel(c)} subtotal`, S, zipCells(S)) : '') + rows.map((r) => row(c, r)).join('');
+      body += (all ? sum('s', `${joins(M, c) ? `New ${ui.channel(c)} team` : ui.channel(c)} subtotal`, S, zipCells(S)) : '') + rows.map((r) => row(c, r)).join('');
       for (let z = 0; z < NZ; z++) {
         if (P.zst[z] < 0 || inArea && !inArea(z)) continue;
         if (now.own[c][z] === -3) shared += now.usd[c][z]; else if (now.own[c][z] < 0) open += now.usd[c][z];
         open += now.openNat[c][z];
       }
     }
-    const note = `Current counts a ZIP held by two people for each.${all ? ' A ZIP can be in several channels, so the Total has no ZIP count.' : ''}${shared || open ? ` In no one's New: ${[shared && `shared, not yet split ${acct(shared)}MM`, open && `open ${acct(open)}MM`].filter(Boolean).join('; ')}.` : ''}`;
-    return `<div class="tscroll"><table class="pdf"><thead>${thead}</thead><tbody>${body}${sum('t', 'Total', T, all ? '<td class="b"></td><td></td>' : zipCells(T))}</tbody></table></div>${NO_SALES || `<p class="notes" style="padding: 0; margin-bottom: -6px">Current, Kept and Lost are the person's own 2025 sales. Gained is what those who hold the ZIPs today sold there, and any own not in Current; where no one holds one, all sales there.</p>`}<p class="notes">${note}</p>`;
+    const note = `Current counts a ZIP held by two people for each.${all ? ' A ZIP can be in several channels, so the Total has no ZIP count.' : ''}${shared || open ? ` In no one's New: ${[shared && `shared, not yet split ${acct(shared)}MM`, open && `open ${acct(open)}MM`].filter(Boolean).join('; ')}.` : ''}${joins(M, ci) ? ' A ZIP is kept only in the same channel.' : ''}${mode === 'changes' ? '' : gone(M, ci)}`;
+    return `<div class="tscroll"><table class="pdf"><thead>${thead}</thead><tbody>${body}${sum('t', !all && joins(M, ci) ? 'Team total' : 'Total', T, all ? '<td class="b"></td><td></td>' : zipCells(T))}</tbody></table></div>${NO_SALES || `<p class="notes" style="padding: 0; margin-bottom: -6px">Current, Kept and Lost are the person's own 2025 sales. Gained is what those who hold the ZIPs today sold there, and any own not in Current; where no one holds one, all sales there.</p>`}<p class="notes">${note}</p>`;
   }
 
-  // The person card: Opportunity and Sales Impact (Opportunity, Sales, ZIPs), Gained from and Lost to (top 6, then "and N more: $X"),
+  // The person card, the same on each of their channels' tabs (`whole`): Opportunity and Sales Impact (Opportunity, Sales, ZIPs), Gained from and Lost to (top 6, then "and N more: $X"), of someone who changes channel each with its channel, and how many ZIPs they have in both,
   // under Gained from how many of its ZIPs people not in the plan hold today too, and under the impact table `more` (the page's line, ready-made HTML) and the shared dollars, and the own sales that are not in Current, when they are not 0.
   function person(now, base, k, ci, inArea, more = '') {
-    const t = steps(now, base, k, ci, inArea);
+    const t = whole(now, base, k, ci, inArea), moves = t.old.length > 0, of = (i, title) => moves ? `${ui.channel(i)} · ${title}` : title;
+    const both = t.old.map((o) => [o.ci, (E.holdersOf('both', o.ci) || []).filter((h, z) => h && h.includes(k) && now.own[t.ci][z] === k && P.zst[z] >= 0 && (!inArea || inArea(z))).length]).filter(([, n]) => n)
+      .map(([i, n]) => `<p class="notes">${zips(n)} ${n === 1 ? 'is' : 'are'} in both territories: lost in ${ui.channel(i)} and gained in ${ui.channel(t.ci)}, not kept</p>`).join('');
+    const once = !moves && via(now, k) ? `<p class="notes">What they leave in ${words(left(now, k))} is counted once, with the ${ui.channel(teams(now, k)[0])} team</p>` : '';
     const cells = (v, f) => HDR.map((_, i) => `<td class="${i === 5 ? 'b net' : ''}">${v ? f(v[i]) : 'n/a'}</td>`).join('');
     const tr = (name, v, f) => `<tr><td class="l">${name}</td>${cells(v, f)}</tr>`;
     const head = `<thead><tr class="h"><th class="l">$MM</th>${HDR.map((h, i) => `<th class="${i === 5 ? 'b' : ''}">${h}</th>`).join('')}</tr></thead>`;
     const shared = t.shared !== 0 ? `<p class="notes">${acct(t.shared)}MM of opportunity in ${cnt(t.sharedN)} ${t.sharedN === 1 ? 'ZIP' : 'ZIPs'} is shared with others and not yet split, so it is not in New</p>` : '';
     const apart = t.own ? E.salesToday(k, inArea) - t.own[0] : 0;       // their own sales here that are not in Current
-    const elsewhere = Math.abs(apart) >= 0.5 ? `<p class="notes">${ui.money(apart)} of their 2025 sales here are in ZIPs they do not hold today on this tab, or not in this channel</p>` : '';
+    const elsewhere = Math.abs(apart) >= 0.5 ? `<p class="notes">${ui.money(apart)} of their 2025 sales here are in ZIPs they do not hold today${moves ? ', or not in the channel they hold them in' : ' on this tab, or not in this channel'}</p>` : '';
     const also = t.mixed ? `<p class="small">${cnt(t.mixed)} of these ZIPs ${t.mixed === 1 ? 'is' : 'are'} also held today by people not in the plan</p>` : '';
     const list = (title, arr, under = '') => {
       const top = arr.slice(0, 6), rest = arr.slice(6);
@@ -238,8 +267,8 @@ function makeSimple(P, E, ui) {
         : '<tr><td class="l">None</td><td></td><td></td></tr>';
       return `<div><h3>${title}</h3><table class="pdf"><thead><tr class="h"><th class="l">Person</th><th>ZIPs</th><th>Opp $MM</th></tr></thead><tbody>${body}</tbody></table>${more}${under}</div>`;
     };
-    return `<div class="tscroll"><div class="pp"><div><h3>Opportunity and Sales Impact</h3><table class="pdf">${head}<tbody>${tr('Opportunity', t.opp, acct)}${tr('Sales', t.own, acct)}${tr('ZIPs', t.zip, cnt)}</tbody></table>${more}${shared}${elsewhere}${NO_SALES}</div>${list('Gained from', t.from, also)}${list('Lost to', t.to)}</div></div>`;
+    return `<div class="tscroll"><div class="pp"><div><h3>Opportunity and Sales Impact${moves ? ', all channels' : ''}</h3><table class="pdf">${head}<tbody>${tr('Opportunity', t.opp, acct)}${tr('Sales', t.own, acct)}${tr(moves ? 'ZIPs by channel' : 'ZIPs', t.zip, cnt)}</tbody></table>${both}${once}${more}${shared}${elsewhere}${NO_SALES}</div>${list(of(t.ci, 'Gained from'), t.from, also)}${moves && !t.to.length ? '' : list(of(t.ci, 'Lost to'), t.to)}${t.old.map((o) => list(of(o.ci, 'Lost to'), o.to)).join('')}</div></div>`;
   }
 
-  return {people, steps, changes, comes, sellers, moved, everyone, person, acct, cents, inCents, mm, cnt, zips, names};
+  return {people, steps, whole, teams, left, via, movers, joins, before, changes, comes, sellers, lostOf, moved, everyone, person, acct, cents, inCents, mm, cnt, zips, names};
 }

@@ -65,6 +65,22 @@ def have_run():
 
 def people(P, choices=()):
     """Who the page shows under `choices` (else the suggested ones), worked out here from its data (owner, 2026-12-29): those of `inPlan` left with a state in any channel once each choice's option has taken states from the starting list and given its own."""
+    return {k for _, k in roles_of(P, choices)} & set(P["inPlan"])
+
+
+def switch_of(P, choices=(), area=""):
+    """{person: (the channels they hold ZIPs in today, those they have a role in in New)} of the people of the plan who hold ZIPs of the area (states, "" for the country) today in a channel where they have no role in New, from the page's data."""
+    roles, ours, out = roles_of(P, choices), people(P, choices), {}
+    held = {c: {k for f in P["firms"] for z, h in enumerate(P["today"][f][c]) if h >= 0 and P["zst"][z] >= 0 and (not area or P["states"][P["zst"][z]]["id"] in area.split()) for k in P["sets"][h]} & ours for c in P["channels"]}
+    for k in ours:
+        old, new = ([c for c in P["channels"] if is_(c)] for is_ in (lambda c: k in held[c], lambda c: (c, k) in roles))
+        if set(old) - set(new):
+            out[k] = old, new
+    return out
+
+
+def roles_of(P, choices=()):
+    """{(channel, person)} with a state there in New under `choices`."""
     roles, choices = collections.defaultdict(set), dict(choices)
     for k, c, sts in P["base"]:
         roles[c, k].update(sts)
@@ -76,7 +92,7 @@ def people(P, choices=()):
         for c, adds in o["add"].items():
             for k, sts in adds:
                 roles[c, k].update(sts)
-    return {k for (_, k), sts in roles.items() if sts} & set(P["inPlan"])
+    return {at for at, sts in roles.items() if sts}
 
 
 @functools.lru_cache(maxsize=None)
@@ -132,7 +148,7 @@ def test_steps_tie_exactly_to_the_engine_on_the_owner_run():
   const E = makeEngine(P);
   const defaults = Object.fromEntries(P.groups.map((g) => [g.id, g.default]));
   const sets = [defaults, {...defaults, ca: 'A', tx: 'national', wh: 'compact', n: 'N1', g: 'G3'}];
-  const ui = {label: (k) => P.keys[k], dot: () => '', esc: (s) => String(s)};
+  const ui = {label: (k) => P.keys[k], dot: () => '', channel: String, esc: (s) => String(s)};
   const S = makeSimple(P, E, ui);
   const bad = []; let checked = 0, sold = 0;
   const close = (a, b) => Math.abs(a - b) < 0.005;
@@ -235,8 +251,8 @@ def test_hand_made_page_steps_person_and_everyone():
     """Worked out by hand: opportunity Current 18, Kept 9, Gained 9, Lost 9, New 18, Net 0; ZIPs 5, 2, 2, 3, 4, (1);
     sales Current 4.5, Kept 3, Gained 2.5, Lost 1.5, New 5.5, Net 1: of Ann's own $3MM in the ZIP Ann keeps (of $4MM sold there: the other $1MM is in no one's row), $2MM in the one now shared, -$0.5MM (returns)
     in the one now open; $1.75MM of the $2.5MM sold in the ZIP from Bea and Cyrus: Bea's $0.25MM, Cyrus's $0.5MM and Ann's own $1MM, which is not in Current; all $0.75MM sold in the one no one holds; nothing of the $9MM in the ZIP with no state.  from: Bea 5 (Cyrus, who is not in the plan, is not named; with Bea out of it too, one line, People not in the plan), Another channel 3 (n 0),
-    No one today 1.  to: Shared 4, Another channel 3 (n 0), Open 2, Dee 0.  shared 4.  Everyone has Ann and Dee, escaped, and says nothing of Bea and
-    Cyrus; person escapes the names too.  A seat with no name yet has
+    No one today 1.  to: Shared 4, Another channel 3 (n 0), Open 2, Dee 0.  shared 4.  Everyone has Ann and Dee, escaped, and says nothing of
+    Cyrus; Bea, who holds ZIP 2 today and has a role in WH only, is named under it, and is one row on WH, with the $9 and own $0.25 of ZIP 2 lost, tagged; no one is on both.  person escapes the names too.  A seat with no name yet has
     $0.00.  Without sales by seller, or with no firm type with them, the Sales cells say n/a and one line says why."""
     P = hand_fixture()
     body = "(() => {" + _mk_node_objects() + r"""
@@ -252,7 +268,7 @@ return {
   seat: makeSimple({...P, keys: ['R1', 'R2', 'R3', 'NEW-1']}, E, ui).everyone(now, base, 0, null, 'plan'), seatCard: makeSimple({...P, keys: ['R1', 'R2', 'R3', 'NEW-1']}, E, ui).person(now, base, 3, 0, null),
   pNoOwn: makeSimple(P, none, ui).person(now, base, 0, 0, null),
   ev: S.everyone(now, base, 0, null, 'plan'),
-  evToday: S.everyone(now, base, 0, null, 'today'),
+  evToday: S.everyone(now, base, 0, null, 'today'), wh: S.everyone(now, base, 1, null, 'plan'), pB: [1, 0].map((ci) => S.person(now, base, 1, ci, null)),
   pA: S.person(now, base, 0, 0, null),
   pD: S.person(now, base, 3, 0, null),
   acct: [S.acct(0), S.acct(1234560000), S.acct(-4999), S.acct(-1000), S.acct(-1230000), S.acct(-1234560000), S.acct(5e8)],
@@ -296,11 +312,11 @@ return {
     for k in ("R1", "R4"):
         assert f'data-go="sel={k}"' in ev, ev[:300]
     assert 'data-go="sel=R2"' not in ev and 'data-go="sel=R3"' not in ev
-    assert "Bea" not in ev and "Cyrus" not in ev and "<x>" not in ev
+    assert ev.count("Bea") == 1 and ev.endswith(" A ZIP is kept only in the same channel. Bea &lt;x&gt; &amp; Y (1 ZIP today) is now on the WH team.</p>") and "Cyrus" not in ev and "<x>" not in ev
     assert "Dee &lt;z&gt; &amp; Co" in ev and "<z>" not in ev
     assert "hold ZIPs here today" not in ev and "Offplan" not in ev + got["pA"], ev
     assert "Current counts a ZIP held by two people for each. In no one's New: shared, not yet split $4.00MM; open $2.00MM." in ev, "ZIP 3 shared; ZIP 4's $1.5MM nobody owns and its $0.5MM open seat; the ZIP with no state is in neither"
-    assert ">ZIPs<" in ev and "Opportunity $MM" in ev and ">Sales $MM<" in ev and ">Total<" in ev and not [w for w in ("Own sales", "Sales in their ZIPs") if w in ev + got["pA"]]
+    assert ">ZIPs<" in ev and "Opportunity $MM" in ev and ">Sales $MM<" in ev and ">Team total<" in ev and not [w for w in ("Own sales", "Sales in their ZIPs") if w in ev + got["pA"]]
 
     def ev_cells(html, key):
         m = re.search(r'<tr data-go="sel=' + re.escape(key) + r'">(.*?)</tr>', html, re.S)
@@ -308,7 +324,7 @@ return {
         return [re.sub(r"<[^>]+>", "", c) for c in re.findall(r"<td[^>]*>(.*?)</td>", m.group(1), re.S)]
 
     def ev_total(html):
-        m = re.search(r'<tr class="t"><td class="l">Total</td>(.*?)</tr>', html, re.S)
+        m = re.search(r'<tr class="t"><td class="l">Team total</td>(.*?)</tr>', html, re.S)
         assert m
         return [re.sub(r"<[^>]+>", "", c) for c in re.findall(r"<td[^>]*>(.*?)</td>", m.group(1), re.S)]
 
@@ -317,6 +333,8 @@ return {
     assert ev_cells(ev, "R1") == ["Ann", "5", "4"] + oppA + ownA, ev_cells(ev, "R1")
     assert ev_cells(ev, "R4") == ["Dee &lt;z&gt; &amp; Co", "0", "1"] + ["$0.00"] * 12, ev_cells(ev, "R4")
     assert ev_total(ev) == ["5", "5"] + oppA + ownA, ev_total(ev)
+    bea = ["1", "0", "$9.00", "$0.00", "$0.00", "$9.00", "$0.00", "$(9.00)", "$0.25", "$0.00", "$0.00", "$0.25", "$0.00", "$(0.25)"]
+    assert ev_cells(got["wh"], "R2") == ["Bea &lt;x&gt; &amp; YNational → WH", *bea] and ev_total(got["wh"]) == bea and got["pB"][0] == got["pB"][1] and "<h3>WH · Gained from</h3>" in got["pB"][0] and "<h3>National · Lost to</h3>" in got["pB"][0], got["wh"]
     assert ev_cells(got["seat"], "NEW-1")[-7:] == ["$0.00"] * 7 and ev_total(got["seat"])[-6:] == ownA
     none, whose = '<p class="notes">This file has no sales by seller: n/a is not 0.</p>', '<p class="notes" style="padding: 0; margin-bottom: -6px">Current, Kept and Lost are the person\'s own 2025 sales. Gained is what those who hold the ZIPs today sold there, and any own not in Current; where no one holds one, all sales there.</p>'
     old = '<p class="notes">This file does not have the firm type of each sale, so not its channel: run scenario_maps.ps1 -All. n/a is not 0.</p>'
@@ -406,10 +424,10 @@ def test_gained_zips_held_today_by_people_of_the_plan_and_by_others_are_counted_
     if not have_run():
         return
     P = pdash.for_sharing(pdash.core(RUN, STATES))
-    body = r"""(() => { const E = makeEngine(P), S = makeSimple(P, E, {label: (k) => P.keys[k], dot: () => '', esc: String, money: String}), base = E.run(E.defaults(), true);
+    body = r"""(() => { const E = makeEngine(P), S = makeSimple(P, E, {label: (k) => P.keys[k], dot: () => '', channel: String, esc: String, money: String}), base = E.run(E.defaults(), true);
       return [{}, {ca: 'A', tx: 'national', wh: 'compact', n: 'N1', g: 'G3'}].map((c) => { const now = E.run({...E.defaults(), ...c}); return {own: now.own.map((o) => [...o]), people: ['', 'NJ'].flatMap((area) => [0, 1, 2].flatMap((ci) => [...now.per[ci].keys()].map((k) => {
         const at = area ? (z) => P.zst[z] >= 0 && P.states[P.zst[z]].id === area : null, t = S.steps(now, base, k, ci, at), card = S.person(now, base, k, ci, at);
-        return [area, ci, k, t.mixed, t.from, [...card.matchAll(/>([^<]*) also held today by people not in the plan</g)].map((m) => m[1]), card.indexOf('also held') < card.indexOf('<h3>Lost to</h3>')]; })))}; }); })()"""
+        return [area, ci, k, t.mixed, t.from, [...card.matchAll(/>([^<]*) also held today by people not in the plan</g)].map((m) => m[1]), card.indexOf('also held') < card.search(/<h3>[^<]*Lost to<\/h3>/)]; })))}; }); })()"""
     got = node_simple(body, P)
     if got is None:
         return
@@ -436,7 +454,7 @@ const rowsOf = (html) => [...html.matchAll(/<tr(?: class="([a-z]+)")?(?: data-go
 
 def test_all_is_the_three_tabs_rows_and_subtotals_and_their_total():
     """The owner's run, every choice (192 of them) for the country, and four sets of them for California, Texas, NY NJ PA and Nebraska too and in Current: the All table is, channel by channel, the tab's own Total as the subtotal, a channel with nobody there (Nebraska's) too, and the tab's own
-    rows, cell for cell, a row going to the person on that channel's tab.  Its Total's $ are the sum of the three tabs' (from the steps, not from the text) and its ZIP cells are blank; nobody is in two channels, and no sale is.  With what is in no one's New it is all the
+    rows, cell for cell, a row going to the person on that channel's tab.  Its Total's $ are the sum of the three tabs' (from the steps, not from the text: each person's in their channel and in any other where they hold ZIPs today and have no role in New) and its ZIP cells are blank; nobody is in two channels, and no sale is.  With what is in no one's New it is all the
     opportunity there is in the area (`u` itself, no channel rule), to the cent."""
     if not have_run():
         return
@@ -454,8 +472,8 @@ def test_all_is_the_three_tabs_rows_and_subtotals_and_their_total():
       P.channels.forEach((c, ci) => {
         const tab = rowsOf(S.everyone(now, base, ci, at, mode)), total = tab.pop();
         if (total.cls !== 't') bad.push('no total ' + where);
-        want.push({cls: 's', go: '', cells: [{NATIONAL: 'National', WH: 'WH', REGIONAL: 'Regional'}[c] + ' subtotal', ...total.cells.slice(1)]}, ...tab.map((r) => ({...r, go: `tab=${c}&${r.go}`})));
-        for (const r of tab) { if (once.has(r.go)) bad.push(`${r.go} is in two channels ${where}`); once.add(r.go); const t = S.steps(now, base, P.keys.indexOf(r.go.slice(4)), ci, at); [t.opp, t.own].forEach((v, j) => v.forEach((x, n) => { T[j][n] += x; })); }
+        want.push({cls: 's', go: '', cells: [({Total: '', 'Team total': 'New '}[total.cells[0]]) + {NATIONAL: 'National', WH: 'WH', REGIONAL: 'Regional'}[c] + (total.cells[0] === 'Total' ? '' : ' team') + ' subtotal', ...total.cells.slice(1)]}, ...tab.map((r) => ({...r, go: `tab=${c}&${r.go}`})));
+        for (const r of tab) { if (once.has(r.go)) bad.push(`${r.go} is in two channels ${where}`); once.add(r.go); const k = P.keys.indexOf(r.go.slice(4)); P.channels.forEach((_, i) => { if (i !== ci && now.per[i].has(k)) return; const t = S.steps(now, base, k, i, at); [t.opp, t.own].forEach((v, j) => v.forEach((x, n) => { T[j][n] += x; })); }); }
       });
       want.push({cls: 't', go: '', cells: ['Total', '', '', ...T.flat().map(S.acct)]});
       checked++; most = Math.max(most, all.length); bare += all.filter((r, n) => r.cls === 's' && all[n + 1].cls).length;
@@ -489,17 +507,17 @@ def all_fixture():
 
 
 def test_all_by_hand():
-    """all_fixture: National Ann 2 ZIPs then 1, $8 then $4; WH Bea 0 then 1, $0 then $1; Regional Cy 1 then 2, $2 then $9.  Total $10 then $14 (Net 4), sales, Ann 1.5 then 1 (0.5 now shared), Bea 0 then 4, all of ZIP 1's WH, which no one holds, Cy 1 then 4.5: their own 1, Dee's 0.5 in ZIP 1, which Dee holds too, and in ZIP 2 the 2 of Ann, who holds it, and Cy's own 1, Total 2.5 then 9.5, no ZIP count though ZIP 1 is in all three subtotals, and the note says
-    why.  Dee and Ann hold regional ZIPs today and have none there in the plan: they are in no regional row.  In no one's New: $3 shared, $0.5 open."""
+    """all_fixture: National Ann 2 ZIPs then 1, $8 then $4; WH Bea 0 then 1, $0 then $1; Regional Cy 1 then 2, $2 then $9.  Ann, who holds regional ZIP 2 today too, $7 and own 2 in sales, and has no regional role in New, has it in the one row, on National, tagged: 3 ZIPs then 1, $15 then $4.  Total $17 then $14 (Net -3), sales, Ann 3.5 then 1 (0.5 now shared), Bea 0 then 4, all of ZIP 1's WH, which no one holds, Cy 1 then 4.5: their own 1, Dee's 0.5 in ZIP 1, which Dee holds too, and in ZIP 2 the 2 of Ann, who holds it, and Cy's own 1, Total 4.5 then 9.5, no ZIP count though ZIP 1 is in all three subtotals, and the note says
+    why.  Dee and Ann hold regional ZIPs today and have none there in the plan: they are in no regional row; Dee, not in the plan, in none.  In no one's New: $3 shared, $0.5 open."""
     got = node_simple("(() => {" + _mk_node_objects() + ALL_ROWS + " const h = S.everyone(now, base, -1, null, 'plan'); return {rows: rowsOf(h).map((r) => [r.cls, r.go, ...r.cells]), note: h.slice(h.lastIndexOf('<p')).replace(/<[^>]*>/g, '')}; })()", all_fixture())
     if got is None:
         return
     usd = lambda *v: ["$%.2f" % x if x >= 0 else "$(%.2f)" % -x for x in v]
-    ann, bea, cy = ["2", "1", *usd(8, 4, 0, 4, 4, -4), *usd(1.5, 1, 0, 0.5, 1, -0.5)], ["0", "1", *usd(0, 0, 1, 0, 1, 1), *usd(0, 0, 4, 0, 4, 4)], ["1", "2", *usd(2, 2, 7, 0, 9, 7), *usd(1, 1, 3.5, 0, 4.5, 3.5)]
-    assert got["rows"] == [["s", "", "National subtotal", *ann], ["", "tab=NATIONAL&sel=R1", "Ann", *ann], ["s", "", "WH subtotal", *bea], ["", "tab=WH&sel=R2", "Bea", *bea],
-                           ["s", "", "Regional subtotal", *cy], ["", "tab=REGIONAL&sel=R3", "Cy", *cy], ["t", "", "Total", "", "", *usd(10, 6, 8, 4, 14, 4), *usd(2.5, 2, 7.5, 0.5, 9.5, 7)]], got["rows"]
+    ann, bea, cy = ["3", "1", *usd(15, 4, 0, 11, 4, -11), *usd(3.5, 1, 0, 2.5, 1, -2.5)], ["0", "1", *usd(0, 0, 1, 0, 1, 1), *usd(0, 0, 4, 0, 4, 4)], ["1", "2", *usd(2, 2, 7, 0, 9, 7), *usd(1, 1, 3.5, 0, 4.5, 3.5)]
+    assert got["rows"] == [["s", "", "New National team subtotal", *ann], ["", "tab=NATIONAL&sel=R1", "AnnNational and Regional → National", *ann], ["s", "", "WH subtotal", *bea], ["", "tab=WH&sel=R2", "Bea", *bea],
+                           ["s", "", "New Regional team subtotal", *cy], ["", "tab=REGIONAL&sel=R3", "Cy", *cy], ["t", "", "Total", "", "", *usd(17, 6, 8, 11, 14, -3), *usd(4.5, 2, 7.5, 2.5, 9.5, 5)]], got["rows"]
     assert got["note"] == ("Current counts a ZIP held by two people for each. A ZIP can be in several channels, so the Total has no ZIP count. "
-                           "In no one's New: shared, not yet split $3.00MM; open $0.50MM."), got["note"]
+                           "In no one's New: shared, not yet split $3.00MM; open $0.50MM. A ZIP is kept only in the same channel."), got["note"]
 
 
 # ---------------------------------------------------------------- the people: who the simple page shows
@@ -693,10 +711,11 @@ def units(P, choices):
 
 
 def second_sales(P, choices):
-    """The sales of the tables, a second calculation, unit by unit (`units`) and not ZIP by ZIP as the page does: (rows, pairs, lost, gain, rest, away), each by (area, channel) and then by person (the six columns), by (who has the ZIP today, who gets it, whether that one has it today too and keeps it), by why it is
-    lost, by from whom it comes; rest: what was sold in the units someone has in New by people who do not hold them, in no one's row; away: what people of the plan with no role in the channel, so with no row there, hand over to someone."""
-    six, rest, away = (lambda: collections.defaultdict(lambda: [0.0] * 6)), collections.Counter(), collections.Counter()
-    rows, pairs, lost, gain = collections.defaultdict(six), *(collections.defaultdict(collections.Counter) for _ in range(3))
+    """The sales of the tables, a second calculation, unit by unit (`units`) and not ZIP by ZIP as the page does: (rows, pairs, lost, gain, rest, tables, left), each by (area, channel) and then by person (the six columns, in the channel, of who has a role there in New), by (who has the ZIP today, who gets it, whether that one has it today too and keeps it), by why it is
+    lost, by from whom it comes; rest: what was sold in the units someone has in New by people who do not hold them, in no one's row; tables: the rows of the page's tables,
+    each person on their New team with what they lose in a channel where they have no role in New too; left: that, by the channel and why."""
+    six, rest = (lambda: collections.defaultdict(lambda: [0.0] * 6)), collections.Counter()
+    (rows, old, tables), (pairs, lost, gain, left) = (collections.defaultdict(six) for _ in range(3)), (collections.defaultdict(collections.Counter) for _ in range(4))
     roles, plan, hold, all_units = units(P, choices)
     for z, c0, H0, o0, c1, o1, by, all_ in all_units:
         stays = c0 == c1 and o1 in H0
@@ -704,15 +723,13 @@ def second_sales(P, choices):
             A = a, c0
             for k in H0 & plan:
                 v = by.get(k, 0)
-                if k not in roles[c0]:
-                    away[A] += v * isinstance(o1, int)
-                    continue
-                rows[A][k][0] += v
+                mine, why = (rows, lost) if k in roles[c0] else (old, left)
+                mine[A][k][0] += v
                 if stays and k == o1:
-                    rows[A][k][1] += v
+                    mine[A][k][1] += v
                 else:
-                    rows[A][k][3] += v
-                    lost[A]["shared" if o1 == "shared" else "none" if not isinstance(o1, int) else "channel" if c1 != c0 else "overlap" if o1 in H0 else "move"] += v
+                    mine[A][k][3] += v
+                    why[A]["shared" if o1 == "shared" else "none" if not isinstance(o1, int) else "channel" if c1 != c0 else "overlap" if o1 in H0 else "move"] += v
             if not isinstance(o0, int) and o0 != "shared" and H0 & plan:
                 pairs[A][tuple(sorted(H0 & plan)), None, False] += sum(by.get(k, 0) for k in H0 & plan)
             if isinstance(o1, int):
@@ -726,10 +743,12 @@ def second_sales(P, choices):
                     pairs[A][tuple(sorted(H0 & plan - {o1})), o1, True] += came["plan"]
                 if H0:
                     rest[A] += all_ - sum(by.get(k, 0) for k in H0 | {o1})
-    for r in rows.values():
-        for v in r.values():
+    for (a, c), r in [*rows.items(), *old.items()]:
+        for k, v in r.items():
             v[4], v[5] = v[1] + v[2], v[1] + v[2] - v[0]
-    return rows, pairs, lost, gain, rest, away
+            team = tables[a, c if k in roles[c] else next(c for c in P["channels"] if k in roles[c])]
+            team[k] = [x + y for x, y in zip(team[k], v)]
+    return rows, pairs, lost, gain, rest, tables, left
 
 
 GREY, DARK, ORANGE = "#DAD8DF", "#20113E", "#EC602F"
@@ -790,26 +809,27 @@ def test_the_sales_of_every_person_total_pair_and_reason_are_a_second_calculatio
     """MADE-UP sales, the 2026-12-08 run: the suggested choices, every single option and five random sets of the 192; the country, California and NY NJ PA; National, WH, Regional and All.  second_sales has, to the cent, all six columns of every person, the pairs of Changes, what the table's Lost and Gained are made of, and,
     as text, the rows, the subtotals and the Totals of the tables, All's too.  Kept + Lost = Current, Kept + Gained = New, Net = Gained - Lost.  Nothing is twice in New or gone: New and what those who do not hold a unit sold in it, in no one's row, together, are all sales in the units of the channel's ZIPs that someone has.
     What the hover text says goes to another channel (SIM.sellers with the channel of today), of the people of the table and in their Current, is the table's Lost to another channel; and in every ZIP of the country, to the cent, the three parts of it, of the people of the plan, of those not in it who hold the ZIP today and of anyone where no one does (SIM.comes with it), are what `leaving` has, and there are no others.
-    What people of the plan gain from the plan is what they lose, over the three tabs, but for what no one takes and what is shared: with ca=Bprime and ca=C also what the ones with no role left in a channel hand over, who are in no table, only in the line under it.  R36, whose own rows are in the file, is an outsider but with g=G2."""
+    What people of the plan gain from the plan is what they lose, over the three tabs, but for what no one takes and what is shared: with ca=Bprime and ca=C also what the ones with no role left in a channel hand over, who have it in their row on the team they join, once: it is that table's Lost less the channel's own (SIM.before), and in All's.  R36, whose own rows are in the file, is an outsider but with g=G2."""
     if not have_run():
         return
     full, P = full_page(), run_page()
     ids = [[(g["id"], o["id"]) for o in g["options"] if "off" not in o] for g in P["groups"]]
     sets = [{}] + [{g["id"]: o["id"]} for g in P["groups"] for o in g["options"] if "off" not in o and o["id"] != g["default"]] + [dict(c) for c in random.Random(153).sample(list(itertools.product(*ids)), 5)]
-    got = node_simple("(() => {" + ALL_ROWS + r"""const E = makeEngine(P), S = makeSimple(P, E, {label: (k) => P.keys[k], dot: () => '', channel: (ci) => P.channels[ci], esc: String, money: String}), base = E.run(E.defaults(), true), text = (h) => rowsOf(h).map((r) => [r.cells[0], ...r.cells.slice(-6)]), zs = P.zips.map((_, z) => z).filter((z) => P.zst[z] >= 0 && P.zsal.u.some((u) => u[z]));
+    got = node_simple("(() => {" + ALL_ROWS + r"""const E = makeEngine(P), S = makeSimple(P, E, {label: (k) => P.keys[k], dot: () => '', channel: (ci) => P.channels[ci], esc: String, money: String}), base = E.run(E.defaults(), true), text = (h) => rowsOf(h).map((r) => [r.go.split('sel=')[1] || r.cells[0], ...r.cells.slice(-6)]), zs = P.zips.map((_, z) => z).filter((z) => P.zst[z] >= 0 && P.zsal.u.some((u) => u[z]));
       return %s.map((c) => { const now = E.run({...E.defaults(), ...c}), who = S.people(now); return ['', 'CA', 'NY NJ PA'].map((a) => { const at = a ? (z) => P.zst[z] >= 0 && a.split(' ').includes(P.states[P.zst[z]].id) : null;
         return {area: a, all: text(S.everyone(now, base, -1, at, 'plan')), tabs: [0, 1, 2].map((ci) => { const c = S.changes(now, base, ci, at); let there = 0;
           P.zsal.u.forEach((u, d) => u.forEach((v, z) => { if (v && P.zst[z] >= 0 && (!at || at(z)) && now.own[ci][z] >= 0 && E.unitIn(now, d, z) === ci) there += v; }));
-          return {rows: [...now.per[ci].keys()].map((k) => [k, S.steps(now, base, k, ci, at).own]), text: text(S.everyone(now, base, ci, at, 'plan')), pairs: c.pairs.map((p) => [p.from, p.to, p.keeps, p.own]), lost: c.ownLost, gain: c.ownGain, there,
+          return {rows: [...now.per[ci].keys()].map((k) => [k, S.steps(now, base, k, ci, at).own]), text: text(S.everyone(now, base, ci, at, 'plan')), before: Object.values(S.before(S.movers(now, base, at), ci, 'own', 3)).reduce((a, v) => a + v, 0), pairs: c.pairs.map((p) => [p.from, p.to, p.keeps, p.own]), lost: c.ownLost, gain: c.ownGain, there,
             goes: at ? c.ownLost.channel : [0, 1, 2].filter((to) => to !== ci).reduce((a, to) => [...S.sellers(now, base, now.per[ci].keys(), to, ci)].reduce((a, [z, who]) => now.own[to][z] < 0 ? a : who.reduce((a, r) => a + r[1] - r[2], a), a), 0),
             away: at ? [] : [0, 1, 2].filter((to) => to !== ci).flatMap((to) => { const by = S.sellers(now, base, who, to, ci), sum = (z, i) => (by.get(z) || []).reduce((a, r) => a + r[i], 0); return zs.map((z) => { const {got} = S.comes(now, base, who, null, to, z, ci); return [z, P.channels[to], sum(z, 1), got.outside, got.nobody - sum(z, 3)]; }).filter((r) => r.slice(2).some((v) => Math.round(v * 100))); })}; })}; }); }); })()""" % json.dumps(sets), P)
     if got is None:
         return
     acct = lambda v: ("$(%s)" if v < 0 and f"{abs(v) / 1e6:,.2f}" != "0.00" else "$%s") % f"{abs(v) / 1e6:,.2f}"
     near = lambda a, b: len(a) == len(b) and all(abs(x - y) < 0.005 for x, y in zip(a, b))
+    kept_back = collections.Counter()
     LOST, GAIN, some, gone, left = ("move", "overlap", "channel", "none", "shared"), ("plan", "outside", "nobody", "self"), collections.Counter(), set(), collections.Counter()
     for choices, case in zip(sets, got):
-        (rows, pairs, lost, gain, rest, away), goes = second_sales(full, choices), leaving(full, choices)
+        (rows, pairs, lost, gain, rest, tables, apart), goes = second_sales(full, choices), leaving(full, choices)
         some["kept by another"] += sum(v > 1e6 for by in pairs.values() for (_, _, keeps), v in by.items() if keeps)
         for c, tab in zip(P["channels"], case[0]["tabs"]):
             want = {(z, to): [sum(v for v, _ in by.values()), outside, others] for z, r in goes[c].items() for to, (_, by, outside, others) in r.items() if any(cents(v) for v in (*(v for v, _ in by.values()), outside, others))}
@@ -827,21 +847,22 @@ def test_the_sales_of_every_person_total_pair_and_reason_are_a_second_calculatio
                     assert near(own, want) and near([own[1] + own[3], own[1] + own[2], own[2] - own[3]], [own[0], own[4], own[5]]), (where, P["keys"][k], own, want)
                     total = [a + b for a, b in zip(total, want)]
                     some[c, "seat"] += P["keys"][k].startswith("NEW") and own[4] > 0
-                shown = {P["keys"][k]: [*map(acct, want)] for k, want in rows[at].items()}
-                assert all(cells == shown.get(k, ["$0.00"] * 6) for k, *cells in tab["text"][:-1]) and {k for k, x in shown.items() if set(x) != {"$0.00"}} <= {k for k, *_ in tab["text"]} and tab["text"][-1] == ["Total", *map(acct, total)], (where, tab["text"][-1], total)
+                shown, team = {P["keys"][k]: [*map(acct, want)] for k, want in tables[at].items()}, [sum(c) for c in zip([0.0] * 6, *tables[at].values())]
+                assert all(cells == shown.get(k, ["$0.00"] * 6) for k, *cells in tab["text"][:-1]) and {k for k, x in shown.items() if set(x) != {"$0.00"}} <= {k for k, *_ in tab["text"]} and tab["text"][-1][0] in ("Total", "Team total") and tab["text"][-1][1:] == [*map(acct, team)] and near([tab["before"], team[4]], [team[3] - total[3], total[4]]), (where, tab["text"][-1], team, total)
                 mine = {(tuple(f), t, keeps): own for f, t, keeps, own in tab["pairs"]}
                 assert len(mine) == len(tab["pairs"]) and set(pairs[at]) <= set(mine) and all(abs(own - pairs[at][p]) < 0.005 for p, own in mine.items()), (where, [(p, own, pairs[at][p]) for p, own in mine.items() if abs(own - pairs[at][p]) >= 0.005][:5])
                 assert near([tab["lost"][w] for w in LOST], [lost[at][w] for w in LOST]) and near([tab["gain"][w] for w in GAIN], [gain[at][w] for w in GAIN]), (where, tab["lost"], lost[at], tab["gain"], gain[at])
                 assert near([sum(tab["lost"].values()), sum(tab["gain"].values()), sum(own for (_, t, _), own in mine.items() if t is not None)], [total[3], total[2], sum(x for (_, t, _), x in pairs[at].items() if t is not None)]), (where, total)
                 assert abs(tab["goes"] - lost[at]["channel"]) < 0.005, (where, "what the hover text says goes to another channel, of those with a row", tab["goes"], lost[at])
-                swap = [swap[0] + tab["gain"]["plan"], swap[1] + sum(tab["lost"][w] for w in LOST[:3]) + away[at]]
+                swap = [swap[0] + tab["gain"]["plan"], swap[1] + sum(tab["lost"][w] + apart[at][w] for w in LOST[:3])]
                 assert abs(total[4] + rest[at] - tab["there"]) < 0.05, (where, total[4], rest[at], tab["there"])
-                want_all[c], grand = [*map(acct, total)], [a + b for a, b in zip(grand, total)]
+                want_all[c], grand = [f"{c} subtotal" if tab["text"][-1][0] == "Total" else f"New {c} team subtotal", *map(acct, team)], [a + b for a, b in zip(grand, team)]
+                kept_back[choices.get("ca"), choices.get("tx")] += tab["before"] > 1e6
                 some.update({(c, w) for w in LOST if lost[at][w]} | {(c, "+" + w) for w in GAIN if gain[at][w]})
-                gone |= {choices.get("ca")} if away[at] else set()
+                gone |= {choices.get("ca")} if any(apart[at][w] for w in LOST[:3]) else set()
             assert abs(swap[0] - swap[1]) < 0.005 and (v["area"] or swap[0] > 1e8), (choices, v["area"], "gained from the plan, lost to it", swap)
-            assert v["all"] == [r for c, tab in zip(P["channels"], v["tabs"]) for r in ([f"{c} subtotal", *want_all[c]], *tab["text"][:-1])] + [["Total", *map(acct, grand)]], (choices, v["area"], v["all"][-1], grand)
-    assert len(sets) == 16 and all(any(some[c, w] for c in P["channels"]) for w in (*LOST, *("+" + w for w in GAIN), "seat")) and some["kept by another"] > 100 and gone == {"Bprime", "C"} and min(left.values()) > 100, (some, gone, left)
+            assert v["all"] == [r for c, tab in zip(P["channels"], v["tabs"]) for r in (want_all[c], *tab["text"][:-1])] + [["Total", *map(acct, grand)]], (choices, v["area"], v["all"][-1], grand)
+    assert len(sets) == 16 and all(any(some[c, w] for c in P["channels"]) for w in (*LOST, *("+" + w for w in GAIN), "seat")) and some["kept by another"] > 100 and gone == {"Bprime", "C"} and min(left.values()) > 100 and {k for k, n in kept_back.items() if n} >= {("Bprime", None), ("C", None), (None, "national")} and not kept_back[None, None], (some, gone, left, kept_back)
     r36 = P["keys"].index("R36")
     without = {**full, "sales": {c: [x for k, x in zip(full["sales"]["k"], full["sales"][c]) if k != r36] for c in "kzdv"}}
     diff = [{w: round(sum(second_sales(p, c)[3]["", ch][w] for ch in P["channels"])) for w in GAIN} for c in ({}, {"g": "G2"}) for p in (full, without)]
@@ -994,17 +1015,20 @@ def test_every_decision_button_lands_on_its_tab_new_area_and_option():
     areas = {"ca": "CA", "tx": "TX", "n": "NY NJ PA", "g": "NY NJ PA", "wh": ""}
     choices = [{**dict(ca="C", tx="national", wh="compact", n="N1", g="G3"), p["k"][0]: p["k"][1]} for p in pressed if not p["off"]]
     ask = json.dumps([[c, {"National": 0, "WH": 1, "Regional": 2}[p["after"]["tab"]], areas[p["k"][0]].split()] for c, p in zip(choices, [p for p in pressed if not p["off"]])])
-    rows = node_simple(f"""(() => {{ const E = makeEngine(P), S = makeSimple(P, E, {{label: (k) => P.keys[k], dot: () => '', esc: String}}), base = E.run(E.defaults(), true);
+    rows = node_simple(f"""(() => {{ const E = makeEngine(P), S = makeSimple(P, E, {{label: (k) => P.keys[k], dot: () => '', channel: String, esc: String}}), base = E.run(E.defaults(), true);
       return {ask}.map(([c, ci, area]) => {{ const now = E.run(c), at = area.length ? (z) => area.includes((P.states[P.zst[z]] || {{}}).id) : null; return [...S.everyone(now, base, ci, at, 'plan').matchAll(/<tr data-go="sel=([^"]+)"/g)].map((m) => m[1]); }}); }})()""", P)
+    teams = 0
     for p, mine in zip([p for p in pressed if not p["off"]], rows):
         k, o, after = tuple(p["k"]), options[tuple(p["k"])], p["after"]
         assert p["before"]["mode"] == "Current" and p["before"]["on"] == [] and p["before"]["tab"] == "WH", p["before"]
         tab, area = want.get(k[0]) or ({"regional": "Regional", "national": "National"}[k[1]], "Texas: ")
-        assert (after["tab"], after["mode"], after["head"]) == (tab, "New", area + {"WH": "Wirehouse (WH)"}.get(tab, tab) + " wholesalers"), (k, after)
+        switch = switch_of(P, after["on"], areas[k[0]]).values()
+        assert (after["tab"], after["mode"], after["head"]) == (tab, "New", area + (f"New {tab} team" if any(tab.upper() in cs for old_new in switch for cs in old_new) else {"WH": "Wirehouse (WH)"}.get(tab, tab) + " wholesalers")), (k, after)
+        teams += bool(switch)
         assert dict(after["on"]) == {**dict(ca="C", tx="national", wh="compact", n="N1", g="G3"), k[0]: k[1]}, (k, after["on"])
         assert after["rows"] == mine and len(mine) >= 1, (k, after["rows"], mine)
         assert p["text"].startswith(fill(o["name"] + " " + o["short"])) and fill(o["desc"]) in about, (k, p["text"])
-    assert [p["k"][1] for p in pressed if p["off"]] == [o["id"] for g in P["groups"] for o in g["options"] if "off" in o]
+    assert [p["k"][1] for p in pressed if p["off"]] == [o["id"] for g in P["groups"] for o in g["options"] if "off" in o] and teams > 3, teams
 
 
 def test_a_persons_colours_are_the_steps_counts():
@@ -1026,8 +1050,10 @@ def test_a_persons_colours_are_the_steps_counts():
     eng = node_simple(f"""(() => {{ const E = makeEngine(P), S = makeSimple(P, E, {{label: String, dot: () => '', esc: String}}), base = E.run(E.defaults(), true);
       return {ask}.map(([ci, k, a, c]) => {{ const now = E.run({{...E.defaults(), ...c}}), at = a ? (z) => P.zst[z] >= 0 && P.states[P.zst[z]].id === a : null; return {{own: [...now.own[ci]].map((o, z) => o === k ? 1 : o === -3 && now.asg[ci][P.zst[z]].includes(k) ? 's' : 0).join(''), zip: S.steps(now, base, k, ci, at).zip}}; }}); }})()""", P)
     split = []
-    for (tab, key, area, _), page, e in zip(cases, seen, eng):
+    for (tab, key, area, ch), page, e in zip(cases, seen, eng):
         k = P["keys"].index(key)
+        left = [c for old, new in [switch_of(P, ch, area).get(k, ((), ()))] for c in old if c not in new and c != tab]       # the other channels k leaves: what k holds there is in the card's Current and Lost, not on this map
+        there = sum(s >= 0 and (not area or P["states"][s]["id"] == area) and any(h >= 0 and k in P["sets"][h] for f in P["firms"] for h in [P["today"][f][c][z]]) for c in left for z, s in enumerate(P["zst"]))
         held = [any(h >= 0 and k in P["sets"][h] for f in P["firms"] for h in [P["today"][f][tab][z]]) for z in range(len(P["zips"]))]
         inside = [s >= 0 and (not area or P["states"][s]["id"] == area) for s in P["zst"]]
         want = "".join("-" if not i or not h and o == "0" else "S" if o == "s" else "K" if h and o == "1" else "L" if h else "G" for i, h, o in zip(inside, held, e["own"]))
@@ -1038,7 +1064,7 @@ def test_a_persons_colours_are_the_steps_counts():
         assert e["zip"][:5] == [n["K"] + lost, n["K"], n["G"], lost, n["K"] + n["G"]] and sum(n[c] for c in "KGLS") > 0, (tab, key, area, n, e["zip"])
         assert (key, tab) != ("R105", "NATIONAL") or n["S"] > 1000 and n["K"] + n["G"] + lost == 0, n       # as a Texas national R105 has only ZIPs shared, not yet split: in no column, and on the map
         assert page["legend"] == [f"Kept: {zips(n['K'])}", f"Gained: {zips(n['G'])}", f"Lost: {zips(lost)}" + (f", of which {now_shared:,} now shared" if now_shared else ""), *([f"Shared, not yet split: {zips(n['S'])}"] if n["S"] else [])], (page["legend"], n)
-        assert page["card"][1:5] == [f"{v:,}" for v in e["zip"][:4]], (page["card"], e["zip"])
+        assert page["card"][0] == ("ZIPs by channel" if there else "ZIPs") and page["card"][1:5] == [f"{v + there * (i % 3 == 0):,}" for i, v in enumerate(e["zip"][:4])] and (there == 465 if (key, tab) == ("R105", "NATIONAL") else not there), (page["card"], e["zip"], there)
     assert 0 in split and max(split) > 0, split
 
 
@@ -1231,7 +1257,7 @@ def test_a_click_on_all_goes_to_the_person_on_their_tab_or_to_the_state():
     P, d = page_.page_data(got[1]), f"--dump={VIEW}"
     row, back, zip_, find, name, link = page_.in_chromium(got[1], "--hash=tab=ALL&area=TX&tx=national", page_.CLICK("#cmp tr[data-go='tab=NATIONAL&sel=R105'] button"), d, page_.CLICK(".back"), d, "--hash=tab=ALL", f"--eval=window.planTest.goZip({P['zips'].index('89501')})", d,
                                                       "--hash=tab=ALL", page_.FIND("10001"), d, "--hash=tab=ALL", page_.FIND("Qr131z"), d, "--hash=tab=ALL&sel=R47&mode=today", d)
-    assert row["hash"] == "#sel=R105&area=TX&tx=national" and row["head"] == "Qr105z" and back["head"] == "Texas: National wholesalers", (row, back)
+    assert row["hash"] == "#sel=R105&area=TX&tx=national" and row["head"] == "Qr105z" and back["head"] == "Texas: New National team", (row, back)
     assert (zip_["hash"], zip_["head"], find["hash"], name["hash"], link["hash"]) == ("#tab=ALL&area=NV", "Nevada: All wholesalers", "#tab=ALL&area=NY", "#tab=WH&sel=R131", "#tab=ALL&mode=today"), (zip_, find, name, link)
     (x, y), = page_.in_chromium(got[1], "--hash=tab=ALL", f"--dump=window.planTest.at({next(s['pt'] for s in P['states'] if s['id'] == 'PA')})")
     there, = page_.in_chromium(got[1], "--hash=tab=ALL", f"--mouse={round(x)},{round(y)},click", d)
@@ -1302,7 +1328,7 @@ def each_in_chromium(path, hashes, look, n=90):
 def test_who_is_named_and_coloured_follows_the_choices():
     """Owner, 2026-12-29, asked whether R36, who has a role under one option only, is on the page always or when it is selected: the second.  Under the suggested choices and every single option, on each tab, in Current, New and Changes, by Territory and Sales: every name and key in the table, the legend, the
     map's labels, Find's list and the hover text of the ZIPs R36 holds or sold in is of someone with a role under those choices, and the colours of Current are theirs alone, worked out here from the page's data.  So R36 is nowhere but with g=G2, and there on Regional and All in every view, and on National and WH only in the hover text that says who sold in a ZIP in the channel, New's by Sales and Changes', where R36 did.  A choice that takes the
-    role lets go of R36 selected, as a link to R36 without it does; Find says R36 has no place, but goes to another whose name matches too.  R108, with ca=C, is not that: no place on Regional, but one on National, so Changes there, the line under the table and their card say no place on this tab, and never "in the plan".  (By Sales, and Changes: the exact colours are in their own tests.)"""
+    role lets go of R36 selected, as a link to R36 without it does; Find says R36 has no place, but goes to another whose name matches too.  R108, with ca=C, is not that: no place on Regional, but one on National, so Changes there, the line under the table says which team they are on, and their card, the same on both tabs, has both channels, and never "in the plan".  (By Sales, and Changes: the exact colours are in their own tests.)"""
     got = pages()
     if got is None:
         return
@@ -1334,10 +1360,10 @@ def test_who_is_named_and_coloured_follows_the_choices():
     assert elsewhere
     on, off, link, *found = page_.in_chromium(got[1], "--hash=tab=REGIONAL&g=G2&sel=R36", f"--dump={VIEW}", page_.CLICK("#decide [data-opt=G1]"), f"--dump={VIEW}", "--hash=tab=REGIONAL&mode=today&sel=R36", f"--dump={VIEW}",
                                               *[s for h, q in (("", "Qr36z"), ("", "R36"), ("", "Qr3"), ("&g=G2", "Qr36z")) for s in (f"--hash=area=CA{h}", page_.FIND(q), f"--dump={VIEW}")],
-                                              "--hash=tab=REGIONAL&chg=1&ca=C", "--dump=document.querySelector('#why-lost').textContent", "--hash=tab=REGIONAL&chg=1&ca=C&sel=R108", f"--dump={VIEW}")
+                                              "--hash=tab=REGIONAL&chg=1&ca=C", "--dump=[...document.querySelectorAll('#cmp .notes')].map((e) => e.textContent).join(' ')", "--hash=tab=REGIONAL&chg=1&ca=C&sel=R108", f"--dump={VIEW}")
     assert (on["head"], on["hash"], off["hash"], link["hash"]) == ("Qr36z", "#tab=REGIONAL&sel=R36&g=G2", "#tab=REGIONAL&area=NY+NJ+PA", "#tab=REGIONAL&mode=today"), (on, off, link)
     line, card, found = found[4], found[5], found[:4]
-    assert line.endswith("Not in the table: Qr108z (570 ZIPs today), with no place on this tab under these choices.") and card["head"] == "Qr108z" and card["sub"].endswith(" · no place on this tab under these choices") and "R108" in {P["keys"][k] for k in people(P, {"ca": "C"})}, (line, card)
+    assert line.endswith(" not yet split. Qr108z (570 ZIPs today) is now on the National team.") and line.count("570 ZIPs") == 1 and card["head"] == "Qr108z" and card["sub"] == "Regional → National · EQH" and "R108" in {P["keys"][k] for k in people(P, {"ca": "C"})}, (line, card)
     assert [(f["hash"], f["said"]) for f in found[:2]] == [("#area=CA", "Qr36z has no place in the plan under these choices.")] * 2 and found[2]["head"].startswith("Qr3") and found[3]["hash"] == "#tab=REGIONAL&sel=R36&g=G2", [(f["hash"], f["said"]) for f in found]
 
 
@@ -1356,7 +1382,7 @@ def test_a_choice_and_back_is_the_first_view_again_to_the_byte():
 def test_by_sales_the_map_the_legend_and_the_table_have_the_same_sales_in_current_new_and_changes():
     """MADE-UP sales; the suggested choices and every single option; National, WH, Regional and All; the country and California; all worked out a second time from the owner's page's data, everybody's sales (sales_maps, second_sales), against the colours and the text on screen.
     Current (owner, 2026-12-28: "so instead just use a different color instead of hatching", dark being where two or more SOLD; asked again on 2026-12-30, of the people who hold ZIPs in the channel today): one person's colour, dark where two or more of them sold there in the channel, light grey where none did, holder of the ZIP or not.
-    The colours do not move with the options, but for g=G2, which brings R36 in.  The legend's $ are all of theirs, and it says how much of it the table's Current, Total, does not have, so that the rest is that Total as shown.  CRBG or EQH: that company's people only.
+    The colours do not move with the options, but for g=G2, which brings R36 in.  The legend's $ are all of theirs, and it says how much of it the table's Current, Total, does not have, and how much that has of the channel which people who join the team leave (all of theirs is in it on All), so that the rest is that Total as shown.  CRBG or EQH: that company's people only.
     New: the New owner's colour where they have sales there in New, dark where it is shared and sales come with it, orange where no one takes it and one of the plan sold there, else light grey; the legend's $ are the table's New.  Changes has the same colours, and its keys' $ add up to the table's New as shown, Kept being its Kept (to 0.02 where nothing but a co-holder's is gained in ZIPs people keep, which has what rounding leaves).
     The $ behind the ZIPs with a colour and of those where returns are more than sales, which are grey, are all there is.  PINNED, the ZIPs drawn, grey, one person's, dark and orange, in Current and New under the suggested choices.  A name on the map is of someone whose colour is on five ZIPs of a state at least, once.  Nowhere "$0 sales"."""
     got = pages()
@@ -1376,7 +1402,8 @@ def test_by_sales_the_map_the_legend_and_the_table_have_the_same_sales_in_curren
     zips = lambda n: f"{n:,} ZIP{'s' * (n != 1)}"
     said = lambda s: sum((-1 if "(" in x else 1) * round(float(re.sub(r"[^\d.]", "", x)) * 100) for x in re.findall(r"\$\(?[\d,.]+\)?(?=MM)", s))
     kinds, maps, current, seen_out = collections.Counter(), {}, {}, set()
-    made = {i: (*sales_maps(full, c), second_sales(full, c)[0]) for i, c in enumerate(sets)}
+    made = {i: (*sales_maps(full, c), second_sales(full, c)[5]) for i, c in enumerate(sets)}
+    joined = collections.Counter()
     for (i, t, m, f, a), v in zip(views, seen):
         (roles, now, new, rows), where, tabs_ = made[i], (sets[i], t, m, f, a), CH if t == "ALL" else [t]
         inside = lambda z: P["zst"][z] >= 0 and (not a or P["states"][P["zst"][z]]["id"] == a)
@@ -1387,17 +1414,21 @@ def test_by_sales_the_map_the_legend_and_the_table_have_the_same_sales_in_curren
         if not a:
             assert v["col"] == "".join(format(palette.index(c), "x") if palette.index(c) < 16 else "?" for c in want[:P["nShape"]]), (where, collections.Counter((palette[int(x, 36)], y) for x, y in zip(v["col"], want) if palette[int(x, 36)] != y).most_common(5))
         there = collections.Counter(want[z] for z in range(P["nShape"]) if inside(z))
-        assert not v["zero"] and v["total"][0] == "Total", where
+        assert not v["zero"] and v["total"][0] == ("Team total" if t != "ALL" and any(t in cs for old_new in switch_of(P, sets[i], a).values() for cs in old_new) else "Total"), where
         area = {"": "", "CA": " in California", "MI": " in Michigan"}[a]
         if m == "today":
             ours = [(c, k, z, x, h) for c in tabs_ for z, by in now[c].items() if inside(z) for k, (x, h) in by.items() if t == "ALL" or f == "both" or P["firm"].get(P["keys"][k]) == f]
-            usd, row = sum(x for *_, x, _ in ours), sum(h for c, k, _, _, h in ours if k in roles[c])
+            usd, row = sum(x for *_, x, _ in ours), sum(h for c, k, _, _, h in ours if t == "ALL" or k in roles[c])
+            team = sum(r[0] for c in tabs_ for r in rows[a, c].values())
+            more = mm(team - row) if f == "both" else 0
             if f == "both":
-                assert v["total"][9] == acct(mm(row)) == acct(mm(sum(r[0] for c in tabs_ for r in rows[a, c].values()))), (where, v["total"], row)
-            why = [*(["in ZIPs they do not hold"] if any(cents(x - h) for *_, x, h in ours) else []), *(["of people with no row in it"] if any(k not in roles[c] for c, k, *_ in ours) else [])]
-            off = mm(usd) - mm(row)
+                assert v["total"][9] == acct(mm(team)), (where, v["total"], row)
+            why = [*(["in ZIPs they do not hold"] if any(cents(x - h) for *_, x, h in ours) else []), *(["of people with no row in it"] if t != "ALL" and any(k not in roles[c] for c, k, *_ in ours) else [])]
+            off = mm(usd) + more - mm(team) if f == "both" else mm(usd) - mm(row)
+            from_ = sorted({c for old, new in switch_of(P, sets[i], a).values() if t in new for c in old if c != t})
+            joined[t] += more > 0
             n = sum(want[z] != GREY for z in range(len(want)) if inside(z))
-            assert v["note"] == f"Their own 2025 sales{area}: {acct(mm(usd))}MM, in {zips(n)}" + (f"; {acct(off)}MM of it not in the table ({', or '.join(why)})" if off else ""), (where, v["note"], usd, row, n, why)
+            assert v["note"] == f"Their own 2025 sales{area}: {acct(mm(usd))}MM, in {zips(n)}" + (f"; {acct(off)}MM of it not in the table ({', or '.join(why)})" if off else "") + (f"; the table also has {acct(more)}MM sold in {from_[0].title()} by people who join this team" if more else ""), (where, v["note"], usd, row, team, n, why)
             two = f"Two or more{' of one channel' * (t == 'ALL')} sold there, {zips(there[DARK])} on the map"
             assert v["keys"] == ["One colour per person: who sold there in 2025", *([two] if there[DARK] else []), "None of them sold there"] and abs(v["usd"] - usd) < 0.005, (where, v["keys"], two)
             back = sum(x for _, _, z, x, _ in ours if want[z] == GREY)
@@ -1426,6 +1457,7 @@ def test_by_sales_the_map_the_legend_and_the_table_have_the_same_sales_in_curren
             assert {i for i, c in cols.items() if c is not None and c != cols[0]} <= {sets.index({"g": "G2"})} and len(cols) == len(sets), (t, "Current follows an option")
     g2 = sets.index({"g": "G2"})
     assert maps[g2, "REGIONAL", True, "both"] != maps[0, "REGIONAL", True, "both"] and all(maps[i, t, True, "both"] == maps[0, t, True, "both"] for i in range(len(sets)) for t in CH if i != g2) and all(maps[0, t, True, "both"] != maps[0, t, True, "CRBG"] for t in ("REGIONAL", "NATIONAL"))
+    assert {t for t, n in joined.items() if n} == {"NATIONAL", "REGIONAL"}, joined
     assert seen_out == {"in ZIPs they do not hold", "of people with no row in it"} and set(kinds) >= {"Kept", "Outline", "White outline", "Shared, not yet split", "Sold there, no one takes it", "No sales in New"}, (seen_out, kinds)
     count = lambda t, today: tuple(collections.Counter({GREY: "grey", DARK: "dark", ORANGE: "orange"}.get(c, "one") for z, c in enumerate(maps[0, t, today, "both"][:P["nShape"]]) if P["zst"][z] >= 0)[k] for k in ("grey", "one", "dark", "orange"))
     pinned = {("NATIONAL", True): (32458, 783, 59, 0), ("NATIONAL", False): (32168, 1008, 57, 67), ("WH", True): (33160, 129, 11, 0), ("WH", False): (32134, 1166, 0, 0), ("REGIONAL", True): (29492, 3255, 553, 0), ("REGIONAL", False): (27775, 5046, 258, 221), ("ALL", True): (28735, 3943, 622, 0), ("ALL", False): (26877, 6000, 229, 194)}
@@ -1591,7 +1623,7 @@ def test_changes_by_hand():
 
 
 def test_changes_adds_up_to_the_everyone_tables_total_and_a_person_with_no_role_left_gives_their_zips():
-    """The owner's run, MADE-UP sales, each channel, the suggested choices and every single option, the country, California and NY NJ PA: Kept, Gained and Lost, opportunity and sales, put together from SIM.changes are the everyone table's Total, to the cent; its pairs' sales are Gained but for what comes to people in ZIPs they had; its pairs have the ZIPs of its types, and those of kept ZIPs that someone else of the plan holds today and gives up (173 in California, National, $386.83MM), once each: today's $ once for each of those people in the table, and what they sold there, are the table's Lost where another keeps it;
+    """The owner's run, MADE-UP sales, each channel, the suggested choices and every single option, the country, California and NY NJ PA: Kept, Gained and Lost, opportunity and sales, put together from SIM.changes are the everyone table's Total, to the cent, but for what those who join the team lose in the channel they leave, which is in its Lost too; its pairs' sales are Gained but for what comes to people in ZIPs they had; its pairs have the ZIPs of its types, and those of kept ZIPs that someone else of the plan holds today and gives up (173 in California, National, $386.83MM), once each: today's $ once for each of those people in the table, and what they sold there, are the table's Lost where another keeps it;
     and there is one from the same people to the same, one more where that one keeps them: R27's 128 National ZIPs that no one takes, open or with no one assigned, are one, and what R27 sold there is no National sale: $0.00.
     With ca=C R108 has no regional role left: every regional ZIP of theirs in California is a move from them (562), one that another of its holders keeps (2) or nobody's in New (6), and none is a gain."""
     if not have_run():
@@ -1609,7 +1641,10 @@ def test_changes_adds_up_to_the_everyone_tables_total_and_a_person_with_no_role_
     const had = new Set(kept), still = sum(Object.values(S.changes(now, base, ci, (z) => had.has(z)).ownGain), Number);
     if (Math.abs(sum(got_, (p) => p.own) + still - mine[4]) > 0.005) bad.push([where, 'the pairs and the kept ZIPs are not Gained']);
     const total = rowsOf(S.everyone(now, base, ci, at, 'plan')).pop().cells, cells = [...total.slice(4, 7), ...total.slice(10, 13)];
-    if (mine.some((v, i) => Math.abs(v - T[i]) > 0.005) || mine.some((v, i) => S.acct(v) !== cells[i])) bad.push([where, mine, T, cells]);
+    const old = [...now.per[ci].keys()].flatMap((k) => [0, 1, 2].filter((i) => !now.per[i].has(k)).map((i) => S.steps(now, base, k, i, at))), more = [1, 2, 3].map((n) => sum(old, (t) => t.opp[n])).concat([1, 2, 3].map((n) => sum(old, (t) => t.own[n])));
+    if (more[0] || more[1] || more[3] || more[4]) bad.push([where, 'someone keeps or gains in a channel they have no role in', more]);
+    some.joins = (some.joins || 0) + (more[2] > 0);
+    if (mine.some((v, i) => Math.abs(v - T[i]) > 0.005) || mine.some((v, i) => S.acct(v + more[i]) !== cells[i])) bad.push([where, mine, T, cells]);
     const zs = c.pairs.flatMap((p) => p.zs.map((z) => [z, p.keeps ? 'kept' : p.to === null ? 'lost' : p.from.length ? 'move' : 'gain'])).sort((x, y) => x[0] - y[0]);
     if (JSON.stringify(zs) !== JSON.stringify([...c.type].filter(([z, t]) => t !== 'shared' && (t !== 'kept' || c.from.get(z).length)))) bad.push([where, 'the pairs are not the types']);
     const has = (k) => now.per[ci].has(k), given = [sum(over, (p) => sum(p.zs, a) * p.from.filter(has).length), sum(over, (p) => p.own)];
@@ -1625,7 +1660,7 @@ def test_changes_adds_up_to_the_everyone_tables_total_and_a_person_with_no_role_
 })()""", P)
     if got is None:
         return
-    assert got["some"].pop("california") == [173, 38683], got
+    assert got["some"].pop("california") == [173, 38683] and got["some"].pop("joins") == 7, got       # (Bprime both ways, C and Texas national one, the country and, but Texas, California)
     assert got["bad"] == [] and got["n"] == 11 and got["r27"] == [[128, "$0.00"]], got
     assert {w for w, v in got["some"].items() if v > 1e5} == {f"{f} {w}" for f in ("lost", "ownLost") for w in ("move", "overlap", "channel", "none", "shared")} | {f"ownGain {w}" for w in ("plan", "outside", "nobody", "self")}, got["some"]       # every reason is there somewhere
     assert not got["role"] and got["was"] == {"move from R108": 562, "kept from R108": 2, "lost from R108": 6}, got["was"]
@@ -1808,17 +1843,17 @@ def test_an_outline_is_drawn_inside_its_block_and_two_peoples_side_by_side():
 
 
 def test_the_line_and_the_list_under_the_table_in_changes_by_hand():
-    """hand_fixture: Ann loses $3MM of ZIP 1 to another channel, ZIP 4 ($2MM) that no one takes and ZIP 3 ($4MM), shared: the table's $9MM; of own sales $2MM less a $0.5MM return.  Ann gains ZIPs 2 ($5MM) and 7 ($1MM), and $3MM of ZIP 6, which Ann keeps, from another channel: the table's $9MM too; of the sales Bea hands over $0.25MM and Cyrus $0.5MM, $0.75MM are in ZIP 7, no one's, and $1MM are Ann's own in ZIP 2.  Bea, whose ZIP 2 goes to Ann, has no place in the channel: named beside the table, and in the list, the most $ first; a row goes to who gets the ZIPs.
+    """hand_fixture: Ann loses $3MM of ZIP 1 to another channel, ZIP 4 ($2MM) that no one takes and ZIP 3 ($4MM), shared: the table's $9MM; of own sales $2MM less a $0.5MM return.  Ann gains ZIPs 2 ($5MM) and 7 ($1MM), and $3MM of ZIP 6, which Ann keeps, from another channel: the table's $9MM too; of the sales Bea hands over $0.25MM and Cyrus $0.5MM, $0.75MM are in ZIP 7, no one's, and $1MM are Ann's own in ZIP 2.  Bea, whose ZIP 2 goes to Ann, has no role in the channel: in the list, the most $ first; a row goes to who gets the ZIPs.  On WH, the team Bea joins, the $9MM and $0.25MM Bea loses in National are a part of their own, the last; the list there has no move, and National's says it is National's, and where Bea is.
     The parts as shown add up to the Lost as shown: $733.4549MM and $386.8349MM are $1,120.29MM, so the second is $386.84MM, and the first stays the legend's $733.45MM; $1.0049MM and $2.0049MM gained are $3.01MM; -$5,000 is $(0.01)MM, as the table has it.  With no $ from another channel there is nothing on Gained.  By Sales the four parts of Gained, of made-up ones, are as shown the Gained as shown.  With no firm types in the file there is no line on sales, and n/a in the list.  Three people are named, each of them; with nothing lost there is no line, with no move no list.  Who gives up ZIPs that another keeps has a row too, to that one, who "keeps it"."""
     got = node_simple("(() => {" + _mk_node_objects() + ALL_ROWS + r"""const c = S.changes(now, base, 0, null), said = (h) => [h.replace(/<details.*/, '').replace(/<[^>]*>/g, ''), (h.match(/<summary>(.*?)<\/summary>/) || [])[1], rowsOf(h).map((r) => [r.go, ...r.cells])], zero = {move: 0, overlap: 0, channel: 0, none: 0, shared: 0};
       const made = (lost, pairs, over = 0, fromChannel = 0) => S.moved({lost: {...zero, ...lost}, from: new Map(), pairs, sums: {move: {opp: over}, gain: {opp: 0}}, fromChannel}, now, 0, false);
-      return {sums: c.sums, opp: said(S.moved(c, now, 0, false)), own: said(S.moved(c, now, 0, true)), cents: said(made({move: 733454900, overlap: 386834900}, [])), back: said(made({move: -5000}, []))[0], gained: [[1004900, 2004900], [5e6, 0]].map((g) => said(made({}, [], ...g))[0]), more: c.fromChannel, three: said(made({}, [{from: [0, 1, 3], to: 2, zs: [1], opp: 0, own: null}])), keeps: said(made({}, [{from: [1], to: 0, keeps: false, zs: [1], opp: 1e6, own: 0}, {from: [1], to: 0, keeps: true, zs: [2, 3], opp: 3e6, own: 5e5}])), none: made({}, []),
+      return {sums: c.sums, team: [[1, false], [1, true], [0, false]].map(([ci, sales]) => said(S.moved(S.changes(now, base, ci, null), now, ci, sales, S.movers(now, base, null)))), opp: said(S.moved(c, now, 0, false)), own: said(S.moved(c, now, 0, true)), cents: said(made({move: 733454900, overlap: 386834900}, [])), back: said(made({move: -5000}, []))[0], gained: [[1004900, 2004900], [5e6, 0]].map((g) => said(made({}, [], ...g))[0]), more: c.fromChannel, three: said(made({}, [{from: [0, 1, 3], to: 2, zs: [1], opp: 0, own: null}])), keeps: said(made({}, [{from: [1], to: 0, keeps: false, zs: [1], opp: 1e6, own: 0}, {from: [1], to: 0, keeps: true, zs: [2, 3], opp: 3e6, own: 5e5}])), none: made({}, []),
         fourth: said(S.moved({ownLost: zero, ownGain: {plan: 1004900, outside: 1004900, nobody: 1004900, self: 1004900}, from: new Map(), pairs: [], sums: c.sums}, now, 0, true))[0], old: said(((T) => T.moved(T.changes(now, base, 0, null), now, 0, true))(makeSimple(P, {...E, UNITS: false}, ui)))}; })()""", hand_fixture())
     if got is None:
         return
-    bea = "Not in the table: Bea &lt;x&gt; &amp; Y (1 ZIP today), with no place on this tab under these choices."
-    assert got["opp"][0] == "Lost $9.00MM of today's opportunity: $3.00MM to another channel, $2.00MM in ZIPs no one takes, $4.00MM shared, not yet split. Gained $9.00MM: $6.00MM in ZIPs they take over, $3.00MM from another channel in ZIPs they keep. " + bea, got["opp"]
-    assert got["own"][0] == "Lost $1.50MM of their own sales: $(0.50)MM in ZIPs no one takes, $2.00MM shared, not yet split. Gained $2.50MM of sales: $0.25MM handed over by people in the plan, $0.50MM handed over by people not in the plan, $0.75MM in ZIPs no one holds today, $1.00MM their own sales that did not count for them before. " + bea, got["own"]
+    assert got["team"] == [["Lost $9.00MM of today's opportunity: $9.00MM in National by people who join this team.", None, []], ["Lost $0.25MM of their own sales: $0.25MM in National by people who join this team.", None, []], [got["opp"][0] + " Bea &lt;x&gt; &amp; Y (1 ZIP today) is now on the WH team.", "All moves in National (4)", got["opp"][2]]], got["team"]
+    assert got["opp"][0] == "Lost $9.00MM of today's opportunity: $3.00MM to another channel, $2.00MM in ZIPs no one takes, $4.00MM shared, not yet split. Gained $9.00MM: $6.00MM in ZIPs they take over, $3.00MM from another channel in ZIPs they keep.", got["opp"]
+    assert got["own"][0] == "Lost $1.50MM of their own sales: $(0.50)MM in ZIPs no one takes, $2.00MM shared, not yet split. Gained $2.50MM of sales: $0.25MM handed over by people in the plan, $0.50MM handed over by people not in the plan, $0.75MM in ZIPs no one holds today, $1.00MM their own sales that did not count for them before.", got["own"]
     assert got["opp"][1:] == got["own"][1:] == ["All moves (4)", [["sel=R1", "Bea &lt;x&gt; &amp; Y", "Ann", "1", "$5.00", "$1.75"], ["", "Ann", "No one", "1", "$2.00", "$(0.50)"], ["sel=R1", "No one in the plan", "Ann", "1", "$1.00", "$0.75"], ["sel=R4", "Ann", "Dee &lt;z&gt; &amp; Co", "1", "$0.00", "$0.00"]]], got["opp"]
     assert got["cents"] == ["Lost $1,120.29MM of today's opportunity: $733.45MM to someone else in the plan, $386.84MM where two or more hold it today and one keeps it.", None, []], got["cents"]
     assert got["back"] == "Lost $(0.01)MM of today's opportunity: $(0.01)MM to someone else in the plan.", got["back"]
@@ -1827,12 +1862,12 @@ def test_the_line_and_the_list_under_the_table_in_changes_by_hand():
     assert got["keeps"] == ["", "All moves (2)", [["sel=R1", "Bea &lt;x&gt; &amp; Y", "Ann (keeps it)", "2", "$3.00", "$0.50"], ["sel=R1", "Bea &lt;x&gt; &amp; Y", "Ann", "1", "$1.00", "$0.00"]]], got["keeps"]
     assert {t: [s["n"], s["opp"], s["own"]] for t, s in got["sums"].items()} == {"kept": [2, 9e6, 3e6], "move": [2, 5e6, 1.75e6], "gain": [1, 1e6, 0.75e6], "lost": [1, 2e6, -0.5e6], "shared": [1, 4e6, 2e6]}, got["sums"]
     assert got["fourth"] == "Gained $4.02MM of sales: $1.00MM handed over by people in the plan, $1.01MM handed over by people not in the plan, $1.01MM in ZIPs no one holds today, $1.00MM their own sales that did not count for them before.", got["fourth"]
-    assert got["old"][0] == bea and {r[-1] for r in got["old"][2]} == {"n/a"}, got["old"]
+    assert got["old"][0] == "" and {r[-1] for r in got["old"][2]} == {"n/a"}, got["old"]
 
 
 def test_the_legend_the_line_and_the_list_of_changes_agree_with_the_tables_total_and_with_each_other():
     """On the page, for the suggested choices and every single option, on each channel, the country, California and NY NJ PA, by Territory and by Sales, all from the text on screen.  The legend: Kept is the Total's Kept, and the ZIPs of Kept, of Outline to someone else and of White outline are the Total's New; Outline's two parts, White outline and Lost, no one takes it are the list's rows from
-    someone to someone, to one who keeps it, from no one and to no one: the ZIPs, and the $ within the rows' rounding.  The ZIPs of Outline to another holder are Kept's too, and their $, today's, are not in the Total's Gained but in its Lost: to the cent the line's "where two or more hold it today and one keeps it", but where two people give up one ZIP or one of them has no place in the table.  By Sales the $ only, where there are any: Outline's two and White outline are what the rows as shown add up to, to the cent, Kept the Total's, and what is gained in ZIPs they keep, but for what a co-holder of the plan hands over, has what rounding leaves, 0.02 at most, so that the five add up to the Total's New as shown; with nothing gained there they can be off it by what the rounding of the rows leaves, 0.02 at most.  With ca=C, California, Regional, the one row of Outline to someone else is $22.09MM in both.  The line's Lost is the Total's Lost, its parts add up to it as shown, and it names who has a place in the list and none in the table.  Where people keep ZIPs that have more $ in New than today, and only there, it has the Total's Gained too, in two parts that add up to it as shown: those $, worked out here from the engine's, and the $ of the ZIPs taken over, the list's.  By Sales it has the Total's Gained wherever there is one, in up to four parts, by from whom, that add up to it as shown; the list's are the Gained but for what comes to people in ZIPs they keep, worked out here from the engine's.  The list is closed, biggest first.
+    someone to someone, to one who keeps it, from no one and to no one: the ZIPs, and the $ within the rows' rounding.  The ZIPs of Outline to another holder are Kept's too, and their $, today's, are not in the Total's Gained but in its Lost: to the cent the line's "where two or more hold it today and one keeps it", but where two people give up one ZIP or one of them has no place in the table.  By Sales the $ only, where there are any: Outline's two and White outline are what the rows as shown add up to, to the cent, Kept the Total's, and what is gained in ZIPs they keep, but for what a co-holder of the plan hands over, has what rounding leaves, 0.02 at most, so that the five add up to the Total's New as shown; with nothing gained there they can be off it by what the rounding of the rows leaves, 0.02 at most.  With ca=C, California, Regional, the one row of Outline to someone else is $22.09MM in both.  The line's Lost is the Total's Lost, its parts add up to it as shown, what those who join the team lose in the channel they leave being one of its own; and it names who has a place in the list and none in the table, and the team they are on; then the list says whose channel it is.  Where people keep ZIPs that have more $ in New than today, and only there, it has the Total's Gained too, in two parts that add up to it as shown: those $, worked out here from the engine's, and the $ of the ZIPs taken over, the list's.  By Sales it has the Total's Gained wherever there is one, in up to four parts, by from whom, that add up to it as shown; the list's are the Gained but for what comes to people in ZIPs they keep, worked out here from the engine's.  The list is closed, biggest first.
     A class with no ZIP is not in the legend; one with none drawn says so, and the ZIPs not drawn are counted from the page's data."""
     got = pages()
     if got is None:
@@ -1841,7 +1876,7 @@ def test_the_legend_the_line_and_the_list_of_changes_agree_with_the_tables_total
     sets = [{}] + [{g["id"]: o["id"]} for g in P["groups"] for o in g["options"] if "off" not in o and o["id"] != g["default"]]
     views = [("&".join([f"tab={t}", "chg=1", *([f"area={a}"] if a else []), *(f"{g}={o}" for g, o in c.items())]), t, a, c) for c in sets for t in P["channels"] for a in ("", "CA", "NY NJ PA")]
     read = """() => { const row = (r) => [...r.cells].map((c) => c.textContent);
-      return {total: row(document.querySelector('#cmp .tscroll tr.t')), names: [...document.querySelectorAll('#cmp .tscroll .who')].map((b) => b.textContent), keys: [...document.querySelectorAll('#legend > span:not(.end)')].map((e) => e.textContent), line: document.querySelector('#why-lost')?.textContent || '',
+      return {total: row(document.querySelector('#cmp .tscroll tr.t')), names: [...document.querySelectorAll('#cmp .tscroll .who')].map((b) => b.textContent), keys: [...document.querySelectorAll('#legend > span:not(.end):not(.scope)')].map((e) => e.textContent), line: document.querySelector('#why-lost')?.textContent || '', scope: document.querySelector('#legend .scope')?.textContent,
         open: document.querySelector('#moves')?.open, head: document.querySelector('#moves summary')?.textContent, rows: [...document.querySelectorAll('#moves tbody tr')].map((r) => [r.dataset.go || '', ...row(r)])}; }"""
     seen = each_in_chromium(got[1], [h + by for h, *_ in views for by in ("", "&by=sales")], read)
     seen = list(zip(seen[::2], seen[1::2]))
@@ -1851,7 +1886,8 @@ def test_the_legend_the_line_and_the_list_of_changes_agree_with_the_tables_total
     num = lambda s: (-1 if "(" in s else 1) * round(float(re.sub(r"[^\d.]", "", s)) * 100) if re.search(r"\d", s) else 0       # "$(1,234.50)" in whole cents of $MM; "–" is none
     kinds = {"Kept": "kept", "Outline: who gives it up": "move", "White outline: gained, no one in the plan has it today": "gain", "Lost, no one takes it": "lost", "Shared, not yet split": "shared"}
     parts_, came_, away, none_drawn, n_c, from_channel, tied = set(), set(), 0, 0, 0, collections.Counter(), collections.Counter()
-    for (h, tab, *_), two, (n, more, still) in zip(views, seen, types):
+    for (h, tab, a, c), two, (n, more, still) in zip(views, seen, types):
+        switch, word = any(tab in cs for old_new in switch_of(P, c, a).values() for cs in old_new), dict(WH="WH").get(tab, tab.title())
         for sales, v in enumerate(two):
             rows, total, names = v["rows"], v["total"], set(v["names"])
             keys = {k: (w[len(a):], a) for w in v["keys"] for a, k in kinds.items() if w.startswith(a)}
@@ -1859,7 +1895,7 @@ def test_the_legend_the_line_and_the_list_of_changes_agree_with_the_tables_total
             keeps = [r for r in rows if r[2].endswith(" (keeps it)")]
             of = {"over": keeps, "move": [r for r in rows if r[1] != "No one in the plan" and r[2] != "No one" and r not in keeps], "gain": [r for r in rows if r[1] == "No one in the plan"], "lost": [r for r in rows if r[2] == "No one"]}
             col, col_lost, usd = (5 if sales else 4), total[12 if sales else 6], {k: num(m[0]) for k, (w, _) in keys.items() for m in [re.findall(r"\$\(?[\d,.]+\)?(?=MM)", w.split(", and ")[0] if sales else w)] if m}
-            assert sorted(z for r in of.values() for z in r) == sorted(rows) and len({(r[1], r[2]) for r in rows}) == len(rows) and all((r[0] == "") == (r[2] == "No one") for r in rows) and (v["open"], v["head"]) == ((False, f"All moves ({len(rows)})") if rows else (None, None)), (h, sales, v["head"], rows)
+            assert sorted(z for r in of.values() for z in r) == sorted(rows) and len({(r[1], r[2]) for r in rows}) == len(rows) and all((r[0] == "") == (r[2] == "No one") for r in rows) and (v["open"], v["head"]) == ((False, f"All moves{' in ' + word if switch else ''} ({len(rows)})") if rows else (None, None)) and v.get("scope") == (f"{word} only" if switch else None), (h, sales, v["head"], rows)
             assert [num(r[4]) for r in rows] == sorted((num(r[4]) for r in rows), reverse=True), (h, rows)
             assert usd.get("kept", 0) == num(total[10 if sales else 4]) and all(abs(usd.get(k, 0) - sum(num(r[col]) for r in of[k])) <= 0.5 * len(of[k]) + 0.5 for k in ("move", "gain", "over")), (h, sales, usd, total)
             if not sales:
@@ -1876,7 +1912,7 @@ def test_the_legend_the_line_and_the_list_of_changes_agree_with_the_tables_total
                 n_c += h == "tab=REGIONAL&chg=1&area=CA&ca=C"
             assert all((w.endswith("(none on the map)")) == (n[k][0] == 0) for k, (w, _) in keys.items() if not sales or k in ("kept", "move", "gain", "over")), (h, sales, keys, n)
             none_drawn += any(n[k][0] == 0 for k in keys)
-            lost = re.match(r"Lost (\S+)MM of (today's opportunity|their own sales): (.*?)\.(?: Gained| Not|$)", v["line"])
+            lost = re.match(r"Lost (\S+)MM of (today's opportunity|their own sales): (.*?)\.(?: Gained| Qr|$)", v["line"])
             parts = re.findall(r"(\$\(?[\d,.]+\)?)MM ([\w ,]+?)(?=, \$|$)", lost[3]) if lost else []
             assert (lost[1] == col_lost and (lost[2] == "their own sales") == bool(sales) if lost else num(col_lost) == 0) and sum(num(p) for p, _ in parts) == num(col_lost) and all(num(p) for p, _ in parts), (h, sales, v["line"], total)
             parts_ |= {w for _, w in parts}
@@ -1885,22 +1921,22 @@ def test_the_legend_the_line_and_the_list_of_changes_agree_with_the_tables_total
             assert not same or abs(usd.get("over", 0) - lost_) <= sales * (0.5 * len(keeps) + 1), (h, sales, usd, v["line"])
             tied[sales, usd.get("over", 0) == lost_] += bool(keeps)
             if sales:
-                came = re.search(r"Gained (\S+)MM of sales: (.*?)\.(?: Not|$)", v["line"])
+                came = re.search(r"Gained (\S+)MM of sales: (.*?)\.(?: Qr|$)", v["line"])
                 parts = re.findall(r"(\$\(?[\d,.]+\)?)MM ([\w ,]+?)(?=, \$|$)", came[2]) if came else []
                 assert (came[1] == total[11] if came else num(total[11]) == 0 and "Gained" not in v["line"]) and sum(num(p) for p, _ in parts) == num(total[11]) and all(num(p) for p, _ in parts), (h, v["line"], total)
                 assert abs(num(total[11]) - still / 1e4 - sum(num(r[5]) for r in of["move"] + of["gain"])) <= 0.5 * len(rows) + 0.5, (h, still, v["line"], rows)
                 came_ |= {w for _, w in parts}
-            gained = None if sales else re.search(r"Gained (\S+)MM: (\S+)MM in ZIPs they take over, (\S+)MM from another channel in ZIPs they keep\.(?: Not|$)", v["line"])
+            gained = None if sales else re.search(r"Gained (\S+)MM: (\S+)MM in ZIPs they take over, (\S+)MM from another channel in ZIPs they keep\.(?: Qr|$)", v["line"])
             assert sales or bool(gained) == ("Gained" in v["line"]) == (more > 0), (h, more, v["line"])
             if gained:
                 over, channel = num(gained[2]), num(gained[3])
                 assert gained[1] == total[5] and over + channel == num(total[5]) and abs(channel - more / 1e4) <= 1 and abs(over - sum(num(r[4]) for r in of["move"] + of["gain"])) <= 0.5 * len(rows) + 0.5, (h, gained[0], more, total)
                 from_channel[tab] += 1
             gone = {k for r in rows if r[1] != "No one in the plan" for k in re.split(", | and ", r[1])} - names
-            said = set(re.findall(r"(\S+) \([\d,]+ ZIPs? today\)", v["line"]))
+            said = set(re.findall(r"(\S+) \([\d,]+ ZIPs? today\) is now on the (?:National|Regional) team\.", v["line"]))
             assert gone <= said and not said & names, (h, gone, said)
             away += bool(gone)
-    assert parts_ == {"to someone else in the plan", "where two or more hold it today and one keeps it", "to another channel", "in ZIPs no one takes", "shared, not yet split"} and came_ == {"handed over by people in the plan", "handed over by people not in the plan", "in ZIPs no one holds today", "their own sales that did not count for them before"} and away and none_drawn and n_c == 1 and len(seen) == 99 and from_channel == {"WH": 22, "REGIONAL": 2, "NATIONAL": 2} and tied[0, True] > 50 and tied[0, False] > 1, (parts_, came_, away, none_drawn, len(seen), from_channel, tied)
+    assert parts_ == {"in National by people who join this team", "in Regional by people who join this team", "to someone else in the plan", "where two or more hold it today and one keeps it", "to another channel", "in ZIPs no one takes", "shared, not yet split"} and came_ == {"handed over by people in the plan", "handed over by people not in the plan", "in ZIPs no one holds today", "their own sales that did not count for them before"} and away and none_drawn and n_c == 1 and len(seen) == 99 and from_channel == {"WH": 22, "REGIONAL": 2, "NATIONAL": 2} and tied[0, True] > 50 and tied[0, False] > 1, (parts_, came_, away, none_drawn, len(seen), from_channel, tied)
 
 
 def test_the_hover_text_of_changes_has_who_has_the_zip_and_who_gets_it_in_one_bold_line():
@@ -2012,7 +2048,7 @@ def test_some_cents_and_a_return_of_half_a_cent_of_a_million_are_said_the_same_e
           labels: Object.fromEntries(JSON.parse(document.body.dataset.labs).map((l) => l.split('\\n')))})"""
         ca, current, national = page_.in_chromium(path, *[s for h in ("tab=REGIONAL&area=CA&chg=1&by=sales&ca=C", "tab=WH&mode=today&by=sales", "area=CA&chg=1&by=sales") for s in (f"--hash={h}", look)], size="1366x950")
     assert [r for r in ca["rows"] if r != "$0.00"] == ["$(0.01)"] and ca["total"] == ["$0.00", "$0.00", "$(0.01)", "$0.00", "$(0.01)", "$(0.01)"] and "Outline: who gives it up: $(0.01)MM sales to someone else; to another holder" in ca["keys"] and "Kept" not in "".join(ca["keys"]), ca
-    assert ca["line"].startswith("Gained $(0.01)MM of sales: $(0.01)MM handed over by people in the plan. Not in the table: "), ca["line"]
+    assert re.fullmatch(r"Gained \$\(0\.01\)MM of sales: \$\(0\.01\)MM handed over by people in the plan\. Qr108z \(570 ZIPs today\) is now on the National team\.", ca["line"]), ca["line"]
     assert current["keys"][-1] == "Their own 2025 sales: $(0.01)MM, in 0 ZIPs; $(0.01)MM of it not in the table (in ZIPs they do not hold)" and current["total"] == ["$0.00"] * 6, current
     name = lambda k: got[2].get(P["keys"][k], P["keys"][k]).replace("Ann ", "")
     assert [national["labels"].get(" and ".join(map(name, p["from"])) + f" → {name(p['to'])}") for p in pairs] == ["under $1 sales"] * 2 + ["no sales"], (pairs, national["labels"])
@@ -2184,21 +2220,94 @@ def test_who_has_a_zip_with_sales_only_is_the_same_in_its_text_in_find_and_in_th
     assert "New York" in card and "Pennsylvania" not in card, card
 
 
-def test_a_person_whose_channel_changes_has_a_line_to_what_they_hold_today():
-    """R105, Texas national: one line under the impact table, what they hold today as a regional (the engine's opportunity, every ZIP), a button to it: Regional, Current, R105 selected, the same numbers there.  In an area, the area's; in one where
-    they hold nothing today, no line.  None for R105 as a Texas regional or on Regional (that is their Current there), and none for R47, national today and in the plan."""
+def test_someone_who_changes_channel_is_one_row_and_one_card_with_all_their_business():
+    """Owner, 2026-12-30, on CA-4N-SWAP: "he loses all of his national business"; asked what the total should compare when someone switches channels: "A. Same people".  The owner's run, MADE-UP sales.
+    PINNED, checked apart from this code on the page of 2026-12-30, California with ca=Bprime, $MM: R47 loses 617 National ZIPs, 1,045.34 and 22.10 of sales, and gains 807 Regional, 665.28 and 35.32; R108 the reverse, 570 Regional for 560 National; none is kept, though R47 has 204 ZIPs in both; the New Regional team, and All.
+    Every option of California and Texas together, the others as suggested and in one more set, the country, California, Texas and Nevada, in Current and New (All's rows are the tabs' under all 192 sets in their own test): each person of the plan with anything there is on one row, of All too, on the team they have a role in in New, and it is the sum of the steps (tied to the engine in their own test) of every channel they have a role in or hold ZIPs in today, opportunity, sales and ZIPs, rounded once;
+    Current is Kept and Lost, New Kept and Gained, Net Gained less Lost; a team's total is its rows', All's the teams'.  Tagged, with both channels, are those `switch_of` finds in the page's data, and no one else, under all 192.  The card is the same on the tab of any channel they have a place on, for everyone who changes channel, with the row's numbers; who does not has the numbers of their channel.
+    Without sales by seller the sales are n/a, and the opportunity is still the whole.  A role in two channels in New, which no set gives, made here: what they leave is counted once, on the first of the two, and the other row and card say so."""
+    if not have_run():
+        return
+    P = run_page()
+    got = node_simple("(() => {" + ALL_ROWS + r"""const names = {label: (k) => P.keys[k], dot: () => '', channel: (ci) => ['National', 'WH', 'Regional'][ci], esc: String, money: String}, E = makeEngine(P), S = makeSimple(P, E, names), base = E.run(E.defaults(), true), bad = [], k_ = (key) => P.keys.indexOf(key);
+      const at_ = (id) => id && ((z) => P.zst[z] >= 0 && P.states[P.zst[z]].id === id), say = (t) => [S.cnt(t.zip[0]), S.cnt(t.zip[4]), ...t.opp.map(S.acct), ...(t.own ? t.own.map(S.acct) : Array(6).fill('n/a'))], add = (a, b) => a.map((v, i) => v + b[i]), zero = () => ({zip: [0, 0, 0, 0, 0, 0], opp: [0, 0, 0, 0, 0, 0], own: [0, 0, 0, 0, 0, 0]});
+      let sets = [{}]; for (const g of P.groups) sets = sets.flatMap((c) => g.options.filter((o) => !o.off).map((o) => ({...c, [g.id]: o.id})));
+      const tagged = {}, count = {rows: 0, cards: 0, sets: 0}, via = sets.map((c) => { const now = E.run(c); return Object.fromEntries([...S.people(now)].map((k) => [P.keys[k], S.via(now, k)]).filter(([, t]) => t)); });
+      const d = E.defaults(), some = sets.filter((c, n) => ['wh', 'n', 'g'].every((g) => c[g] === d[g]) || n % 60 === 59); count.sets = some.length;
+      some.forEach((c) => { const now = E.run(c), who = S.people(now); for (const id of ['', 'CA', 'TX', 'NV']) for (const mode of ['plan', 'today']) {
+        const at = at_(id), where = JSON.stringify([c, id, mode]), all = rowsOf(S.everyone(now, base, -1, at, mode)).filter((r) => r.go), want = new Map(), T = zero();
+        for (const k of who) { const t = zero(), roles = [0, 1, 2].filter((i) => now.per[i].has(k)), today = [0, 1, 2].filter((i) => E.todayBy('both', i).has(k)); let shared = 0;
+          for (const i of new Set([...roles, ...today])) { const x = S.steps(now, base, k, i, at); for (const f in t) t[f] = add(t[f], x[f]); shared += x.shared; }
+          if (roles.length !== 1) bad.push([where, P.keys[k], 'roles', roles]);
+          if (['opp', 'own'].some((f) => Math.abs(t[f][1] + t[f][3] - t[f][0]) > 0.005 || Math.abs(t[f][1] + t[f][2] - t[f][4]) > 0.005 || Math.abs(t[f][2] - t[f][3] - t[f][5]) > 0.005)) bad.push([where, P.keys[k], t]);
+          if (t.zip[0] || t.zip[4] || t.opp[0] || t.opp[4] || shared) want.set(`tab=${P.channels[roles[0]]}&sel=${P.keys[k]}`, [t, roles, today, k]);
+          if (today.some((i) => !roles.includes(i))) { const cards = [...new Set([...roles, ...today])].map((ci) => S.person(now, base, k, ci, at)), cells = rowsOf(cards[0]).slice(0, 3).map((r) => r.cells.slice(1)); count.cards++;
+            if (new Set(cards).size > 1 || JSON.stringify(cells) !== JSON.stringify([t.opp.map(S.acct), t.own.map(S.acct), t.zip.map(S.cnt)])) bad.push([where, P.keys[k], 'card', cells]); }
+          else if (JSON.stringify(S.whole(now, base, k, roles[0], at).opp) !== JSON.stringify(S.steps(now, base, k, roles[0], at).opp)) bad.push([where, P.keys[k], 'has not one channel']); }
+        if (all.length !== want.size || new Set(all.map((r) => r.go)).size !== want.size) bad.push([where, 'rows', all.length, want.size]);
+        for (const r of all) { const [t, roles, today, k] = want.get(r.go) || [], tag = r.cells[0].slice(P.keys[k]?.length); count.rows++;
+          if (!t || JSON.stringify(r.cells.slice(1)) !== JSON.stringify(say(t))) { bad.push([where, r, t && say(t)]); continue; }
+          if (tag) (tagged[`${JSON.stringify(c)} ${id}`] ||= {})[P.keys[k]] = tag;
+          for (const f in T) T[f] = add(T[f], t[f]); }
+        const total = rowsOf(S.everyone(now, base, -1, at, mode)).pop().cells.slice(3); if (JSON.stringify(total) !== JSON.stringify(say(T).slice(2))) bad.push([where, 'Total', total, say(T)]);
+        [0, 1, 2].forEach((ci) => { const rows = rowsOf(S.everyone(now, base, ci, at, mode)), mine = [...want.values()].filter(([, roles]) => roles[0] === ci).reduce((a, [t]) => ({zip: add(a.zip, t.zip), opp: add(a.opp, t.opp), own: add(a.own, t.own)}), zero()); if (JSON.stringify(rows.pop().cells.slice(1)) !== JSON.stringify(say(mine)) || JSON.stringify(rows.map((r) => [`tab=${P.channels[ci]}&${r.go}`, ...r.cells])) !== JSON.stringify(all.filter((r) => r.go.startsWith(`tab=${P.channels[ci]}&`)).map((r) => [r.go, ...r.cells]))) bad.push([where, ci, 'the tab is not All']); });
+      } });
+      const now = E.run({...E.defaults(), ca: 'Bprime'}), ca = at_('CA'), f = (h) => rowsOf(h).map((r) => r.cells), two = {...now, per: now.per.map((m, i) => i === 1 ? new Map([...m, [k_('R47'), {}]]) : m)}, none = makeSimple({...P, sales: {k: [], z: [], d: [], v: []}}, makeEngine({...P, sales: {k: [], z: [], d: [], v: []}}), names);
+      return {bad: bad.slice(0, 5), nbad: bad.length, sets, some, via, tagged, count, regional: f(S.everyone(now, base, 2, ca, 'plan')), national: f(S.everyone(now, base, 0, ca, 'plan')).find((r) => r[0].startsWith('R108')), total: f(S.everyone(now, base, -1, ca, 'plan')).pop(), text: S.person(now, base, k_('R47'), 0, ca).replace(/<[^>]*>/g, '|'),
+        none: f(none.everyone(now, base, 2, ca, 'plan')).find((r) => r[0].startsWith('R47')), wh: f(S.everyone(two, base, 1, ca, 'plan')).find((r) => r[0].startsWith('R47')), reg: f(S.everyone(two, base, 2, ca, 'plan')).find((r) => r[0].startsWith('R47')), card: S.person(two, base, k_('R47'), 2, ca).replace(/<[^>]*>/g, '|')}; })()""", P)
+    if got is None:
+        return
+    assert got["bad"] == [] and len(got["sets"]) == 192 and got["count"]["sets"] == 11 and got["count"]["rows"] > 1000 and got["count"]["cards"] > 50, (got["nbad"], got["bad"], got["count"])
+    word = {"NATIONAL": "National", "WH": "WH", "REGIONAL": "Regional"}
+    say = lambda c, id_="": {P["keys"][k]: " and ".join(map(word.get, old)) + " → " + " and ".join(map(word.get, new)) for k, (old, new) in switch_of(P, c, id_).items()}
+    assert got["via"] == [say(c) for c in got["sets"]], [(c, a) for c, a in zip(got["sets"], got["via"]) if a != say(c)][:3]
+    for c in got["some"]:
+        for id_ in ("", "CA", "TX", "NV"):
+            assert got["tagged"].get(f"{json.dumps(c, separators=(',', ':'))} {id_}", {}) == say(c, id_), (c, id_)
+    assert {k: v for t in got["via"] for k, v in t.items()} == {"R47": "National → Regional", "R108": "Regional → National", "R105": "Regional → National"}, got["tagged"]
+    r47 = ["617", "807", "$1,045.34", "$0.00", "$665.28", "$1,045.34", "$665.28", "$(380.06)", "$22.10", "$0.00", "$35.32", "$22.10", "$35.32", "$13.22"]
+    assert [r for r in got["regional"] if r[0].startswith("R47")] == [["R47National → Regional", *r47]] and got["none"] == ["R47National → Regional", *r47[:8], *["n/a"] * 6], (got["regional"], got["none"])
+    assert got["regional"][-1] == ["Team total", "1,125", "2,631", "$1,549.45", "$247.55", "$1,212.72", "$1,301.90", "$1,460.27", "$(89.18)", "$41.83", "$8.33", "$64.72", "$33.50", "$73.05", "$31.22"], got["regional"][-1]
+    assert got["national"][:9] == ["R108Regional → National", "570", "560", "$432.67", "$0.00", "$1,018.27", "$432.67", "$1,018.27", "$585.60"], got["national"]
+    assert got["total"] == ["Total", "", "", "$5,376.37", "$2,819.60", "$3,832.92", "$2,556.77", "$6,652.52", "$1,276.15", "$148.18", "$81.05", "$198.05", "$67.14", "$279.10", "$130.92"], got["total"]
+    assert "|204 ZIPs are in both territories: lost in National and gained in Regional, not kept|" in got["text"] and got["text"].index("Regional · Gained from") < got["text"].index("National · Lost to") and "Regional · Lost to" not in got["text"], got["text"]
+    assert got["wh"][0] == "R47National → WH and Regional" and got["wh"][3:9] == ["$1,045.34", "$0.00", "$0.00", "$1,045.34", "$0.00", "$(1,045.34)"] and got["reg"][0] == "R47National → WH and Regional, counted in WH" and got["reg"][3:9] == ["$0.00", "$0.00", "$665.28", "$0.00", "$665.28", "$665.28"], (got["wh"], got["reg"])
+    assert "|What they leave in National is counted once, with the WH team|" in got["card"], got["card"]
+
+
+def test_the_card_of_someone_who_changes_channel_has_a_button_from_one_of_their_maps_to_the_other():
+    """The page, R47 with ca=Bprime in California (National to Regional), R108 the other way, R105 with Texas national, whose Texas is shared, not yet split, and in New York, where they have nothing: from a row of the table, or a link to either channel's tab, the card is the same but for the line that says which map is on screen, whose button goes to the other: the same
+    person, area, choices and view, and back; Find goes to the map of the tab it is on.  The map and the legend are the one channel's: its ZIPs kept, gained and lost, and the legend says whose they are.  No such line, tag or word for R47 under the suggested choices, nor on that table."""
     got = pages()
     if got is None:
         return
-    line = "--dump=[...document.querySelectorAll('.pp > div:first-child .link')].map((b) => b.textContent)"
-    card = "--dump=({hash: location.hash, head: document.querySelector('#cmp h2').textContent, current: [...document.querySelectorAll('.pp > div:first-child tbody tr')].map((r) => r.cells[1].textContent)})"
-    lines = page_.in_chromium(got[1], *[s for h in ("tx=national&sel=R105", "tx=national&sel=R105&area=TX", "tx=national&sel=R105&area=NY", "tx=national&sel=R105&tab=REGIONAL", "tab=REGIONAL&sel=R105", "tx=national&sel=R47") for s in (f"--hash={h}", line)])
-    there, = page_.in_chromium(got[1], "--hash=tx=national&sel=R105&area=TX", page_.CLICK(".pp > div:first-child .link"), card)
-    (usd, n), (tx, tn) = node_simple("""(() => { const E = makeEngine(P), b = E.run(E.defaults(), true), k = P.keys.indexOf('R105'), zs = E.todayBy('both', 2).get(k).filter((z) => P.zst[z] >= 0);
-      return [zs, zs.filter((z) => P.states[P.zst[z]].id === 'TX')].map((a) => [a.reduce((u, z) => u + b.usd[2][z] + b.openNat[2][z], 0), a.length]); })()""", page_.page_data(got[1]))
-    say = lambda u, z: [f"Today Qr105z is regional: ${u / 1e6:.1f}MM in {z:,} ZIPs. See Regional, Current."]
-    assert lines == [say(usd, n), say(tx, tn), [], [], [], []] and usd > 2e8, lines
-    assert there["hash"] == "#tab=REGIONAL&mode=today&sel=R105&area=TX&tx=national" and there["head"] == "Qr105z" and (there["current"][0], there["current"][-1]) == (f"${tx / 1e6:,.2f}", f"{tn:,}"), there
+    P = page_.page_data(got[1])
+    d = "--dump=({hash: decodeURIComponent(location.hash), head: document.querySelector('#cmp h2').textContent, sub: document.querySelector('#cmp .sub').textContent, card: document.querySelector('#cmp').innerText.replace(/\\nMap: .*/, ''), map: (document.querySelector('#cmp').innerText.match(/Map: .*/) || [''])[0], legend: [...document.querySelectorAll('#legend > span:not(.end)')].map((e) => e.textContent), col: window.planTest.col()[0], tags: [...document.querySelectorAll('#cmp span.via')].map((e) => e.textContent)})"
+    show, back = page_.CLICK("#cmp .link"), page_.CLICK(".back")
+    views = [("ca=Bprime&area=CA", "R47", "NATIONAL", "REGIONAL"), ("ca=Bprime&area=CA&mode=today", "R108", "REGIONAL", "NATIONAL"), ("tx=national&area=TX&chg=1", "R105", "REGIONAL", "NATIONAL"), ("tx=national&area=NY", "R105", "REGIONAL", "NATIONAL")]
+    word = {"NATIONAL": "National", "REGIONAL": "Regional"}
+    steps = node_simple("""(() => { const E = makeEngine(P), S = makeSimple(P, E, {label: String, dot: () => '', channel: String, esc: String}), base = E.run(E.defaults(), true);
+      return %s.map(([h, key, ...tabs]) => { const q = new URLSearchParams(h), c = E.defaults(); for (const g in c) c[g] = q.get(g) || c[g]; const now = E.run(c); return tabs.map((t) => S.steps(now, base, P.keys.indexOf(key), P.channels.indexOf(t), (z) => P.zst[z] >= 0 && P.states[P.zst[z]].id === q.get('area'))).map((t) => [...t.zip.slice(1, 4), t.sharedN]); }); })()""" % json.dumps(views), P)
+    zips = lambda n: f"{n:,} ZIP{'s' * (n != 1)}"
+    kinds = {"#4F00CA": 0, "#42ACF6": 1, "#EC602F": 2, "#20113E": 3}
+    for (h, key, old, new), counts in zip(views, steps):
+        table, lost, gained, again, everyone, found = page_.in_chromium(got[1], f"--hash=tab={new}&{h}", d, f"--hash=tab={old}&{h}&sel={key}", d, show, d, show, d, back, d, f"--hash=tab={old}&{h}", page_.FIND(f"Q{key.lower()}z"), d)
+        q = lambda v: dict(x.split("=") for x in v["hash"][1:].split("&") if x != "tab=NATIONAL")
+        assert lost["card"] == gained["card"] == again["card"] and {**again, "hash": q(again)} == {**lost, "hash": q(lost)}, (h, key, lost["card"], gained["card"], [k for k in again if again[k] != lost[k]])
+        assert q(found) == {k: v for k, v in q(lost).items() if k != "area"} and (found["head"], found["map"]) == (lost["head"], lost["map"]), (found["hash"], lost["hash"])       # (Find lets go of the area, as for anyone)
+        assert q(lost).get("tab", "NATIONAL") == old and q(gained).get("tab", "NATIONAL") == new and {k: v for k, v in q(lost).items() if k != "tab"} == {k: v for k, v in q(gained).items() if k != "tab"} == {**dict(x.split("=") for x in h.split("&")), "sel": key}, (lost["hash"], gained["hash"])
+        assert lost["map"] == f"Map: {word[old]} losses · Show {word[new]} gains" and gained["map"] == f"Map: {word[new]} gains · Show {word[old]} losses", (lost["map"], gained["map"])
+        assert lost["head"] == f"Q{key.lower()}z" and lost["sub"].startswith(f"{word[old]} → {word[new]} · ") and lost["sub"].endswith(" only"), lost["sub"]
+        for v, tab, (kept, gain, loss, shared) in ((lost, old, counts[0]), (gained, new, counts[1])):
+            assert v["legend"] == [f"{word[tab]} only", f"Kept: {zips(kept)}", f"Gained: {zips(gain)}", f"Lost: {zips(loss)}", *([f"Shared, not yet split: {zips(shared)}"] if shared else [])], (h, tab, v["legend"], counts)
+            drawn = collections.Counter(c for z, c in enumerate(v["col"]) if c)
+            assert set(drawn) <= set(kinds) and all(drawn[c] <= (kept, gain, loss, shared)[i] and bool(drawn[c]) == bool((kept, gain, loss, shared)[i]) for c, i in kinds.items()), (h, tab, drawn, counts)
+        there = any(map(any, counts))
+        assert (table["tags"] == [f"{word[old]} → {word[new]}"]) == there and (f"New {word[new]} team" in table["head"]) == there and everyone["head"] == table["head"].replace(word[new], word[old]), (h, table["head"], table["tags"], everyone["head"])
+        assert (f"Each row compares the same person across channels. The map shows {word[new]} only." in table["sub"]) == there, table["sub"]
+    assert steps[0] == [[0, 0, 617, 0], [0, 807, 0, 0]] and steps[2][1][3] > 1000 and not any(map(any, steps[3])), steps
+    plain, card = page_.in_chromium(got[1], "--hash=area=CA", d, "--hash=area=CA&sel=R47", d)
+    assert plain["head"] == "California: National wholesalers" and plain["sub"] == "Click a name to see what they keep, gain and lose" and plain["tags"] == [] and card["map"] == "" and card["sub"] == "National · CRBG · California only" and card["legend"][0].startswith("Kept: ") and "all channels" not in card["card"], (plain["sub"], card)
 
 
 def test_what_the_page_does_not_have_and_a_hash_that_asks_for_it_falls_back():
@@ -2299,7 +2408,7 @@ def test_what_is_on_screen_of_a_view_goes_when_the_view_changes():
 
 def test_nothing_is_cut_off_at_any_size():
     """1366x768, 1440x900, 1366x950 and 1366x1024, on every tab, New and Current, Changes, and a person: no sideways scrolling of the page or the tables, the bottom line is one line (on All, by Sales and in Changes, two at most), whole and in the window, the seven questions are on
-    screen, the total row is in view and at 1440x900 at least six people with it (in Changes, with two lines and the list's more under the table, three), and every person with ZIPs of an area as big as Texas has one name on the map at most.  The bar, with every control of the view, is one line and never scrolls sideways,
+    screen, the total row is in view and at 1440x900 at least six people with it (in Changes, with two lines and the list's more under the table, three; on All where someone changes channel, so with a row of two lines, four), and every person with ZIPs of an area as big as Texas has one name on the map at most.  The bar, with every control of the view, is one line and never scrolls sideways,
     and the map is 330 px high at least (it was 260 with a row of lists over it).  1210x834: the same, but the questions scroll beside the map; the table is as wide as the page.  834x1210: the page scrolls down, never sideways, the bar wraps, the legend stays in view."""
     got = pages()
     if got is None:
@@ -2310,13 +2419,14 @@ def test_nothing_is_cut_off_at_any_size():
          " total: !tot || low < b.bottom, cmp: box(document.querySelector('#cmp')).bottom <= box(l).top + 1, bar: [...document.querySelectorAll('.bar > *')].filter((e) => e.offsetParent && e.textContent).every((e) => box(e).right <= innerWidth && box(e).bottom <= box(document.querySelector('.bar')).bottom), who: window.planTest.labels()[0].map((x) => x.who),"
          " inside: [...l.children].every((e) => box(e).left >= 0 && box(e).right <= innerWidth && box(e).bottom <= innerHeight) && box(l).height < (innerWidth < 1100 ? 80 : 60), map: box(document.querySelector('#map')).height, wide: document.documentElement.scrollWidth <= innerWidth, cmpw: t.clientWidth,"
          " ctls: [...document.querySelectorAll('.bar .ctl')].filter((e) => e.getClientRects().length).map((e) => [box(e).left >= 0 && box(e).right <= innerWidth && [...e.querySelectorAll('button, select, input')].every((c) => box(c).right <= box(e).right + 1), Math.round(box(e).bottom)]), side_: document.querySelector('.bar').scrollWidth <= document.querySelector('.bar').clientWidth}; })()")
-    views = [f"tab={t}&mode={m}" for t in ("NATIONAL", "WH", "REGIONAL", "ALL") for m in ("plan", "today")] + ["tab=REGIONAL&mode=today&firm=CRBG", "tab=REGIONAL&mode=today&by=sales", "tab=ALL&by=sales", "sel=R47", "tab=WH&sel=R131&wh=compact", "tab=REGIONAL&sel=R108", "sel=R86&tx=national", "sel=R105&tx=national", "tab=REGIONAL&chg=1", "area=CA&chg=1&by=sales", "tab=WH&chg=1", "tab=REGIONAL&chg=1&wh=compact"]       # (R86 and R105: the longest line, some of what they lost being shared; two lines under the impact table)
+    views = [f"tab={t}&mode={m}" for t in ("NATIONAL", "WH", "REGIONAL", "ALL") for m in ("plan", "today")] + ["tab=REGIONAL&mode=today&firm=CRBG", "tab=REGIONAL&mode=today&by=sales", "tab=ALL&by=sales", "sel=R47", "tab=WH&sel=R131&wh=compact", "tab=REGIONAL&sel=R108", "sel=R86&tx=national", "sel=R105&tx=national", "tab=REGIONAL&chg=1", "area=CA&chg=1&by=sales", "tab=WH&chg=1", "tab=REGIONAL&chg=1&wh=compact",
+             "tab=REGIONAL&chg=1&ca=Bprime", "tab=ALL&ca=Bprime&area=CA", "tab=REGIONAL&mode=today&by=sales&ca=Bprime", "area=CA&chg=1&ca=Bprime", "sel=R47&ca=Bprime", "tab=REGIONAL&sel=R47&ca=Bprime&area=CA"]       # (R86 and R105: the longest line, some of what they lost being shared; two lines under the impact table)
     row = lambda r, lines: r["side_"] and len(r["ctls"]) == 6 and all(ok for ok, _ in r["ctls"]) and len({b for _, b in r["ctls"]}) == lines
     for size in ("1366x768", "1440x900", "1366x950", "1366x1024", "1210x834"):
         for v, r in zip(views, page_.in_chromium(got[1], *[s for v in views for s in (f"--hash={v}", d)], size=size)):
             all_, small = "tab=ALL" in v, size in ("1366x768", "1210x834")
             assert all(r[k] for k in ("page", "table", "inside" if all_ or "by=sales" in v or "chg=1" in v else "line", *(["side"] if size != "1210x834" else []), "total", "cmp", "bar")) and row(r, 1) and r["map"] >= 330, (size, v, r)
-            assert "sel=" in v or r["rows"] >= min(r["all"], 3 if "chg=1" in v else 5 if small else 6), (size, v, r["rows"], r["all"])
+            assert "sel=" in v or r["rows"] >= min(r["all"], 3 if "chg=1" in v else 4 if "tab=ALL&ca=" in v else 5 if small else 6), (size, v, r["rows"], r["all"])
             assert "chg=1" in v or len(r["who"]) == len(set(r["who"])) and None not in r["who"] and ("sel=" in v or (len(r["who"]) == 0 if all_ else len(r["who"]) >= 4)), (size, v, r["who"])
     for v, r in zip(views, page_.in_chromium(got[1], *[s for v in views for s in (f"--hash={v}", d)], size="834x1210")):
         assert r["wide"] and r["inside"] and r["bar"] and row(r, 2) and r["map"] >= 400 and r["cmpw"] > 780, (v, r)
@@ -2343,7 +2453,7 @@ def test_about_the_numbers_has_every_dollar_and_the_caveats():
         for w in ("The $ here are opportunity; for Sales, see “Opportunity and sales” below.", "Hawaii: not on the map, in no other number$369.81", "a wirehouse dollar goes to WH only if its ZIP is inside a WH territory", "New less Current",
                   "With Colour by Territory, the text over a ZIP also has all sellers' 2025 sales there, in the tab's channel by the rule above (on All, in all three): no one person's. With Colour by Sales, and in Changes, it has who sold there in the channel, the most first, three at most, and in New and Changes whose the sales become; people not in the plan are one figure, with no names.",
                   "Changes is New with the moves marked.", "An outline goes round each block that someone has today and gives up, to another person or to one who has it today too and keeps it, in the colour of the person who gives it up (a line for each of them when there are several); a white one round each block that no one in the plan has today and someone gets.", "The $ of a move are New's; of a ZIP that another holder keeps, today's.", "The table's Lost is in today's $, once for each person who has the ZIP today, so the two can differ; its Gained also has the $ that come from another channel in ZIPs people keep. By Sales, the colours are New's by Sales, and the $ are the sales that come with the ZIPs, or, where no one takes them, the ones given up.", "National and regional: $1.25B of opportunity each", "within 15% of the target", "CRBG estimate", "run_2026-12-08", "plans of 2026-12-08", "A ZIP held by two people counts in full for each",
-                  "share it inside the company only", "Only the people in the plan under the choices on this page are on the map and in the tables; other people hold ZIPs today too", "the choices on this page change who is shown in Current, not what they hold or the $ in it", "Gained fromOnly people in the plan are named; a line under the list says how many of the ZIPs they hold are also held today by people not in the plan.", "and in Current when no one in the plan holds it, or, with one company chosen, no one of that company in the plan.", "Colour by Sales in Current shows who sold in the ZIP in 2025, in the tab's channel, holder of the ZIP or not, among the people who hold ZIPs in the channel today: one person's colour, dark where two or more sold there, light grey where none did. In New it shows whose sales they become: dark where the ZIP is shared, not yet split, orange where someone in the plan sold there and no one takes it, light grey where New has no sales. On All, a ZIP has the colour of the one with the most, and in Current is dark where two or more of one channel sold there. A ZIP where returns are as much as sales, or more, counts as none. CRBG or EQH in Current shows that company's people only.", "open in any channel, else shared, else transition, else contested, else uncontested", "A ZIP can be in several channels, so the Total has no ZIP count", "no set of 12 reached $0.85B each", "Map library licence", "Hawaii and Puerto Rico are in no one's $ here"):
+                  "share it inside the company only", "Only the people in the plan under the choices on this page are on the map and in the tables; other people hold ZIPs today too", "the choices on this page change who is shown in Current, not what they hold or the $ in it", "A person who changes channelOne row, on the team they join, and one set of numbers, with all their business in the area: what they leave in the old channel is in Current and Lost, what they get in the new one in Gained and New. A ZIP they have in both counts in each, and is lost in one and gained in the other, not kept. So a team's total compares the same people before and after, not the channel.", "Gained fromOnly people in the plan are named; a line under the list says how many of the ZIPs they hold are also held today by people not in the plan.", "and in Current when no one in the plan holds it, or, with one company chosen, no one of that company in the plan.", "Colour by Sales in Current shows who sold in the ZIP in 2025, in the tab's channel, holder of the ZIP or not, among the people who hold ZIPs in the channel today: one person's colour, dark where two or more sold there, light grey where none did. In New it shows whose sales they become: dark where the ZIP is shared, not yet split, orange where someone in the plan sold there and no one takes it, light grey where New has no sales. On All, a ZIP has the colour of the one with the most, and in Current is dark where two or more of one channel sold there. A ZIP where returns are as much as sales, or more, counts as none. CRBG or EQH in Current shows that company's people only.", "open in any channel, else shared, else transition, else contested, else uncontested", "A ZIP can be in several channels, so the Total has no ZIP count", "no set of 12 reached $0.85B each", "Map library licence", "Hawaii and Puerto Rico are in no one's $ here"):
             assert w in v["text"], w
     assert "is outside the WH territories: it is with regional, or open" in compact["text"] and shut == {"open": False, "hash": "#tab=WH&tx=national&wh=compact"}, shut
     views = [(t, m, sales) for t in ("REGIONAL", "ALL") for m in ("today", "plan") for sales in ("", "&by=sales")]        # what it says of the text over a ZIP is what the text has: a ZIP where the most of those who hold regional ZIPs today sold

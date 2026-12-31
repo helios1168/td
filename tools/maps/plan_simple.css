@@ -58,6 +58,9 @@ body.simple table.pdf thead tr.h th { top: 28px; }
 body.simple #moves thead tr.h th { top: 0; }
 body.simple table.pdf tbody tr:nth-child(even) td { background: #F5F5F5; }
 body.simple table.pdf tbody tr:hover td { background: var(--wash-2); }
+body.simple span.via { display: block; padding-left: 18px; line-height: 12px; }
+body.simple td.via { background: #EDE6FC !important; }
+body.simple span.via, body.simple .legend .scope { color: var(--violet); font-weight: 700; }
 body.simple table.pdf .net,
 body.simple table.pdf tr.s td,
 body.simple table.pdf tr.t td { font-weight: 700; }
@@ -77,11 +80,17 @@ body.simple #notes table.pdf thead th { position: static; }
 body.simple .notes { padding: 0 0 8px; margin-top: 6px; font-size: 12px; color: var(--ink-2); }
 body.simple .small { margin-top: 6px; font-size: 12px; color: var(--ink-2); }
 body.simple .proto { background: #FA9454; color: #20113E; border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 700; }
-/* Changes' bottom line has the most to say: under 1366 px its keys run on like text, so that two lines, three in a narrow window, are enough */
+body.simple .legend .key:not(:has(.edged)) { white-space: nowrap; }
+/* Changes' bottom line has the most to say: under 1366 px, or where it also says whose channel it is, its keys run on like text, so that two lines, three in a narrow window, are enough (under 1366 px whose channel it is is only over the table) */
+body.simple .legend:has(.scope) { display: flow-root; line-height: 20px; }
+body.simple .legend:has(.scope) > span { margin-right: 10px; }
+body.simple .legend:has(.scope) > .end { float: right; margin-right: 0; }
 @media (max-width: 1365px) {
   body.simple .legend:has(.edged) { display: flow-root; line-height: 20px; }
   body.simple .legend:has(.edged) > span { margin-right: 10px; }
   body.simple .legend:has(.edged) > .end { float: right; margin-right: 0; }
+  body.simple .legend:has(.edged) > .scope,
+  body.simple .legend:has(#own-note) > .scope { display: none; }
 }
 /* a tablet on its side: the table is as wide as the page, under the map and the questions */
 @media (min-width: 1101px) and (max-width: 1365px) {
