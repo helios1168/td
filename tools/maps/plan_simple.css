@@ -62,7 +62,8 @@ body.simple table.pdf tbody tr:hover td { background: var(--wash-2); }
 body.simple td:has(> span.via) { white-space: normal; }
 body.simple td:has(> span.via) > .who { white-space: nowrap; }
 body.simple span.via { display: inline-block; padding-left: 18px; line-height: 12px; white-space: nowrap; }
-body.simple .tscroll:has(span.via) :is(th, td) { line-height: 14px; }
+body.simple .tscroll:has(span.via) th,
+body.simple .tscroll:has(span.via) td { line-height: 14px; }
 body.simple .tscroll:has(span.via) thead tr.h th { top: 21px; }
 body.simple td.via { background: #EDE6FC !important; }
 body.simple span.via, body.simple .legend .scope { color: var(--violet); font-weight: 700; }
