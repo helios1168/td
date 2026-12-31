@@ -58,7 +58,12 @@ body.simple table.pdf thead tr.h th { top: 28px; }
 body.simple #moves thead tr.h th { top: 0; }
 body.simple table.pdf tbody tr:nth-child(even) td { background: #F5F5F5; }
 body.simple table.pdf tbody tr:hover td { background: var(--wash-2); }
-body.simple span.via { display: block; padding-left: 18px; line-height: 12px; }
+/* who changes channel: "National → Regional" beside the name, under it only where the table has no room; such a table's lines are 14 px, so that its people stay in view */
+body.simple td:has(> span.via) { white-space: normal; }
+body.simple td:has(> span.via) > .who { white-space: nowrap; }
+body.simple span.via { display: inline-block; padding-left: 18px; line-height: 12px; white-space: nowrap; }
+body.simple .tscroll:has(span.via) :is(th, td) { line-height: 14px; }
+body.simple .tscroll:has(span.via) thead tr.h th { top: 21px; }
 body.simple td.via { background: #EDE6FC !important; }
 body.simple span.via, body.simple .legend .scope { color: var(--violet); font-weight: 700; }
 body.simple table.pdf .net,
