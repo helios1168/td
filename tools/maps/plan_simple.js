@@ -7,8 +7,9 @@ function makeSimple(P, E, ui) {
   const HDR = ['Current', 'Kept', 'Gained', 'Lost', 'New', 'Net'];
   const esc = ui.esc, label = ui.label, dot = ui.dot;
   // $MM in accounting format: $ first, two decimals, thousands separators, a negative in parentheses; a value that rounds to
-  // zero is $0.00 (never $(0.00)).  cents: the one rounding, to whole cents of $MM, a half away from zero, a negative's too.
-  const cents = (v) => Math.sign(v) * Math.round(Math.abs(v) / 1e4);
+  // zero is $0.00 (never $(0.00)).  real: $ in whole real cents, as every $ of the file is, so what they add up to in any order, without what floats leave.  cents: the one rounding, of those, to whole cents of $MM, a half away from zero, a negative's too.
+  const real = (v) => Math.round(v * 100);
+  const cents = (v) => Math.sign(v) * Math.round(Math.abs(real(v)) / 1e6);
   function acct(v) {
     const c = cents(v), a = (Math.abs(c) / 100).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
     return c < 0 ? `$(${a})` : '$' + a;
@@ -183,32 +184,33 @@ function makeSimple(P, E, ui) {
   const WHY = {move: 'to someone else in the plan', overlap: 'where two or more hold it today and one keeps it', channel: 'to another channel', none: 'in ZIPs no one takes', shared: 'shared, not yet split'};
   const CAME = {plan: 'handed over by people in the plan', outside: 'handed over by people not in the plan', nobody: 'in ZIPs no one holds today', self: 'their own sales that did not count for them before'};       // (self: a wirehouse sale of theirs in a WH ZIP they hold can be regional's today, so not "in ZIPs they did not hold")
   const mm = (n) => `${acct(n * 1e4)}MM`;
-  const near = (n, usd) => Math.abs(n - usd / 1e4) < 1 - 1e-7;       // is it less than a cent (of $MM) off its own $? then nothing is made of none and no sign turns (1e-7: a tenth of a real cent, more than adding up leaves)
-  function inCents(usd, keep = [cents(usd[0])], all = cents(total(usd))) {       // $ in whole cents of $MM that add up to `all`, their total's, as far as they can, each `near`: the largest remainders first, a cent each at most; those `keep` has, by place, are as it says: the first as it is
-    const c = usd.map((v, i) => keep[i] ?? cents(v)), gap = all - total(c), d = Math.sign(gap), left = (i) => d * (usd[i] / 1e4 - c[i]);
-    usd.map((_, i) => i).filter((i) => keep[i] === undefined && near(c[i] + d, usd[i])).sort((i, j) => left(j) - left(i)).slice(0, Math.abs(gap)).forEach((i) => { c[i] += d; });
+  function inCents(usd, keep = [cents(usd[0])], all = cents(total(usd))) {       // $ in whole cents of $MM that add up to `all`, their total's, as far as they can, each less than a cent off its own $, so nothing is made of none and no sign turns: the largest remainders first, a cent each at most; those `keep` has, by place, are as it says: the first as it is
+    const c = usd.map((v, i) => keep[i] ?? cents(v)), gap = all - total(c), d = Math.sign(gap), left = (i) => d * (real(usd[i]) - c[i] * 1e6);
+    usd.map((_, i) => i).filter((i) => keep[i] === undefined && Math.abs(left(i) - 1e6) < 1e6).sort((i, j) => left(j) - left(i)).slice(0, Math.abs(gap)).forEach((i) => { c[i] += d; });
     return c;
   }
   // sold: the sales of Changes as shown, in whole cents: kept, the table's, what comes with the ZIPs of the legend's three outlines (move, over: another holder keeps it, gain) and more, in ZIPs they keep, and rounding add up to the table's New as shown, and the rows of All moves (`rows`: pair -> cents) to their outline's.  What rounding leaves is in more, where there is any, else in gain, where that stays less than a cent off, else by the largest remainders (move and over are in the line under the table too).
-  // rounding: 0, but where nothing has a part of a cent to give or take (exact half cents, with returns): the cent left, in none of them.
+  // Where the Lost under the table names the same $ as over (`same`) and could not say what is left of them so, over is what it rounds to, in both.  rounding: 0, but where nothing has a part of a cent to give or take (exact half cents): the cent left, in none of them.
+  const same = (c) => real(c.pairs.reduce((a, p) => a + (p.keeps ? p.own : 0), 0)) === real(c.ownLost?.overlap);       // all who give up what another keeps are of this team (never without sales)
+  const tied = (usd, second) => { const plain = inCents(usd); return second === undefined || second === plain[1] ? plain : inCents(usd, [, second]); };       // the parts of the Lost, the second as the legend has it
   function sold(c) {
     const kinds = {move: (p) => p.from.length && !p.keeps, over: (p) => p.keeps, gain: (p) => !p.from.length}, of = Object.values(kinds).map((is) => c.pairs.filter((p) => p.to !== null && is(p))), own = of.map((ps) => ps.reduce((a, p) => a + p.own, 0));
-    const usd = [c.sums.kept.own, ...own, total(c.ownGain) - total(own)], as = usd.map(cents), all = cents(total(usd)), ways = [...as[4] ? [as.slice(0, 4)] : [], [...as.slice(0, 3), undefined, as[4]], [as[0]]].map((keep) => inCents(usd, keep));
+    const usd = [c.sums.kept.own, ...own, total(c.ownGain) - total(own)], as = usd.map(cents), all = cents(total(usd)), lost = same(c) && Object.values(c.ownLost), hold = lost && total(tied(lost, inCents(usd)[2])) !== cents(total(lost));
+    const ways = [...as[4] ? [as.slice(0, 4)] : [], [...as.slice(0, 3), undefined, as[4]], [as[0], undefined, hold ? as[2] : undefined]].map((keep) => inCents(usd, keep));
     const shown = ways.find((w) => total(w) === all) || ways.at(-1), [kept, move, over, gain, more] = shown, rows = new Map();
     of.forEach((ps, i) => inCents(ps.map((p) => p.own), [], [move, over, gain][i]).forEach((n, j) => rows.set(ps[j], n)));
     return {kept, move, over, gain, more, rounding: all - total(shown), rows};
   }
-  function made(what, of, words, second) {       // "Lost $3.00MM of ...: $1.00MM to ..., $2.00MM ...", '' when there is nothing: the parts as shown, and the cent they cannot have (see sold), add up to the total as shown, the table's; the first is left as it is, the legend can have it too.  second: the second as the legend has it, by Sales: said the same where the parts then add up
-    const usd = Object.keys(words).map((w) => of[w]), all = cents(total(usd)), plain = inCents(usd), tied = second === undefined || second === plain[1] ? plain : inCents(usd, [, second]), shown = total(tied) === all ? tied : plain, said = [...shown, all - total(shown)];
+  function made(what, of, words, second) {       // "Lost $3.00MM of ...: $1.00MM to ..., $2.00MM ...", '' when there is nothing: the parts as shown, and the cent they cannot have (see sold), add up to the total as shown, the table's; the first is left as it is, the legend can have it too.  second: the second as the legend has it, by Sales: said the same
+    const usd = Object.keys(words).map((w) => of[w]), all = cents(total(usd)), shown = tied(usd, second), said = [...shown, all - total(shown)];
     return said.some(Boolean) && `${what.replace('$', () => mm(all))}: ${[...Object.values(words), 'rounding adjustment'].flatMap((w, i) => (said[i] ? `${mm(said[i])} ${w}` : [])).join(', ')}.`;
   }
   const lostOf = (c, M, ci, sales) => ({...(sales ? c.ownLost : c.lost), ...before(M, ci, sales ? 'own' : 'opp', 3)});
   function moved(c, now, ci, sales, M = []) {
     const why = {...WHY, ...Object.fromEntries(Object.keys(before(M, ci, 'opp', 3)).map((w) => [w, `in ${w} by people who join this team`]))};
-    const over = Math.round((c.sums.move.opp + c.sums.gain.opp) / 1e4), got = Math.round((c.sums.move.opp + c.sums.gain.opp + c.fromChannel) / 1e4);
-    const shown = c.ownGain ? sold(c) : {rows: new Map()}, same = c.ownGain && Math.abs(c.pairs.reduce((a, p) => a + (p.keeps ? p.own : 0), 0) - c.ownLost.overlap) < 0.005;       // same: all who give up what another keeps are of this team, so the legend's $ are the Lost's
+    const over = cents(c.sums.move.opp + c.sums.gain.opp), got = cents(c.sums.move.opp + c.sums.gain.opp + c.fromChannel), shown = c.ownGain ? sold(c) : {rows: new Map()};
     const line = [...!sales ? [made("Lost $ of today's opportunity", lostOf(c, M, ci, false), why), got !== over && `Gained ${mm(got)}: ${mm(over)} in ZIPs they take over, ${mm(got - over)} from another channel in ZIPs they keep.`]
-      : E.UNITS ? [made('Lost $ of their own sales', lostOf(c, M, ci, true), why, same ? shown.over : undefined), made('Gained $ of sales', c.ownGain, CAME)] : [], gone(M, ci).trim()].filter(Boolean).join(' ');
+      : E.UNITS ? [made('Lost $ of their own sales', lostOf(c, M, ci, true), why, same(c) ? shown.over : undefined), made('Gained $ of sales', c.ownGain, CAME)] : [], gone(M, ci).trim()].filter(Boolean).join(' ');
     const rows = [...c.pairs].sort((a, b) => b.opp - a.opp || b.zs.length - a.zs.length).map((p) => {
       const go = p.to === null ? '' : ` data-go="sel=${esc(P.keys[p.to])}"`, mark = (k) => dot(k, ci);
       return `<tr${go}><td class="l">${names(p.from, mark) || 'No one in the plan'}</td><td class="l">${go ? `<button class="who"${go}>${names([p.to], mark)}</button>${p.keeps ? ' (keeps it)' : ''}` : 'No one'}</td><td>${cnt(p.zs.length)}</td><td>${acct(p.opp)}</td><td>${p.own === null ? 'n/a' : acct(shown.rows.has(p) ? shown.rows.get(p) * 1e4 : p.own)}</td></tr>`;
