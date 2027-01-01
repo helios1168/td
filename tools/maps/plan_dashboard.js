@@ -488,7 +488,7 @@ const NZ = P.zips.length, NSHAPE = P.nShape, CHS = P.channels, ST = P.states, SI
 const E = makeEngine(P);
 const fill = E.fill;
 const CH_WORD = {NATIONAL: 'national', WH: 'WH', REGIONAL: 'regional'}, CH_TAB = {NATIONAL: 'National', WH: 'WH', REGIONAL: 'Regional', ALL: 'All'};
-const ORANGE = '#EC602F', DARK = '#20113E';     // open (nobody can cover it); shared or held by two or more
+const ORANGE = '#EC602F', DARK = '#20113E', SLATE = '#737D89';     // open (nobody can cover it); shared or held by two or more; the simple page's own for held by two or more today
 // 07's seven classes in the four of the dashboard (dashboard.py CLASSES: same names, colours and words), then shared, not yet split
 const CLASSES = [['Uncontested', '#C9C9F5', 'the assigned person already covers it'], ['Contested', '#C053EF', 'two or more cover it today'],
   ['Transition', '#4F00CA', 'moves to the assigned person'], ['Open', ORANGE, 'no one covers it today, or no one is assigned']];
@@ -580,6 +580,7 @@ const CHG = [['Stays open', ORANGE, 'open today and under the plan'], ['Unchange
   ['New coverage', '#42ACF6', 'no one holds it today; the plan gives it an owner'], ['Moves to the new owner', '#4F00CA', 'someone else holds it today; the plan gives it to another'],
   ['Shared, not yet split', DARK, 'several are assigned and none is given it yet'], ['Becomes open', '#B2330A', 'held today; no one owns it under the plan']];
 const chgOn = () => !SIMPLE && S.chg === '1' && S.mode !== 'today';
+const lined = () => SIMPLE && isPlan() && CI() >= 0 && !ONE;       // the simple page's New and Changes of a channel: are the outlines and borders on the map?
 const changesOn = () => SIMPLE && S.chg === '1' && !ONE;       // the simple page's Changes on the map (commit() keeps chg to New on a channel's tab); with a person selected the map is theirs
 const labelsOn = () => S.lab === '1' || S.lab === '' && S.mode !== 'today';        // Labels: on in Plan and Compare unless switched off, off in Today unless switched on
 let CHC = {};                                   // E.changes for the choices and a firm (the switch's, or 'both' for the people), worked out once per change of the choices
@@ -587,7 +588,7 @@ const changed = (firm = S.firm) => { if (CHC.now !== NOW) CHC = {now: NOW}; retu
 const chgAt = (z) => { const ch = changed(); let t = -1; for (const ci of S.tab === 'ALL' ? [0, 1, 2] : [CI()]) t = Math.max(t, ch.typ[ci][z]); return t; };
 
 // ---- the maps (MapLibre GL JS, vendored and embedded; as dashboard.js: no tiles, our own state and ZIP shapes).  View 0 is the map; Compare adds view 1, the plan on the right.
-const VIEWS = [0, 1].map((i) => ({i, el: i ? 'map2' : 'map', tip: i ? 'tip2' : 'tip', map: null, busy: false, painted: {col: [], dim: [], hover: -1, fit: '', lines: ''}}));
+const VIEWS = [0, 1].map((i) => ({i, el: i ? 'map2' : 'map', tip: i ? 'tip2' : 'tip', map: null, busy: false, painted: {col: [], dim: [], hover: -1, fit: '', lines: '', edges: ''}}));
 const kindOf = (v) => S.mode === 'compare' ? (v.i ? 'plan' : 'today') : S.mode;
 const active = (v) => v.i === 0 || S.mode === 'compare';
 const ring = (a) => { const r = []; let x = 0, y = 0; for (let i = 0; i < a.length; i += 2) { x += a[i]; y += a[i + 1]; r.push([x / P.q, y / P.q]); } r.push(r[0]); return r; };
@@ -628,7 +629,7 @@ function loadShapes() {
   })();
 }
 const NOTHING = {type: 'FeatureCollection', features: []};
-// Changes: an outline is as wide as its block is thick on screen allows, 0.75 to 5 px, on the inside of its edge (the right: sides()); of two people today, one line inside the other.  Over the white of the borders, or a small block's would be under it
+// New and Changes: an outline is as wide as its block is thick on screen allows, 0.75 to 5 px, on the inside of its edge (the right: sides()).  Over the white of the borders, or a small block's would be under it
 const OUTLINE = (times) => ['interpolate', ['linear'], ['zoom'], ...[[3, 1.6], [5, 3.2], [7, 4.5], [9, 5], [11, 5]].flatMap(([zoom, most]) => [zoom, ['*', times, ['max', 0.75, ['/', ['min', most, ['*', 0.6 * 512 * 2 ** zoom / 360, ['get', 'thick']]], ['case', ['>', ['get', 'n'], 1], 1.4, 1]]]]])];
 const ROUND_ENDS = {'line-cap': 'round', 'line-join': 'round'}, CHANGES_LAYERS = [
   {id: 'borders-case', type: 'line', source: 'borders', layout: ROUND_ENDS, paint: {'line-color': '#FFFFFF', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 2.6, 6, 5]}},
@@ -730,14 +731,14 @@ function salesWho(z) {                          // whose colour a ZIP has by Sal
   return top || [in_.some(([k, , v]) => k === SHARED && cent(v) > 0) ? SHARED : in_.some(([k, ci]) => k < 0 && k !== SHARED && sellers(ci, false).get(z)?.some((r) => cent(r[1]) > 0)) ? OPEN : NONE];
 }
 const salesColour = (z) => { const [k, ci] = salesWho(z); return k >= 0 ? P.colour[CHS[ci]][k] : k === SHARED ? DARK : k === OPEN ? ORANGE : SOLD[4][1]; };
-// ---- the simple page's Changes (owner, 2026-12-29): each ZIP in the colour of its New owner, an outline round each block that someone has today and gives up, to another person or to one who has it today too and keeps it (2026-12-30), in the colour of who gives it up, white where none of the plan has it today, and dark borders between the New territories
+// ---- the simple page's Changes (owner, 2026-12-29): each ZIP in the colour of its New owner, an outline round each block that one person has today and gives up, in their colour, white where none of the plan has it today, and dark borders between the New territories.  New has the borders too, and both a slate outline round what two or more have today and one gets, whoever that is (2027-01-01: "keep the grey outline to reflect the overlap zone")
 let MOVES = {};                                 // SIM.changes for the choices and a channel, the whole country, worked out once
 const moves = (ci = CI()) => { if (MOVES.now !== NOW) MOVES = {now: NOW}; return MOVES[ci] ||= SIM.changes(NOW, BASE, ci, null); };
 function changesColour(z) {                     // by Sales New's, as Territory's is
   const t = moves().type.get(z);
   return S.by ? salesColour(z) : !t ? null : t === 'lost' ? ORANGE : whoColour(z, 'plan');
 }
-// Every side of every ZIP's shape, about 2.4 million, so made the first time Changes is opened.  Side i goes from pts[i] to pts[i + 1], the ZIP on its right (display_shapes.json.gz has every ring so), and at[i] is its first corner's number; part[i]: which piece of land it is of (-1: a ring's last point, no side),
+// Every side of every ZIP's shape, about 2.4 million, so made the first time New or Changes is opened.  Side i goes from pts[i] to pts[i + 1], the ZIP on its right (display_shapes.json.gz has every ring so), and at[i] is its first corner's number; part[i]: which piece of land it is of (-1: a ring's last point, no side),
 // zipOf[part]: whose; twin[i]: the same side of the neighbour, -1 at the water; the sides that leave a corner are first[corner], then next[side] until -1.
 let SIDES = null;
 function sides() {
@@ -760,19 +761,19 @@ function joined(on) {                           // the sides i with on[i], end t
   }
   return out;
 }
-function outlines() {                           // a block: the pieces of land that touch along a side and go from the same people to the same one, who has them today too or not.  thick: its area over the length of its edge
+function outlines() {                           // a block: the pieces of land that touch along a side and that two or more have today (1 in `of`), or, in Changes, that go from the same one, or from no one, to the same one.  thick: its area over the length of its edge
   const {pts, part, zipOf, twin} = sides(), {pairs} = moves(), inside = inArea(), of = new Int32Array(NZ), up = zipOf.map((_, p) => p), on = new Int32Array(pts.length), blocks = new Map();
-  pairs.forEach((p, n) => { if (p.to !== null) for (const z of p.zs) if (!inside || inside(z)) of[z] = n + 1; });
+  pairs.forEach((p, n) => { const id = p.from.length + p.keeps > 1 ? 1 : S.chg && n + 2; if (p.to !== null && id) for (const z of p.zs) if (!inside || inside(z)) of[z] = id; });
   const pair = (i) => part[i] < 0 ? 0 : of[zipOf[part[i]]], top = (p) => { while (up[p] !== p) p = up[p] = up[up[p]]; return p; };
   for (let i = 0; i < pts.length; i++) if (twin[i] > i && pair(i) && pair(i) === pair(twin[i])) up[top(part[i])] = top(part[twin[i]]);
   for (let i = 0; i < pts.length; i++) {
     if (!pair(i) || twin[i] >= 0 && pair(i) === pair(twin[i])) continue;
-    const id = top(part[i]), [x, y] = pts[i], [X, Y] = pts[i + 1], b = blocks.get(id) || blocks.set(id, {area: 0, edge: 0, lines: [], from: pairs[pair(i) - 1].from}).get(id);
+    const id = top(part[i]), [x, y] = pts[i], [X, Y] = pts[i + 1], b = blocks.get(id) || blocks.set(id, {area: 0, edge: 0, lines: [], c: pair(i) === 1 ? SLATE : P.colour[S.tab][pairs[pair(i) - 2].from[0]] || '#FFFFFF'}).get(id);
     on[i] = id + 1; b.area += (X * y - x * Y) / 2; b.edge += Math.hypot(X - x, Y - y);
   }
   for (const [id, line] of joined(on)) blocks.get(id - 1).lines.push(line);
-  return {type: 'FeatureCollection', features: [...blocks.values()].flatMap((b) => (b.from.length ? b.from.map((k) => P.colour[S.tab][k]) : ['#FFFFFF']).map((c, i, all) =>
-    ({type: 'Feature', properties: {c, i, n: all.length, thick: b.area / b.edge}, geometry: {type: 'MultiLineString', coordinates: b.lines}})))};
+  return {type: 'FeatureCollection', features: [...blocks.values()].map((b) =>
+    ({type: 'Feature', properties: {c: b.c, i: 0, n: 1, thick: b.area / b.edge}, geometry: {type: 'MultiLineString', coordinates: b.lines}}))};
 }
 function borders() {                            // between two ZIPs of different New owners, or of one and nobody's or one out of the area
   const {part, zipOf, twin} = sides(), own = NOW.own[CI()], inside = inArea(), who = zipOf.map((z) => P.zst[z] >= 0 && (!inside || inside(z)) ? own[z] : NONE);
@@ -788,7 +789,7 @@ function zipColour(z, kind) {                   // the colour of a ZIP on the ta
 function whoColour(z, kind) {                   // the same with Colour by People and no Changes only: whose ZIP it is
   const ci = CI();
   if (S.tab === 'ALL') { const c = (kind === 'today' ? BASE : NOW).allCls[z]; return c < 0 ? null : c === 4 ? DARK : CLASSES[c][1]; }
-  if (kind === 'today') { const h = todayHolders(z); return h.length === 0 ? null : h.length > 1 ? DARK : P.colour[S.tab][h[0]]; }
+  if (kind === 'today') { const h = todayHolders(z); return h.length === 0 ? null : h.length > 1 ? (SIMPLE ? SLATE : DARK) : P.colour[S.tab][h[0]]; }
   if (P.zst[z] < 0) return null;
   const o = NOW.own[ci][z];
   if (o >= 0) return P.colour[S.tab][o];
@@ -893,8 +894,9 @@ function paint(v, animate) {
     pt.dim[z] = dim;
   }
   pt.col = col;
-  const lines = changesOn() ? JSON.stringify([S.tab, S.area, choicesOf()]) : '';       // what the outlines and borders on the map are of ('': none)
-  if (lines !== pt.lines) { v.map.getSource('outlines').setData(lines ? outlines() : NOTHING); v.map.getSource('borders').setData(lines ? borders() : NOTHING); pt.lines = lines; changed = true; }
+  const edges = lined() ? JSON.stringify([S.tab, S.area, choicesOf()]) : '', lines = edges && edges + S.chg;       // what the borders, the same in New and Changes, and the outlines on the map are of ('': none)
+  if (edges !== pt.edges) { v.map.getSource('borders').setData(edges ? borders() : NOTHING); pt.edges = edges; changed = true; }
+  if (lines !== pt.lines) { v.map.getSource('outlines').setData(lines ? outlines() : NOTHING); pt.lines = lines; changed = true; }
   document.body.dataset[v.i ? 'zips2' : 'zips'] = col.reduce((n, c) => n + (c ? 1 : 0), 0);
   if (!v.i) document.body.dataset.dim = pt.dim.reduce((n, d) => n + (d ? 1 : 0), 0);
   let fit = null;
@@ -1400,9 +1402,9 @@ function otherMap(k, ci) {                      // of a person who changes chann
   return !old.length ? '' : `<p class="notes">Map: <b>${name(ci)}</b> · ${[...to, ...old].filter((i) => i !== ci).map((i) => `<button type="button" class="link" data-go="tab=${CHS[i]}&sel=${esc(P.keys[k])}">Show ${name(i)}</button>`).join(' · ')}</p>`;
 }
 function renderSimple() {
-  const {key} = sel(), ci = CI(), at = inArea(), M = SIM.movers(NOW, BASE, at), team = SIM.joins(M, ci), only = `<span class="scope">${CH_TAB[S.tab]} only</span>`, chg = changesOn() && (at ? SIM.changes(NOW, BASE, ci, at) : moves()), open = $('moves')?.open, name = P.keys[key], key_ = (c, t) => `<span class="key">${sw(c)}${t}</span>`, where = S.area ? esc(areaName()) : '';
+  const {key} = sel(), ci = CI(), at = inArea(), M = SIM.movers(NOW, BASE, at), team = SIM.joins(M, ci), only = `<span class="scope">${CH_TAB[S.tab]} only</span>`, chg = changesOn() && (at ? SIM.changes(NOW, BASE, ci, at) : moves()), open = $('moves')?.open, name = P.keys[key], key_ = (c, t) => `<span class="key">${sw(c)}${t}</span>`, where = S.area ? esc(areaName()) : '', edged = (c, words) => `<span class="key"><i class="sw edged" style="border-color:${c}"></i>${words}</span>`;
   $('cmp').innerHTML = key === undefined
-    ? `<header><h2>${where && where + ': '}${team && ci >= 0 ? `New ${CH_TAB[S.tab]} team` : `${S.tab === 'WH' ? 'Wirehouse (WH)' : CH_TAB[S.tab]} wholesalers`}</h2><span class="sub">${chg ? `The colour is who has ${S.by ? 'sales' : 'the ZIP'} in New. ` : isPlan() ? '' : 'Both companies. '}${team ? `Each row compares the same person across channels.${ci < 0 ? '' : ` The map shows ${CH_TAB[S.tab]} only.`}` : 'Click a name to see what they keep, gain and lose'}</span></header>${SIM.everyone(NOW, BASE, ci, at, chg ? 'changes' : S.mode)}${chg ? SIM.moved(chg, NOW, ci, S.by !== '', M) : ''}`
+    ? `<header><h2>${where && where + ': '}${team && ci >= 0 ? `New ${CH_TAB[S.tab]} team` : `${S.tab === 'WH' ? 'Wirehouse (WH)' : CH_TAB[S.tab]} wholesalers`}</h2><span class="sub">${chg ? `The colour is who has ${S.by ? 'sales' : 'the ZIP'} in New; a coloured outline, who gives ${S.by ? 'the ZIP' : 'it'} up. ` : isPlan() ? '' : 'Both companies. '}${team ? `Each row compares the same person across channels.${ci < 0 ? '' : ` The map shows ${CH_TAB[S.tab]} only.`}` : chg ? '' : 'Click a name to see what they keep, gain and lose'}</span></header>${SIM.everyone(NOW, BASE, ci, at, chg ? 'changes' : S.mode)}${chg ? SIM.moved(chg, NOW, ci, S.by !== '', M) : ''}`
     : `<header><h2>${esc(label(key))}</h2><span class="sub">${[SIM.via(NOW, key) || CH_TAB[S.tab], esc(P.firm[name] || (/^NEW/.test(name) ? 'a seat with no name yet' : '')), where && where + ' only'].filter(Boolean).join(' · ')}</span><button type="button" class="back" data-go="sel=">Back to everyone</button></header>${SIM.person(NOW, BASE, key, ci, at, otherMap(key, ci))}`;
   if (open && $('moves')) $('moves').open = true;       // the list stays open while the reader compares options
   const t = key === undefined ? null : SIM.steps(NOW, BASE, key, ci, at), {zips} = SIM, ALL_HUES = 'linear-gradient(90deg,#4F00CA,#42ACF6,#008368)';
@@ -1422,8 +1424,8 @@ function renderSimple() {
     return key_(ALL_HUES, `One colour per person: ${ci < 0 ? 'who has the most sales there' : 'their sales'} in New`) + marks() + `<span id="own-note" data-usd="${usd}" data-n="${n}">Sales in New${where && ' in ' + where}: ${SIM.acct(usd)}MM, in ${zips(n)}</span>`;
   };
   const moving = () => {                         // Changes: a key for each kind of ZIP there is, all its ZIPs and the $, then how many of the ZIPs are not drawn; by Sales the sales kept and gained as SIM.sold has them, which with its rounding, said apart where there is any, add up to the table's New as shown and are what the rows of All moves add up to
-    const {kept, move, gain, lost, shared} = chg.sums, over = chg.pairs.filter((p) => p.keeps).reduce((s, p) => ({n: s.n + p.zs.length, off: s.off + p.zs.filter((z) => z >= NSHAPE).length, opp: s.opp + p.opp, own: s.own + p.own}), {n: 0, off: 0, opp: 0, own: 0}), off = Object.values(chg.sums).reduce((a, s) => a + s.off, 0), edged = (c, words) => `<span class="key"><i class="sw edged" style="border-color:${c}"></i>${words}</span>`, none = (s) => s.off === s.n ? ' (none on the map)' : '';
-    const gained = 'White outline: gained, no one in the plan has it today', gives = (said) => { const parts = [[move, 'to someone else'], [over, 'to another holder']].filter(([s]) => s.n); return parts.length ? edged('#42ACF6', `Outline: who gives it up: ${parts.map(([s, to]) => said(s) + to + none(s)).join('; ')}`) : ''; };       // (over: the kept ZIPs that someone else gives up, so in Kept too)
+    const {kept, move, gain, lost, shared} = chg.sums, over = chg.pairs.filter((p) => p.keeps).reduce((s, p) => ({n: s.n + p.zs.length, off: s.off + p.zs.filter((z) => z >= NSHAPE).length, opp: s.opp + p.opp, own: s.own + p.own}), {n: 0, off: 0, opp: 0, own: 0}), off = Object.values(chg.sums).reduce((a, s) => a + s.off, 0), none = (s) => s.off === s.n ? ' (none on the map)' : '';
+    const gained = 'White outline: gained, no one in the plan has it today', gives = (said) => { const parts = [[move, 'to someone else'], [over, 'to another holder']].filter(([s]) => s.n); return parts.length ? edged('#42ACF6', `Outlined moves: ${parts.map(([s, to]) => said(s) + to + none(s)).join('; ')}`) : ''; };       // (over: the kept ZIPs that someone else gives up, so in Kept too)
     if (S.by) {
       const {kept: k, move: o, over: v, gain: g, more: m, rounding} = SIM.sold(chg), $of = (c) => c ? `: ${SIM.mm(c)} sales` : '';
       return (k || m ? key_(ALL_HUES, `Kept${$of(k)}${m ? `, and ${SIM.mm(m)} gained in ZIPs they keep` : ''}${none(kept)}`) : '') + gives((s) => { const c = s === move ? o : v; return c ? `${SIM.mm(c)} sales ` : ''; }) + (gain.n ? edged('#fff', gained + $of(g) + none(gain)) : '') + (rounding ? `<span class="key">${SIM.mm(rounding)} rounding</span>` : '') + marks();
@@ -1432,8 +1434,8 @@ function renderSimple() {
     // over's $ are today's: to the cent the line's under the table (its second part), where they are the same
     return show(kept, key_, ALL_HUES, 'Kept') + gives((s) => `${zips(s.n)}, ${SIM.mm(s === over && Math.abs(over.opp - chg.lost.overlap) < 0.5 ? SIM.inCents(Object.values(SIM.lostOf(chg, M, ci, false)))[1] : SIM.cents(s.opp))} `) + show(gain, edged, '#fff', gained) + show(lost, key_, ORANGE, 'Lost, no one takes it', false) + show(shared, key_, DARK, 'Shared, not yet split', false) + (off ? `<span>Not on the map: ${zips(off)}</span>` : '');
   };
-  $('legend').innerHTML = ((t ? SIM.via(NOW, key) : team && ci >= 0 && (chg || S.by)) ? only : '') + (chg ? moving() : S.by && !t ? (isPlan() ? soldNew() : sold()) : ci < 0 ? CLASSES.map(([n, c, w]) => key_(c, `${n}: ${w}`)).join('') + key_(DARK, 'Shared, not yet split') + key_('#fff', 'No opportunity, or no ZIP') : t ? key_(KEPT, `Kept: ${zips(t.zip[1])}`) + key_(GAINED, `Gained: ${zips(t.zip[2])}`) + key_(LOST, `Lost: ${zips(t.zip[3])}${t.sharedHeld ? `, of which ${int(t.sharedHeld)} now shared` : ''}`) + (t.sharedN ? key_(DARK, `Shared, not yet split: ${zips(t.sharedN)}`) : '')
-    : key_(ALL_HUES, 'One colour per person') + (isPlan() ? key_(DARK, 'Shared, not yet split') + key_(ORANGE, 'Open') + key_('#fff', 'No opportunity in this channel, or no ZIP') : key_(DARK, 'Held by two or more') + key_('#fff', `No one ${S.firm === 'both' ? '' : `of ${S.firm} `}in the plan holds it, or no ZIP`)))
+  $('legend').innerHTML = ((t ? SIM.via(NOW, key) : team && ci >= 0 && (chg || S.by)) ? only : '') + (lined() ? edged(SLATE, 'Overlap today') : '') + (chg ? moving() : S.by && !t ? (isPlan() ? soldNew() : sold()) : ci < 0 ? CLASSES.map(([n, c, w]) => key_(c, `${n}: ${w}`)).join('') + key_(DARK, 'Shared, not yet split') + key_('#fff', 'No opportunity, or no ZIP') : t ? key_(KEPT, `Kept: ${zips(t.zip[1])}`) + key_(GAINED, `Gained: ${zips(t.zip[2])}`) + key_(LOST, `Lost: ${zips(t.zip[3])}${t.sharedHeld ? `, of which ${int(t.sharedHeld)} now shared` : ''}`) + (t.sharedN ? key_(DARK, `Shared, not yet split: ${zips(t.sharedN)}`) : '')
+    : key_(ALL_HUES, 'One colour per person') + (isPlan() ? key_(DARK, 'Shared, not yet split') + key_(ORANGE, 'Open') + key_('#fff', 'No opportunity in this channel, or no ZIP') : key_(SLATE, 'Held by two or more') + key_('#fff', `No one ${S.firm === 'both' ? '' : `of ${S.firm} `}in the plan holds it, or no ZIP`)))
     + `<span class="end"><span id="offmap">${OFF_NAMES}: ${money(P.offMap.reduce((a, o) => a + OFF_USD(o), 0))}, not on the map</span><button type="button" class="link" data-notes>About the numbers</button></span>`;
 }
 function renderNotes() {
@@ -1458,10 +1460,10 @@ function renderNotes() {
       <dt>Another channel</dt><dd>Under “Gained from” and “Lost to”: $ that change channel under the choices, not hands: mostly wirehouse $, which a WH territory takes from regional and a ZIP outside every WH territory leaves to regional. With 0 ZIPs, the person keeps the ZIPs and only those $ move.</dd>
       <dt>A person who changes channel</dt><dd>One row, on the team they join, and one set of numbers, with all their business in the area: what they leave in the old channel is in Current and Lost, what they get in the new one in Gained and New. A ZIP they have in both counts in each, and is lost in one and gained in the other, not kept. So a team's total compares the same people before and after, not the channel. The map, its legend and All moves show one channel; a person's card has a button to the other map.</dd>
       <dt>ZIPs</dt><dd>Every ZIP held or given, with $ or not, also the buildings and PO boxes that have no area of their own on the map.</dd></dl>
-    <h3>The map</h3><p>Only the people in the plan under the choices on this page are on the map and in the tables; other people hold ZIPs today too. Current shows the people of both companies on one map, or of one; the table and a person's numbers always have both. A ZIP that two or more of them hold is dark. A ZIP is white in New when it has no opportunity in this channel and no one there has it (another channel can cover it, or only sales are there), and in Current when no one in the plan holds it, or, with one company chosen, no one of that company in the plan. Land with no ZIP takes the colour of a ZIP beside it in the same state, however large it is, to look at only: it is in no number. No land is white for being empty. The sea and the Great Lakes are not land and have no colour. A ZIP with open sales and no open opportunity is white too.</p>
+    <h3>The map</h3><p>Only the people in the plan under the choices on this page are on the map and in the tables; other people hold ZIPs today too. Current shows the people of both companies on one map, or of one; the table and a person's numbers always have both. A ZIP that two or more of them hold is slate. A ZIP is white in New when it has no opportunity in this channel and no one there has it (another channel can cover it, or only sales are there), and in Current when no one in the plan holds it, or, with one company chosen, no one of that company in the plan. Land with no ZIP takes the colour of a ZIP beside it in the same state, however large it is, to look at only: it is in no number. No land is white for being empty. The sea and the Great Lakes are not land and have no colour. A ZIP with open sales and no open opportunity is white too.</p>
     <p><b>All</b> puts the three channels together. A ZIP has the colour of its biggest change: open in any channel, else shared, else transition, else contested, else uncontested; New is under the choices on this page, Current is the starting list of people and their states, before any choice. A ZIP can be in several channels, so the Total has no ZIP count; a $ is in one channel only, so the $ add up.</p>
     ${E.UNITS ? '<p><b>Colour by Sales</b> in Current shows who sold in the ZIP in 2025, in the tab\'s channel, holder of the ZIP or not, among the people who hold ZIPs in the channel today: one person\'s colour, dark where two or more sold there, light grey where none did. In New it shows whose sales they become: dark where the ZIP is shared, not yet split, orange where someone in the plan sold there and no one takes it, light grey where New has no sales. On All, a ZIP has the colour of the one with the most, and in Current is dark where two or more of one channel sold there. A ZIP where returns are as much as sales, or more, counts as none. CRBG or EQH in Current shows that company\'s people only.</p>' : ''}
-    <p><b>Changes</b> is New with the moves marked. A ZIP has the colour of the person who has it in New, and is white where no one in the plan has it, today or in New. An outline goes round each block that someone has today and gives up, to another person or to one who has it today too and keeps it, in the colour of the person who gives it up (a line for each of them when there are several); a white one round each block that no one in the plan has today and someone gets. Orange is a ZIP someone in the plan has today and no one on this tab takes; another channel may still cover it. The $ of a move are New's; of a ZIP that another holder keeps, today's. The table's Lost is in today's $, once for each person who has the ZIP today, so the two can differ; its Gained also has the $ that come from another channel in ZIPs people keep.${E.UNITS ? " By Sales, the colours are New's by Sales, and the $ are the sales that come with the ZIPs, or, where no one takes them, the ones given up." : ''}</p>
+    <p><b>Changes</b> is New with the moves marked. A ZIP has the colour of the person who has it in New, and is white where no one in the plan has it, today or in New. In New and Changes, a slate outline marks ZIPs held by two or more people today. In Changes, other coloured outlines show who gives up a ZIP; a white one marks ZIPs no one in the plan holds today. Orange is a ZIP someone in the plan has today and no one on this tab takes; another channel may still cover it. The $ of a move are New's; of a ZIP that another holder keeps, today's. The table's Lost is in today's $, once for each person who has the ZIP today, so the two can differ; its Gained also has the $ that come from another channel in ZIPs people keep.${E.UNITS ? " By Sales, the colours are New's by Sales, and the $ are the sales that come with the ZIPs, or, where no one takes them, the ones given up." : ''}</p>
     <h3>Which channel a $ is in</h3>${RULE_HTML}${NOW.wh.outside > 0.5 ? `<p>Under these choices ${money(NOW.wh.outside)} of wirehouse $ is outside the WH territories: it is with regional, or open.</p>` : ''}
     <h3>Opportunity and sales</h3><p>Opportunity is the ${esc(P.est)} estimate. ${!E.UNITS ? `${E.HAS_SALES ? 'This file does not have the channel of each sale: run scenario_maps.ps1 -All.' : 'This file has no sales by seller:'} n/a is not 0.` : ''}</p>
     ${E.UNITS ? `<p id="sales-rule">Sales are 2025 sales (${MADE_UP ? '<b>MADE UP, not real sales</b>' : 'actual sales'}, ${esc(P.products || 'products not recorded')}), and each is in the channel its opportunity is in, by the rule above. Current, Kept and Lost are what the person sold. Gained is what the people who hold those ZIPs today sold there, in the plan or not, and what the person sold there without holding them. Where no one holds a ZIP today, it is all that was sold there. In no row: sales by people who do not hold the ZIP while someone does (except the New owner's own, which are in Gained), and sales in no channel (firm type or state not known, or in ${OFF_NAMES}).</p>` : ''}
