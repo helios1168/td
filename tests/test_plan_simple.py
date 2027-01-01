@@ -751,7 +751,18 @@ def second_sales(P, choices):
     return rows, pairs, lost, gain, rest, tables, left
 
 
+def all_cents(keys):
+    """All the $ the keys of a legend have, in whole cents of $MM; the rounding it says is one of them, once at most, and never more than what five rounded parts can leave."""
+    cents_of = lambda s: sum((-1 if "(" in x else 1) * round(float(re.sub(r"[^\d.]", "", x)) * 100) for x in re.findall(r"\$\(?[\d,.]+\)?(?=MM)", s))
+    left = [cents_of(k) for k in keys if k.endswith(" rounding")]
+    assert len(left) <= 1 and all(0 < abs(n) <= 2 for n in left), keys
+    return sum(map(cents_of, keys))
+
+
 GREY, DARK, ORANGE = "#DAD8DF", "#20113E", "#EC602F"
+SLATE = "#737D89"                                           # two or more people of the plan hold the ZIP today: the fill of Current by Territory, the line of New and Changes; no person's colour
+OVERLAP = "Overlap today"                                   # its key there
+RGB = lambda c: "rgb(%d, %d, %d)" % tuple(bytes.fromhex(c[1:]))
 cents = lambda v: round(v * 100)
 
 
@@ -1265,24 +1276,30 @@ def test_a_click_on_all_goes_to_the_person_on_their_tab_or_to_the_state():
 
 
 def test_current_shows_both_companies_on_one_map_or_one_of_them():
-    """Current opens on Both: a ZIP one person holds today has their colour, one held by two or more is dark, white no one (of that company, and the key says so), worked out here from the page's data on each tab; CRBG and EQH show that company's people.  The hover text names the
-    holders of both, with their company, whichever is on the map; so does the table: it is the same under the three buttons.  Only the people with a role under the choices are on any of these maps: a ZIP held by others only is white, and its text says "no one in the plan"."""
+    """Current opens on Both: a ZIP one person holds today has their colour, one held by two or more is slate, as its key's swatch is, white no one (of that company, and the key says so), worked out here from the page's data on each tab, under the suggested choices, g=G2 and ca=C; CRBG and EQH show that company's people.  The hover text names the
+    holders of both, with their company, whichever is on the map; so does the table: it is the same under the three buttons.  Only the people with a role under the choices are on any of these maps: a ZIP held by others only is white, and its text says "no one in the plan".  plan.html's has no slate: two or more are dark there, as they were."""
     got = pages()
     if got is None:
         return
     _, path, names, _ = got
     P = page_.page_data(path)
-    d = "--dump=({col: window.planTest.col()[0], cmp: document.querySelector('#cmp').innerHTML, on: document.querySelector('#holders [aria-pressed=true]').textContent, legend: [...document.querySelectorAll('#legend .key')].map((e) => e.textContent)})"
-    views = [(t, f) for t in P["channels"] for f in ("both", "CRBG", "EQH")]
-    seen = page_.in_chromium(path, *[s for t, f in views for s in (f"--hash=mode=today&tab={t}" + (f"&firm={f}" if f != "both" else ""), d)])
-    ours = people(P)
-    at = lambda t, f, z: sorted({k for x in P["firms"] if f in ("both", x) for h in [P["today"][x][t][z]] if h >= 0 for k in P["sets"][h] if k in ours})
-    for (t, f), v in zip(views, seen):
-        held = [at(t, f, z) for z in range(P["nShape"])]
-        assert v["col"] == [None if not h else P["colour"][t][h[0]] if len(h) == 1 else "#20113E" for h in held] and v["on"] == {"both": "Both"}.get(f, f), (t, f, collections.Counter(map(len, held)))
+    d = "--dump=({col: window.planTest.col()[0], cmp: document.querySelector('#cmp').innerHTML, on: document.querySelector('#holders [aria-pressed=true]').textContent, legend: [...document.querySelectorAll('#legend .key')].map((e) => e.textContent), two: getComputedStyle(document.querySelectorAll('#legend .key .sw')[1]).backgroundColor})"
+    views = [(t, f, c) for c in ({}, {"g": "G2"}, {"ca": "C"}) for t in P["channels"] for f in ("both", "CRBG", "EQH")]
+    seen = page_.in_chromium(path, *[s for t, f, c in views for s in (f"--hash=mode=today&tab={t}" + (f"&firm={f}" if f != "both" else "") + "".join(f"&{g}={o}" for g, o in c.items()), d)])
+    slate = collections.Counter()
+    for (t, f, c), v in zip(views, seen):
+        ours = people(P, c)
+        at = lambda t, f, z: sorted({k for x in P["firms"] if f in ("both", x) for h in [P["today"][x][t][z]] if h >= 0 for k in P["sets"][h] if k in ours})
+        held_ = [at(t, f, z) for z in range(P["nShape"])]
+        assert v["col"] == [None if not h else P["colour"][t][h[0]] if len(h) == 1 else SLATE for h in held_] and v["on"] == {"both": "Both"}.get(f, f) and v["two"] == RGB(SLATE), (t, f, c, v["two"], collections.Counter(map(len, held_)))
+        slate[t, f, str(c)] = v["col"].count(SLATE)
         assert v["legend"] == ["One colour per person", "Held by two or more", "No one in the plan holds it, or no ZIP" if f == "both" else f"No one of {f} in the plan holds it, or no ZIP"], v["legend"]
+    assert all(slate["REGIONAL", f, "{'g': 'G2'}"] > 30 for f in ("both", "CRBG", "EQH")) and slate["NATIONAL", "both", "{}"] > 200 and SLATE not in {*pdash.PLAN_COLOURS, GREY, DARK, ORANGE}, slate
+    plan, = page_.in_chromium(got[0], "--hash=mode=today&tab=REGIONAL&firm=both", "--dump=[...new Set(window.planTest.col()[0])]")
+    assert DARK in plan and SLATE not in plan, plan
+    views, seen, ours = views[:9], seen[:9], people(P)          # (`at` is of these people from here on)
     z = P["zips"].index("07701")                                # white with CRBG alone, and yet one of the plan holds it, at EQH
-    assert seen[views.index(("REGIONAL", "CRBG"))]["col"][z] is None and [P["keys"][k] for k in at("REGIONAL", "both", z)] == ["R107"] and P["firm"]["R107"] == "EQH", at("REGIONAL", "both", z)
+    assert seen[views.index(("REGIONAL", "CRBG", {}))]["col"][z] is None and [P["keys"][k] for k in at("REGIONAL", "both", z)] == ["R107"] and P["firm"]["R107"] == "EQH", at("REGIONAL", "both", z)
     assert all(v["cmp"] == seen[3 * (i // 3)]["cmp"] for i, v in enumerate(seen)) and len({v["cmp"] for v in seen}) == 3
     ours = people(P, {"g": "G2"})                                # (with R36: no ZIP has three of them under the suggested choices)
     zs = [next(z for z in range(P["nShape"]) if len(at("REGIONAL", "both", z)) == n and held_by(P, names, z, "REGIONAL")) for n in (1, 2, 3, 0)]
@@ -1333,7 +1350,7 @@ def test_who_is_named_and_coloured_follows_the_choices():
     if got is None:
         return
     P = page_.page_data(got[1])
-    CH, palette, r36 = P["channels"], [*pdash.PLAN_COLOURS, "#20113E"], P["keys"].index("R36")
+    CH, palette, r36 = P["channels"], [*pdash.PLAN_COLOURS, SLATE], P["keys"].index("R36")
     sets = [{}, *({g["id"]: o["id"]} for g in P["groups"] for o in g["options"] if "off" not in o and o["id"] != g["default"])]
     holds = {c: [{k for f in P["firms"] for h in [P["today"][f][c][z]] if h >= 0 for k in P["sets"][h]} for z in range(P["nShape"])] for c in CH}
     zs = [z for z, ks in enumerate(holds["REGIONAL"]) if r36 in ks][::6] + [*dict.fromkeys(z for k, z in zip(P["sales"]["k"], P["sales"]["z"]) if k == r36 and z < P["nShape"])][::6]
@@ -1352,7 +1369,7 @@ def test_who_is_named_and_coloured_follows_the_choices():
         named = set(map(key, names))
         assert named <= ours and len(named) > 3 and sorted(map(key, listed)) == sorted(ours), (sets[i], t, m, by, named - ours, ours ^ set(map(key, listed)))
         if col:
-            want = "".join("-" if not h else format(palette.index(P["colour"][t][min(h)] if len(h) == 1 else "#20113E"), "x") for h in (ks & plan for ks in holds[t]))
+            want = "".join("-" if not h else format(palette.index(P["colour"][t][min(h)] if len(h) == 1 else SLATE), "x") for h in (ks & plan for ks in holds[t]))
             assert col == want, (sets[i], t, sum(a != b for a, b in zip(col, want)))
         sold = t != "ALL" and m != "mode=today" and (by or "chg" in m) and any(cents(by.get(r36, [0])[0]) for z in zs for by in [new[t].get(z, [0, 0, {}])[2], *(g[1] for g in goes[t].get(z, {}).values())])
         assert ("R36" in named) == (sets[i] == {"g": "G2"} and (t in ("REGIONAL", "ALL") or bool(sold))), (sets[i], t, m, by)
@@ -1383,7 +1400,7 @@ def test_by_sales_the_map_the_legend_and_the_table_have_the_same_sales_in_curren
     """MADE-UP sales; the suggested choices and every single option; National, WH, Regional and All; the country and California; all worked out a second time from the owner's page's data, everybody's sales (sales_maps, second_sales), against the colours and the text on screen.
     Current (owner, 2026-12-28: "so instead just use a different color instead of hatching", dark being where two or more SOLD; asked again on 2026-12-30, of the people who hold ZIPs in the channel today): one person's colour, dark where two or more of them sold there in the channel, light grey where none did, holder of the ZIP or not.
     The colours do not move with the options, but for g=G2, which brings R36 in.  The legend's $ are all of theirs, and it says how much of it the table's Current, Total, does not have, and how much that has of the channel which people who join the team leave (all of theirs is in it on All), so that the rest is that Total as shown.  CRBG or EQH: that company's people only.
-    New: the New owner's colour where they have sales there in New, dark where it is shared and sales come with it, orange where no one takes it and one of the plan sold there, else light grey; the legend's $ are the table's New.  Changes has the same colours, and its keys' $ add up to the table's New as shown, Kept being its Kept (to 0.01 where nothing but a co-holder's is gained in ZIPs people keep, which has what rounding leaves).
+    New: the New owner's colour where they have sales there in New, dark where it is shared and sales come with it, orange where no one takes it and one of the plan sold there, else light grey; the legend's $ are the table's New.  Changes has the same colours, and its keys' $, the rounding it says included, add up to the table's New as shown, to the cent and in every view, Kept being its Kept.  New and Changes of a channel say first that a slate line is an overlap of today.
     The $ behind the ZIPs with a colour and of those where returns are more than sales, which are grey, are all there is.  PINNED, the ZIPs drawn, grey, one person's, dark and orange, in Current and New under the suggested choices.  A name on the map is of someone whose colour is on five ZIPs of a state at least, once.  Nowhere "$0 sales"."""
     got = pages()
     if got is None:
@@ -1400,7 +1417,6 @@ def test_by_sales_the_map_the_legend_and_the_table_have_the_same_sales_in_curren
     acct, name = (lambda c: ("$(%s)" if c < 0 else "$%s") % f"{abs(c) / 100:,.2f}"), lambda k: got[2].get(P["keys"][k], P["keys"][k]).replace("Ann ", "")
     mm = lambda v: int(abs(v) / 1e4 + 0.5) * (-1 if v < 0 else 1)                       # whole cents of $MM
     zips = lambda n: f"{n:,} ZIP{'s' * (n != 1)}"
-    said = lambda s: sum((-1 if "(" in x else 1) * round(float(re.sub(r"[^\d.]", "", x)) * 100) for x in re.findall(r"\$\(?[\d,.]+\)?(?=MM)", s))
     kinds, maps, current, seen_out = collections.Counter(), {}, {}, set()
     made = {i: (*sales_maps(full, c), second_sales(full, c)[5]) for i, c in enumerate(sets)}
     joined = collections.Counter()
@@ -1443,9 +1459,9 @@ def test_by_sales_the_map_the_legend_and_the_table_have_the_same_sales_in_curren
             if m == "plan":
                 n = sum(want[z] not in (GREY, DARK, ORANGE) for z in range(len(want)) if inside(z))
                 assert v["note"] == f"Sales in New{area}: {acct(mm(usd))}MM, in {zips(n)}" and abs(v["usd"] - usd) < 0.005, (where, v["note"], usd, n)
-                assert v["keys"] == [f"One colour per person: {'who has the most sales there' if t == 'ALL' else 'their sales'} in New", *marks], (where, v["keys"], marks)
+                assert v["keys"] == [*([OVERLAP] if t != "ALL" else []), f"One colour per person: {'who has the most sales there' if t == 'ALL' else 'their sales'} in New", *marks], (where, v["keys"], marks)
             else:
-                assert "note" not in v and v["keys"][-len(marks):] == marks and abs(sum(map(said, v["keys"])) - mm(usd)) <= ("gained in ZIPs they keep" not in "".join(v["keys"])), (where, v["keys"], usd)
+                assert "note" not in v and v["keys"][0] == OVERLAP and v["keys"][-len(marks):] == marks and all_cents(v["keys"]) == mm(usd), (where, v["keys"], usd)
                 kept = [k for k in v["keys"] if k.startswith("Kept")]
                 assert re.fullmatch(r"Kept(: \S+MM sales)?(, and \S+MM gained in ZIPs they keep)?( \(none on the map\))?", kept[0]) and v["total"][10] in (kept[0].split("MM")[0].split(": ")[-1], "$0.00") if kept else v["total"][10] == "$0.00", (where, kept, v["total"])
                 kinds.update(k.split(":")[0] for k in v["keys"])
@@ -1458,7 +1474,7 @@ def test_by_sales_the_map_the_legend_and_the_table_have_the_same_sales_in_curren
     g2 = sets.index({"g": "G2"})
     assert maps[g2, "REGIONAL", True, "both"] != maps[0, "REGIONAL", True, "both"] and all(maps[i, t, True, "both"] == maps[0, t, True, "both"] for i in range(len(sets)) for t in CH if i != g2) and all(maps[0, t, True, "both"] != maps[0, t, True, "CRBG"] for t in ("REGIONAL", "NATIONAL"))
     assert {t for t, n in joined.items() if n} == {"NATIONAL", "REGIONAL"}, joined
-    assert seen_out == {"in ZIPs they do not hold", "of people with no row in it"} and set(kinds) >= {"Kept", "Outline", "White outline", "Shared, not yet split", "Sold there, no one takes it", "No sales in New"}, (seen_out, kinds)
+    assert seen_out == {"in ZIPs they do not hold", "of people with no row in it"} and set(kinds) >= {OVERLAP, "Kept", "Outlined moves", "White outline", "Shared, not yet split", "Sold there, no one takes it", "No sales in New"} and "Outline" not in kinds, (seen_out, kinds)
     count = lambda t, today: tuple(collections.Counter({GREY: "grey", DARK: "dark", ORANGE: "orange"}.get(c, "one") for z, c in enumerate(maps[0, t, today, "both"][:P["nShape"]]) if P["zst"][z] >= 0)[k] for k in ("grey", "one", "dark", "orange"))
     pinned = {("NATIONAL", True): (32458, 783, 59, 0), ("NATIONAL", False): (32168, 1008, 57, 67), ("WH", True): (33160, 129, 11, 0), ("WH", False): (32134, 1166, 0, 0), ("REGIONAL", True): (29492, 3255, 553, 0), ("REGIONAL", False): (27775, 5046, 258, 221), ("ALL", True): (28735, 3943, 622, 0), ("ALL", False): (26877, 6000, 229, 194)}
     assert {k: count(*k) for k in pinned} == pinned and not re.search(r"HATCH|\bhatch\b", pathlib.Path(ENGINE_JS).read_text(encoding="utf-8")), {k: count(*k) for k in pinned}
@@ -1691,55 +1707,92 @@ def test_changes_is_news_view_and_a_choice_pressed_there_stays_there():
     assert plan == {"go": [[g, False] for g in ("mode=today", "mode=plan", "mode=compare", "chg=&by=", "by=", "by=sales&chg=")], "map": [], "hash": "#area=CA&chg=1"}, plan
 
 
-def test_changes_has_every_zip_in_its_new_owners_colour_and_every_edge_of_what_someone_gives_up_in_their_colour():
-    """Worked out here from the page's data and the committed shapes.  By Territory a ZIP has its New owner's colour, orange held by someone of the plan and nobody's in New, dark shared, else white; by Sales it has New's by Sales (sales_maps).  The lines given to the map: every side of a ZIP that
-    one person has today (or several: a line each, in key order) and gives up, to another or to one who has it today too and keeps it, and whose neighbour does not go the same way, in the colour of who gives it up, white where none of the plan has it today, by Sales too, once, with the ZIP on its right; the borders: every side between two New owners.  Only the area's.  Nothing in Current, in New, on All and with a
-    person selected."""
+def held(P, c, ours):
+    """[who of `ours` holds the ZIP in the channel today, at either company] of each ZIP drawn, from the page's data."""
+    return [{k for f in P["firms"] for h in [P["today"][f][c][z]] if h >= 0 for k in P["sets"][h]} & ours if P["zst"][z] >= 0 else set() for z in range(P["nShape"])]
+
+
+def line_of(holds, own, changes):
+    """What a ZIP has a line for, from who holds it today and who has it in New: "overlap", in New and in Changes, when two or more hold it and someone has it in New, whoever of them or a third; in Changes only, else, (who gives it up, None when no one in the plan has it today, who gets it).  ZIPs side by side with the same have one line, round both."""
+    return None if own < 0 else "overlap" if len(holds) > 1 else (*(holds or {None}), own) if changes and holds != {own} else None
+
+
+LINES = """(() => { const of = (id) => shotMaps[0].getSource(id).serialize().data, ints = (f) => f.geometry.coordinates.map((l) => l.flatMap((p) => p.map((v) => Math.round(v * %d))));
+  return {out: of('outlines').features.map((f) => [f.properties.c, ints(f), f.properties.thick, f.properties.i || 0, f.properties.n || 1]), edge: of('borders').geometry ? ints(of('borders')) : []}; })()"""
+
+
+def test_changes_has_every_zip_in_its_new_owners_colour_and_new_and_changes_one_slate_line_round_what_two_hold_today():
+    """Worked out here from the page's data and the committed shapes, seven views, in Changes and in New.  By Territory a ZIP has its New owner's colour, dark shared; with nobody in New orange, in Changes where someone of the plan holds it today, in New where the channel has opportunity there; else white; by Sales both have New's by Sales (sales_maps): no fill is slate.  The lines given to the map, side by side with what
+    is due: each side round the ZIPs that two or more of the plan hold today, at either company, and someone has in New is slate, once, with the ZIP on its right, whoever they are and whoever gets it, a third too: none between two such ZIPs, whatever their people.  In Changes only, each side of a ZIP that one person has today and gives up, whose neighbour does not go the same way, in that
+    one's colour, white where none of the plan has it today.  A zone in one piece is one line, as thick as its own land allows.  Where two people give up a ZIP, which had a line each: the sides round their old blocks are slate, once, or, between two blocks of the zone, not there.  The borders, in both: every side between two New owners.  Only the area's.  By Sales the same lines.  Nothing in Current, on All and with a
+    person selected.  PINNED, drawn: 130 overlap ZIPs of California, National, 61 and 69 by New owner, 22 of each with sales in New, 86 without; 1,136 of NY NJ PA, Regional, two people giving up 70 of them."""
     got = pages()
     if got is None:
         return
     P = page_.page_data(got[1])
     views = [("NATIONAL", "CA", {}, ""), ("NATIONAL", "CA", {}, "&by=sales"), ("REGIONAL", "CA", {"ca": "C"}, ""), ("REGIONAL", "NY NJ PA", {}, ""), ("REGIONAL", "NY NJ PA", {}, "&by=sales"), ("REGIONAL", "NY NJ PA", {"g": "G2"}, ""), ("WH", "TX", {"wh": "compact"}, "")]
-    lines = "--dump=(() => { const of = (id) => shotMaps[0].getSource(id).serialize().data, ints = (f) => f.geometry.coordinates.map((l) => l.flatMap((p) => p.map((v) => Math.round(v * %d)))); return {col: window.planTest.col()[0], out: of('outlines').features.map((f) => [f.properties, ints(f)]), edge: of('borders').geometry ? ints(of('borders')) : []}; })()" % P["q"]
-    bare = ("", "&by=sales", "&mode=today", "&chg=1&sel=R161", "&chg=1&by=sales&sel=R161")
-    seen = page_.in_chromium(got[1], *[s for t, a, c, by in views for s in ("--hash=" + "&".join([f"tab={t}&area={a}&chg=1{by}", *(f"{g}={o}" for g, o in c.items())]), lines)], *[s for h in bare for s in (f"--hash=tab=REGIONAL&area=NY NJ PA{h}", lines)], "--hash=tab=REGIONAL&chg=1", page_.CLICK("#tabs [data-go='tab=ALL']"), lines)
-    owns = node_simple("(() => { const E = makeEngine(P); return %s.map(([c, ci]) => [...E.run({...E.defaults(), ...c}).own[ci]]); })()" % json.dumps([[c, P["channels"].index(t)] for t, _, c, _ in views]), P)
+    both = [(*v, chg) for v in views for chg in ("&chg=1", "")]
+    lines = "--dump=({col: window.planTest.col()[0], ...%s})" % (LINES % P["q"])
+    bare = ("&mode=today", "&mode=today&by=sales", "&sel=R161", "&chg=1&sel=R161", "&chg=1&by=sales&sel=R161")
+    seen = page_.in_chromium(got[1], *[s for t, a, c, by, chg in both for s in ("--hash=" + "&".join([f"tab={t}&area={a}{chg}{by}", *(f"{g}={o}" for g, o in c.items())]), lines)], *[s for h in bare for s in (f"--hash=tab=REGIONAL&area=NY NJ PA{h}", lines)], "--hash=tab=REGIONAL&chg=1", page_.CLICK("#tabs [data-go='tab=ALL']"), lines)
+    owns = node_simple("(() => { const E = makeEngine(P); return %s.map(([c, ci]) => { const r = E.run({...E.defaults(), ...c}); return [[...r.own[ci]], P.zips.map((_, z) => r.usd[ci][z] + r.openNat[ci][z] > 0)]; }); })()" % json.dumps([[c, P["channels"].index(t)] for t, _, c, _ in views]), P)
     shapes, full = pdash.display_shapes.load()["zips"], everybody()
 
     @functools.lru_cache(maxsize=None)
-    def sides(z):                                               # every step (from, to) round a ZIP's shape, the ZIP on its right
+    def sides(z):                                               # every step (from, to) round a ZIP's shape, the ZIP on its right, and which of its pieces of land it is of
         out = []
-        for poly in shapes[P["zips"][z]]:
+        for n, poly in enumerate(shapes[P["zips"][z]]):
             for i, r in enumerate(poly):
                 xy = list(zip(itertools.accumulate(r[::2]), itertools.accumulate(r[1::2])))
                 steps = list(zip(xy, xy[1:] + xy[:1]))
-                out += steps if (sum(a[0] * b[1] - b[0] * a[1] for a, b in steps) < 0) == (i == 0) else [s[::-1] for s in steps]
+                out += [(s, n) for s in (steps if (sum(a[0] * b[1] - b[0] * a[1] for a, b in steps) < 0) == (i == 0) else [s[::-1] for s in steps])]
         return out
     along = lambda flat: zip(p := list(zip(flat[::2], flat[1::2])), p[1:])
-    several = kept = 0
-    for (tab, area, c, by), v, own in zip(views, seen, owns):
-        colour, ours = P["colour"][tab], people(P, c)
+    some = collections.Counter()
+    for (tab, area, c, by, chg), v, (own, some_usd) in zip(both, seen, [o for o in owns for _ in range(2)]):
+        colour, where = P["colour"][tab], (tab, area, c, by, chg)
         inside = lambda z: P["zst"][z] >= 0 and P["states"][P["zst"][z]]["id"] in area.split()
-        holds = [sorted({k for f in P["firms"] for h in [P["today"][f][tab][z]] if h >= 0 for k in P["sets"][h]} & ours) if P["zst"][z] >= 0 else [] for z in range(P["nShape"])]
-        want = sales_colours(P, tab, new=sales_maps(full, c)[2])[:P["nShape"]] if by else [colour[own[z]] if own[z] >= 0 else "#20113E" if own[z] == -3 else "#EC602F" if holds[z] else None for z in range(P["nShape"])]
-        assert v["col"] == want, (tab, area, by, collections.Counter((a, b) for a, b in zip(v["col"], want) if a != b))
+        holds = held(P, tab, people(P, c))
+        want = sales_colours(P, tab, new=sales_maps(full, c)[2])[:P["nShape"]] if by else [colour[own[z]] if own[z] >= 0 else DARK if own[z] == -3 else ORANGE if (holds[z] if chg else P["zst"][z] >= 0 and some_usd[z]) else None for z in range(P["nShape"])]
+        assert v["col"] == want and SLATE not in want, (where, collections.Counter((a, b) for a, b in zip(v["col"], want) if a != b))
         boxes = [s["box"] for s in P["states"] if s["id"] in area.split()]
         beside = {i for i, s in enumerate(P["states"]) if any(s["box"][0] <= b[2] and s["box"][2] >= b[0] and s["box"][1] <= b[3] and s["box"][3] >= b[1] for b in boxes)}       # the area and the states next to it
-        at = {s: z for z in range(P["nShape"]) if P["zst"][z] in beside for s in sides(z)}
-        gives = lambda z: (tuple(k for k in holds[z] if k != own[z]), own[z], own[z] in holds[z]) if z is not None and inside(z) and own[z] >= 0 and holds[z] != [own[z]] else None
-        kept += sum(bool(gives(z) and gives(z)[2]) for z in range(P["nShape"]))
-        edges = {s: [colour[k] for k in gives(z)[0]] or ["#FFFFFF"] for s, z in at.items() if gives(z) and gives(z) != gives(at.get(s[::-1]))}
+        piece = {s: (z, n) for z in range(P["nShape"]) if P["zst"][z] in beside for s, n in sides(z)}
+        at = {s: z for s, (z, _) in piece.items()}
+        key = lambda z: line_of(holds[z], own[z], chg != "") if z is not None and inside(z) else None
+        edges = {s: [SLATE if key(z) == "overlap" else "#FFFFFF" if key(z)[0] is None else colour[key(z)[0]]] for s, z in at.items() if key(z) and key(z) != key(at.get(s[::-1]))}
         drawn = collections.defaultdict(list)
-        for prop, ls in v["out"]:
-            several += prop["n"] > 1
-            assert 0 <= prop["i"] < prop["n"] and prop["thick"] > 0, prop
-            for s in (s for l in ls for s in along(l)):
-                drawn[s].append((prop["i"], prop["c"]))
-        assert len(edges) > 1000 and {s: [c for _, c in sorted(cs)] for s, cs in drawn.items()} == edges, (tab, area, by, len(edges), len(drawn), [(s, edges.get(s), drawn.get(s)) for s in edges.keys() ^ drawn.keys()][:3])
+        for c_, ls, thick, i, n in v["out"]:
+            steps = [s for l in ls for s in along(l)]
+            assert (i, n) == (0, 1) and abs(thick * P["q"] / (sum(b[0] * a[1] - a[0] * b[1] for a, b in steps) / 2 / sum(math.dist(a, b) for a, b in steps)) - 1) < 1e-6, (where, c_, thick, i, n)
+            for s in steps:
+                drawn[s].append(c_)
+        assert (len(edges) > 1000 or not chg) and drawn == edges, (where, len(edges), len(drawn), sum(map(len, drawn.values())), [(s, edges.get(s), drawn.get(s)) for s in edges.keys() | drawn.keys() if edges.get(s) != drawn.get(s)][:3])
+        zone = [z for z in range(P["nShape"]) if key(z) == "overlap"]
+        up = {(z, n): (z, n) for z in zone for _, n in sides(z)}
+        def top(p):
+            while up[p] != p:
+                up[p] = p = up[up[p]]
+            return p
+        for s, p in piece.items():
+            if p in up and piece.get(s[::-1]) in up:
+                up[top(p)] = top(piece[s[::-1]])
+        assert sum(c_ == SLATE for c_, *_ in v["out"]) == len({top(p) for p in up}), (where, "a zone in one piece is one line", len({top(p) for p in up}))
+        before = lambda z: (holds[z] - {own[z]}, own[z], own[z] in holds[z]) if z is not None and inside(z) and own[z] >= 0 and holds[z] != {own[z]} else None       # (the blocks there were: one for each set of people who give ZIPs up and who gets them)
+        for s, z in at.items():
+            other = at.get(s[::-1])
+            if before(z) and len(before(z)[0]) > 1 and before(z) != before(other):
+                seam = key(other) == "overlap"
+                assert drawn.get(s, []) == ([] if seam else [SLATE]), (where, P["zips"][z], s, drawn.get(s))
+                some["between two blocks" if seam else "round what two gave up"] += 1
+        some.update({"zone": len(zone), "two give up": sum(len(before(z)[0]) > 1 for z in zone), "one keeps": sum(before(z)[2] for z in zone), "third": sum(not before(z)[2] for z in zone), "seams": sum(key(z) == key(at.get(s[::-1])) == "overlap" and before(z) != before(at.get(s[::-1])) for s, z in at.items() if z < at.get(s[::-1], -1))})
+        if (c, area) in (({}, "CA"), ({}, "NY NJ PA")):
+            fills = collections.Counter(v["col"][z] for z in zone)
+            assert (len(zone), sum(len(before(z)[0]) > 1 for z in zone)) == {"CA": (130, 0), "NY NJ PA": (1136, 70)}[area] and (area != "CA" or sorted(fills.values()) == ([22, 22, 86] if by else [61, 69]) and fills[GREY] == (86 if by else 0)), (where, len(zone), fills)
         new = lambda z: own[z] if inside(z) else -1
         border = {frozenset(s) for s, z in at.items() if s[::-1] in at and new(z) != new(at[s[::-1]]) and max(new(z), new(at[s[::-1]])) >= 0}
-        assert len(border) > 200 and collections.Counter(frozenset(s) for l in v["edge"] for s in along(l)) == dict.fromkeys(border, 1), (tab, area, by, len(border), len(v["edge"]))
-    assert several > 5 and kept > 1000 and all(v["out"] == [] and v["edge"] == [] for v in seen[len(views):]) and len(seen) == len(views) + len(bare) + 1, [len(v["out"]) for v in seen]
+        assert len(border) > 200 and collections.Counter(frozenset(s) for l in v["edge"] for s in along(l)) == dict.fromkeys(border, 1), (where, len(border), len(v["edge"]))
+    assert min(some.values()) > 100 and len(some) == 7 and some["one keeps"] > 1000 and all(v["out"] == [] and v["edge"] == [] for v in seen[len(both):]) and len(seen) == len(both) + len(bare) + 1, (some, [len(v["out"]) for v in seen])
 
 
 @functools.lru_cache(maxsize=None)
@@ -1764,82 +1817,218 @@ def every_side():
     return corners, a, b, of, np.where(side[order[at]] == other, of[order[at]], -1)
 
 
-def test_every_zip_someone_gives_up_has_an_outline_in_their_colour_or_is_orange_or_dark():
-    """Owner, 2026-12-30: "in california there is an overlap in the current view ... but in the changes view there is [no] outline but the tool tip says wholesaler 1 keeps it, wholesaler 2 no longer has it".  The country, each channel, the suggested choices and every single option: of each ZIP drawn that people of the plan hold today, worked out here from the page's data,
-    those who do not have it in New have an outline in their colours round the block that goes the same way, side for side, whoever gets it, someone new to it or one who holds it today too, or it is orange (no one takes it) or dark (shared).  There is no other line, but the white ones round what none of the plan holds today: so none where only someone who is not in the plan gives a ZIP up,
-    of which there are some, and the hover text of those names nobody.  No outline has the colour of the ZIP it is in.  By Sales the same lines."""
+def side_numbers(lines):
+    """The sides, a * corners + b of every_side(), that the lines (whole coordinates, one after another) go along, in order of number, one as often as it is gone along."""
+    corners, out = every_side()[0], [np.zeros(0, int)]
+    for l in lines:
+        at = (np.array(l[::2]) + 2 ** 30) * 2 ** 32 + np.array(l[1::2]) + 2 ** 30
+        on = np.minimum(np.searchsorted(corners, at), len(corners) - 1)
+        assert (corners[on] == at).all(), "a line that is on no side"
+        out.append(on[:-1] * len(corners) + on[1:])
+    return np.sort(np.concatenate(out))
+
+
+def lines_due(P, tab, holds, own, changes, area=""):
+    """({colour: the sides with a line of it}, those between two New owners, the lower number of the two each) of a view, as side_numbers has them: from who holds each ZIP today and who has it in New (line_of), every_side() and the area (states, "" for the country)."""
+    corners, a, b, of, beside = every_side()
+    n, ways = P["nShape"], {None: 0}
+    inside = [s >= 0 and (not area or P["states"][s]["id"] in area.split()) for s in P["zst"][:n]]
+    key = np.array([ways.setdefault(line_of(holds[z], own[z], changes) if inside[z] else None, len(ways)) for z in range(n)] + [0])       # (the last for -1, the water)
+    new = np.array([max(own[z], -1) if inside[z] else -1 for z in range(n)] + [-1])
+    side, other, line, out = a * len(corners) + b, b * len(corners) + a, (key[of] > 0) & (key[of] != key[beside]), collections.defaultdict(list)
+    for way, k in ways.items():
+        if way:
+            out[SLATE if way == "overlap" else "#FFFFFF" if way[0] is None else P["colour"][tab][way[0]]].append(side[line & (key[of] == k)])
+    return {c: np.sort(np.concatenate(s)) for c, s in out.items() if sum(map(len, s))}, np.unique(np.minimum(side, other)[(beside >= 0) & (new[of] != new[beside])])
+
+
+def same_lines(v, due, where):
+    """What the page gave its map (LINES) is what is due, side for side and no side twice, colour by colour; the borders too."""
+    out = collections.defaultdict(list)
+    for c, ls, *_ in v["out"]:
+        out[c] += ls
+    mine, (want, border), n = {c: side_numbers(ls) for c, ls in out.items()}, due, len(every_side()[0])
+    assert mine.keys() == want.keys() and all(np.array_equal(mine[c], want[c]) for c in want), (where, {c: (len(mine.get(c, ())), len(want.get(c, ()))) for c in mine.keys() | want.keys()})
+    edge = side_numbers(v["edge"])
+    assert np.array_equal(np.sort(np.minimum(edge, edge % n * n + edge // n)), border), (where, "borders", len(edge), len(border))
+
+
+def the_country(changes):
+    """The country, each channel, the suggested choices and every single option, by Territory, and the suggested ones by Sales and, in New, with one company chosen in Current: the lines and the borders on the map are the ones due.  Yields (choices, channel, by, the colours on the page, who holds each ZIP today, who has it in New)."""
+    got = pages()
+    P = page_.page_data(got[1])
+    sets = [{}, *({g["id"]: o["id"]} for g in P["groups"] for o in g["options"] if "off" not in o and o["id"] != g["default"])]
+    views = [(c, t, by) for c in sets for by in ("", *(["&by=sales", *([] if changes else ["&firm=CRBG", "&firm=EQH"])] if not c else [])) for t in P["channels"]]       # (the channel changes each time, so the lines are made again each time)
+    seen = each_in_chromium(got[1], [f"tab={t}{'&chg=1' * changes}{by}" + "".join(f"&{g}={o}" for g, o in c.items()) for c, t, by in views], "() => ({col: window.planTest.col()[0], ...%s})" % (LINES % P["q"]), n=12)
+    owns = node_simple("(() => { const E = makeEngine(P); return %s.map((c) => E.run({...E.defaults(), ...c}).own.map((a) => [...a])); })()" % json.dumps(sets), P)
+    for (c, t, by), v in zip(views, seen, strict=True):
+        own, holds = owns[sets.index(c)][P["channels"].index(t)], held(P, t, people(P, c))
+        same_lines(v, lines_due(P, t, holds, own, changes), (c, t, by))
+        assert all(v["col"][z] in (P["colour"][t][o], *([GREY] if by == "&by=sales" else [])) for z, o in enumerate(own[:P["nShape"]]) if o >= 0), (c, t, by, "a ZIP has its New owner's colour")
+        yield P, c, t, by, v["col"], holds, own
+
+
+def test_every_zip_someone_gives_up_has_an_outline_in_their_colour_slate_where_two_hold_it_or_is_orange_or_dark():
+    """Owner, 2026-12-30: "in california there is an overlap in the current view ... but in the changes view there is [no] outline but the tool tip says wholesaler 1 keeps it, wholesaler 2 no longer has it"; 2027-01-01: "in the new view we give the transfered zips the receivers colors but keep the grey outline to reflect the overlap zone".  Changes, the country, each channel, the suggested choices and every single option: of each ZIP drawn that
+    people of the plan hold today, worked out here from the page's data, those who do not have it in New have an outline round the block that goes the same way, side for side: in their colour when they alone hold it, slate, one line round all such ZIPs side by side, when two or more do, whoever gets it, someone new to it or one who holds it today too; or it is orange (no one takes it) or dark (shared).  There is no other line, but the white ones
+    round what none of the plan holds today: so none where only someone who is not in the plan gives a ZIP up, of which there are some, and the hover text of those names nobody.  No outline has the colour of the ZIP it is in.  By Sales the same lines."""
+    got = pages()
+    if got is None:
+        return
+    kinds, outside, n = collections.Counter(), [], 0
+    for P, c, t, by, col, holds, own in the_country(True):
+        everyone, colour, n = held(P, t, set(range(len(P["keys"])))), P["colour"][t], n + 1
+        for z, (h, all_, o) in enumerate(zip(holds, everyone, own)):
+            who, line = h - {o}, line_of(h, o, True)
+            if line:
+                assert colour[o] not in [SLATE, *(colour[k] for k in who)], (c, t, P["zips"][z], who, o)
+                kinds.update(["slate" if line == "overlap" else "moves" if who else "white", *(["kept"] if o in h else []), *(["two give up"] if len(who) > 1 else []), *(["overlap to a third"] if line == "overlap" and o not in h else [])])
+            elif who:
+                assert by or col[z] == (DARK if o == -3 else ORANGE), (c, t, P["zips"][z], col[z])
+                kinds["dark" if o == -3 else "orange"] += 1
+            elif o in all_ and all_ - {o}:
+                kinds["kept from someone outside"] += 1
+                outside += [z] if (c, t, by) == ({}, "REGIONAL", "") else []
+    tips, = page_.in_chromium(got[1], "--hash=tab=REGIONAL&chg=1", "--dump=%s.map((z) => window.planTest.tip(z))" % json.dumps(outside[::20]))
+    assert n == 36 and min(kinds[k] for k in ("slate", "kept", "moves", "white", "dark", "orange", "kept from someone outside")) > 1000 and min(kinds["two give up"], kinds["overlap to a third"]) > 900 and len(tips) > 20 and all(re.search(r"<b>\S+ keeps it</b>", tip) for tip in tips), (n, kinds, len(tips), tips[:3])
+
+
+def test_in_new_the_only_lines_are_the_slate_ones_round_what_two_or_more_hold_today():
+    """New, the country, each channel, the suggested choices and every single option: a slate line round the ZIPs side by side that two or more of the plan hold today and someone has in New, and the borders of the New territories; no line of who gives a ZIP up and no white one.  What is shared or taken by no one has none.  By Sales the same; and with CRBG or EQH chosen in Current, which the address keeps in New, where the buttons are greyed out: the holders of
+    both companies count, as in the table.  No one's ZIP has the slate fill.  WH, where no two hold a ZIP, has the borders only."""
+    if pages() is None:
+        return
+    kinds, n = collections.Counter(), 0
+    for P, c, t, by, col, holds, own in the_country(False):
+        n += 1
+        assert SLATE not in col, (c, t, by)
+        one = held({**P, "firms": ["EQH"]}, t, people(P, c))     # (with EQH's holders alone most of the zone would not be there)
+        kinds.update({f"{t} overlap": sum(line_of(h, o, False) == "overlap" for h, o in zip(holds, own)), "held by two, one of them at EQH": sum(len(h) > 1 and len(e) < 2 and o >= 0 for h, e, o in zip(holds, one, own)) * (by == "&firm=EQH"), "held by two, no one's in New": sum(len(h) > 1 and o < 0 for h, o in zip(holds, own))})
+    assert n == 42 and not kinds["WH overlap"] and min(v for k, v in kinds.items() if k != "WH overlap") > 1000, (n, kinds)
+
+
+def test_the_lines_on_the_map_are_those_of_the_view_on_screen_whichever_way_it_is_reached():
+    """One page, twenty-odd steps: the View, Colour by, Company, Channel and Area controls, a person from the table and back, a choice and Reset, the browser's Back, and links: after each the lines and the borders on the map are the ones due on the view the address says, worked out as above, none in Current, on All and with a person selected, whatever the map had before.  The holders of both companies count in New whichever company Current had.
+    The lines are not made again where they are the same: Territory and Sales, and the pointer over the map, give the map no new ones."""
+    got = pages()
+    if got is None:
+        return
+    P, click = page_.page_data(got[1]), page_.CLICK
+    view, by, tab = (lambda m: f"--eval=[...document.querySelectorAll('#mode button')].find((b) => b.textContent === '{m}').click()"), (lambda v: f"--eval=[...document.querySelectorAll('#by button')].find((b) => b.textContent === '{v}').click()"), (lambda t: click(f"#tabs [data-go='tab={t}']"))
+    area = lambda v: "--eval=(() => { const s = document.querySelector('#c-area'); s.value = '%s'; s.dispatchEvent(new Event('change', {bubbles: true})); })()" % v
+    east = "#tab=REGIONAL&area=NY NJ PA"
+    steps = [("--hash=" + east[1:], east), (view("Changes"), east + "&chg=1"), (by("Sales"), east + "&chg=1&by=sales"), ("--mouse=400,400", east + "&chg=1&by=sales"), (view("New"), east + "&by=sales"), (by("Territory"), east), ("--mouse=420,420", east), (view("Current"), "#tab=REGIONAL&mode=today&area=NY NJ PA"),
+             (click("#holders [data-go='firm=EQH']"), "#tab=REGIONAL&mode=today&firm=EQH&area=NY NJ PA"), (view("New"), "#tab=REGIONAL&firm=EQH&area=NY NJ PA"), (view("Changes"), "#tab=REGIONAL&firm=EQH&area=NY NJ PA&chg=1"), (tab("ALL"), "#tab=ALL&firm=EQH&area=NY NJ PA"), (tab("REGIONAL"), "#tab=REGIONAL&firm=EQH&area=NY NJ PA"),
+             ("--hash=" + east[1:], east), (click("#cmp tr[data-go='sel=R161'] button"), "#tab=REGIONAL&sel=R161&area=NY NJ PA"), (click(".back"), east), (click("#decide [data-opt=G2]"), east + "&g=G2"), ("--eval=history.back()", east), (click("#decide [data-opt=G2]"), east + "&g=G2"), (view("Changes"), east + "&chg=1&g=G2"), (click("#decide [data-reset]"), east + "&chg=1"),
+             (area("CA"), "#tab=REGIONAL&area=CA&chg=1"), (tab("NATIONAL"), "#area=CA&chg=1"), (view("New"), "#area=CA"), (click(".wholemap"), ""), (tab("WH"), "#tab=WH"), ("--hash=tab=REGIONAL&chg=1&g=G2&area=NY", "#tab=REGIONAL&area=NY&chg=1&g=G2"), ("--hash=mode=today", "#mode=today"), ("--hash=", "")]
+    count = "--eval=(() => { window.given = 0; for (const id of ['outlines', 'borders']) { const s = shotMaps[0].getSource(id), set = s.setData; s.setData = function (...a) { window.given++; return set.apply(this, a); }; } })()"
+    seen = page_.in_chromium(got[1], count, *[s for step, _ in steps for s in (step, "--dump=({hash: decodeURIComponent(location.hash.replaceAll('+', ' ')), given: window.given, ...%s})" % (LINES % P["q"]))])
+    assert [v["hash"] for v in seen] == [h for _, h in steps], [(v["hash"], h) for v, (_, h) in zip(seen, steps) if v["hash"] != h]
+    asked = [dict(x.split("=") for x in h[1:].split("&") if x) for _, h in steps]
+    choices = [{g["id"]: q[g["id"]] for g in P["groups"] if g["id"] in q} for q in asked]
+    owns = node_simple("(() => { const E = makeEngine(P); return %s.map((c) => E.run({...E.defaults(), ...c}).own.map((a) => [...a])); })()" % json.dumps(choices), P)
+    kinds = collections.Counter()
+    for i, (v, q, c, own) in enumerate(zip(seen, asked, choices, owns)):
+        t = q.get("tab", "NATIONAL")
+        none = "sel" in q or t == "ALL" or q.get("mode") == "today"
+        due = ({}, np.zeros(0, int)) if none else lines_due(P, t, held(P, t, people(P, c)), own[P["channels"].index(t)], "chg" in q, q.get("area", ""))
+        same_lines(v, due, (i, steps[i][1]))
+        kinds["none" if none else "changes" if "chg" in q else "new"] += 1
+        if i and {k: x for k, x in q.items() if k != "by"} == {k: x for k, x in asked[i - 1].items() if k != "by"}:
+            assert v["given"] == seen[i - 1]["given"], (steps[i], "the same lines are given to the map again")
+            kinds["the same lines"] += 1
+    assert kinds == {"new": 15, "changes": 9, "none": 5, "the same lines": 4}, kinds
+
+
+def test_an_outline_is_drawn_inside_its_block_and_one_slate_line_where_two_people_had_one_each():
+    """The picture itself, close up, at the middle of a long straight side of each kind, with no other line within 14 px, chosen here from the page's data and the shapes: California, National, and NY NJ PA, Regional, as suggested and with g=G2, in Changes and in New, by Territory and by Sales.  Over the side, 2 to 10 px on either hand, into the block and out of it, each pixel is the line's colour, 1 to 6 px in, or else the ZIP's own: what one person gives up has that one's line, what no one has today a white one, both in Changes only.
+    What two or more hold today is slate, in New too: where one of them keeps it, and where two gave it up, whose lines were side by side, the first's 2.5 px in and the second's 6: both depths are in the one slate line now, which ends at 6.  Where the next block is one person's, its line is beside the slate one, each in its own block.  Between two blocks of one zone, one of them with two lines before, there is nothing with one New owner, and with two the dark border alone: no slate on either hand.  State names and labels are taken off, or a word could be over the place."""
     got = pages()
     if got is None:
         return
     P = page_.page_data(got[1])
-    CH, n = P["channels"], P["nShape"]
-    sets = [{}, *({g["id"]: o["id"]} for g in P["groups"] for o in g["options"] if "off" not in o and o["id"] != g["default"])]
-    views = [(c, t, by) for c in sets for t in CH for by in ("", *(["&by=sales"] if not c else []))]
-    look = """() => { const now = shotMaps[0].getSource('outlines').serialize().data.features; return {col: window.planTest.col()[0], out: now.map((f) => [f.properties.i, f.properties.c, f.geometry.coordinates.map((l) => l.flatMap((p) => p.map((v) => Math.round(v * %d))))])}; }""" % P["q"]
-    seen = each_in_chromium(got[1], [f"tab={t}&chg=1{by}" + "".join(f"&{g}={o}" for g, o in c.items()) for c, t, by in views], look, n=12)
-    owns = node_simple("(() => { const E = makeEngine(P); return %s.map((c) => E.run({...E.defaults(), ...c}).own.map((a) => [...a])); })()" % json.dumps(sets), P)
     corners, a, b, of, beside = every_side()
-    holders = {c: [{k for f in P["firms"] for h in [P["today"][f][c][z]] if h >= 0 for k in P["sets"][h]} if P["zst"][z] >= 0 else set() for z in range(n)] for c in CH}
-    kinds = collections.Counter()
-    outside = []
-    for (c, t, by), v in zip(views, seen):
-        own, ours, colour = owns[sets.index(c)][CH.index(t)], people(P, c), P["colour"][t]
-        key, ways = np.zeros(n + 1, int), {}                     # (the last for -1, the water)
-        for z in range(n):
-            who, o = tuple(sorted(k for k in holders[t][z] & ours if k != own[z])), own[z]
-            if o >= 0 and (who or o not in holders[t][z]):
-                key[z] = ways.setdefault((who, o, o in holders[t][z]), len(ways) + 1)
-                assert colour[o] not in [colour[k] for k in who], (c, t, P["zips"][z], who, o)
-                kinds["kept" if o in holders[t][z] else "moves" if who else "white"] += 1
-            elif who and not by:
-                assert v["col"][z] == (DARK if o == -3 else ORANGE), (c, t, P["zips"][z], v["col"][z])
-                kinds["dark" if o == -3 else "orange"] += 1
-            elif o in holders[t][z] and holders[t][z] - {o}:
-                kinds["kept from someone outside"] += 1
-                outside += [z] if (c, t) == ({}, "REGIONAL") else []
-        line = (key[of] > 0) & (key[of] != key[beside])
-        want = {(i, x): np.zeros(0, int) for i in range(3) for x in set(colour)}
-        for (who, _, _), k in ways.items():
-            sides = (a * len(corners) + b)[line & (key[of] == k)]
-            for i, x in enumerate([colour[k] for k in who] or ["#FFFFFF"]):
-                want[i, x] = np.concatenate([want.get((i, x), sides[:0]), sides])
-        mine = collections.defaultdict(list)
-        for i, x, lines in v["out"]:
-            for l in lines:
-                at = (np.array(l[::2]) + 2 ** 30) * 2 ** 32 + np.array(l[1::2]) + 2 ** 30
-                on = np.minimum(np.searchsorted(corners, at), len(corners) - 1)
-                assert (corners[on] == at).all(), (c, t, "a line that is on no side")
-                mine[i, x].append(on[:-1] * len(corners) + on[1:])
-        for k in want.keys() | mine.keys():
-            assert np.array_equal(np.sort(np.concatenate(mine.get(k) or [np.zeros(0, int)])), np.sort(want.get(k, np.zeros(0, int)))), (c, t, by, k, len(want.get(k, ())), sum(map(len, mine.get(k, []))))
-    tips, = page_.in_chromium(got[1], "--hash=tab=REGIONAL&chg=1", "--dump=%s.map((z) => window.planTest.tip(z))" % json.dumps(outside[::20]))
-    assert len(views) == 36 and min(kinds[k] for k in ("kept", "moves", "white", "dark", "orange", "kept from someone outside")) > 1000 and len(tips) > 20 and all(re.search(r"<b>\S+ keeps it</b>", tip) for tip in tips), (len(views), kinds, len(tips), tips[:3])
+    n, rgb = P["nShape"], lambda c: tuple(bytes.fromhex((c or "#FFFFFF")[1:]))
+    lon, lat = ((v - 2 ** 30) / P["q"] for v in (corners >> 32, corners & 0xFFFFFFFF))
+    size = 512 * 2 ** 13                                        # the world's width at the closest zoom, 13, px
+    px = np.stack([(lon + 180) / 360 * size, (1 - np.arcsinh(np.tan(np.radians(lat))) / np.pi) / 2 * size], axis=1)
+    depths, kinds = [s * d for d in (2.5, 3.5, 4.5, 6, 8, 10) for s in (1, -1)], collections.Counter()
+    for tab, area, c in (("NATIONAL", "CA", {}), ("REGIONAL", "NY NJ PA", {}), ("REGIONAL", "NY NJ PA", {"g": "G2"})):
+        own = node_simple("(() => { const E = makeEngine(P); return [...E.run({...E.defaults(), ...%s}).own[%d]]; })()" % (json.dumps(c), P["channels"].index(tab)), P)
+        holds, colour, full = held(P, tab, people(P, c)), P["colour"][tab], sales_maps(everybody(), c)[2]
+        inside = [P["zst"][z] >= 0 and P["states"][P["zst"][z]]["id"] in area.split() for z in range(n)]
+        line = {chg: [line_of(holds[z], own[z], chg) if inside[z] else None for z in range(n)] for chg in (True, False)}
+        gives = [holds[z] - {own[z]} for z in range(n)]
+        in_ = np.flatnonzero(np.array([*inside, False])[of])
+        z, w = of[in_], beside[in_]
+        busy = np.array([y < 0 or P["zst"][x] != P["zst"][y] or line[True][x] != line[True][y] or own[x] != own[y] for x, y in zip(z, w)])
+        p, q = px[a[in_]], px[b[in_]]
+        long_ = np.hypot(*(q - p).T)
+        P0, D = p[busy], (q - p)[busy]
+        def alone(i):                                           # nothing but the side itself within 14 px of its middle
+            mid = (p[i] + q[i]) / 2
+            s = np.clip(((mid - P0) * D).sum(axis=1) / np.maximum((D ** 2).sum(axis=1), 1e-9), 0, 1)
+            return not (np.hypot(*(P0 + s[:, None] * D - mid).T) < 14)[~np.isin(np.flatnonzero(busy), np.flatnonzero((np.minimum(a[in_], b[in_]) == min(a[in_[i]], b[in_[i]])) & (np.maximum(a[in_], b[in_]) == max(a[in_[i]], b[in_[i]]))))].any()
+        def kind_of(x, y):                                      # of the side of x where y is beside it; two: two people give x up
+            (one, other), two = (line[True][x], line[True][y] if y >= 0 else None), len(gives[x]) > 1
+            if y < 0 or P["zst"][x] != P["zst"][y] or not one:
+                return None
+            if one == other == "overlap":
+                return "between two blocks, two New owners" if own[x] != own[y] else "between what two gave up and another block" if two and gives[x] != gives[y] else None
+            return None if own[x] != own[y] else "what two gave up" if two else None if other else "one keeps" if one == "overlap" else "no one has it today" if one[0] is None else "one gives it up"
+        kind = [kind_of(x, y) for x, y in zip(z, w)]
+        picked = {}
+        for i in np.argsort(-long_):
+            if long_[i] < 30:
+                break
+            if kind[i] and kind[i] not in picked and alone(i):
+                picked[kind[i]] = i
+        ends = [[[float(lon[c]), float(lat[c])] for c in (a[in_[i]], b[in_[i]])] for i in picked.values()]
+        read = """--dump=(async () => { const m = shotMaps[0], out = []; for (const id of ['labels', 'plab', 'plead', 'plead-case']) m.setLayoutProperty(id, 'visibility', 'none');
+          for (const [a, b] of %s) { m.jumpTo({center: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], zoom: 13}); await new Promise((r) => m.once('idle', r));
+            out.push(await new Promise((r) => { m.once('render', () => { const from = m.getCanvas(), c = Object.assign(document.createElement('canvas'), {width: from.width, height: from.height}), g = c.getContext('2d'), [p, q] = [a, b].map((x) => m.project(x)), l = Math.hypot(q.x - p.x, q.y - p.y); g.drawImage(from, 0, 0);
+              r(%s.map((d) => [...g.getImageData(Math.floor((p.x + q.x) / 2 - d * (q.y - p.y) / l), Math.floor((p.y + q.y) / 2 + d * (q.x - p.x) / l), 1, 1).data.slice(0, 3)])); }); m.triggerRepaint(); })); }
+          return out; })()""" % (json.dumps(ends), json.dumps(depths))
+        modes = [(chg, by) for chg in (True, False) for by in ("", "&by=sales")]
+        seen = page_.in_chromium(got[1], *[s for chg, by in modes for s in ("--hash=" + "&".join([f"tab={tab}&area={area}{'&chg=1' * chg}{by}", *(f"{g}={o}" for g, o in c.items())]), read)], size="1366x950")
+        for (chg, by), shots in zip(modes, seen):
+            fills = sales_colours(P, tab, new=full) if by else [colour[o] if o >= 0 else None for o in own]
+            for (what, i), shot in zip(picked.items(), shots, strict=True):
+                for d, got_ in zip(depths, shot):
+                    x, y = (z[i], w[i]) if d > 0 else (w[i], z[i])       # (down the screen is +y: to the right of the side is into the block)
+                    key, fill = line[chg][x], rgb(fills[x])
+                    ink = rgb(SLATE if key == "overlap" else "#FFFFFF" if key[0] is None else colour[key[0]]) if key and key != line[chg][y] else fill
+                    near = lambda c: max(abs(m - k) for m, k in zip(got_, c)) < 12
+                    if abs(d) == 2.5 and own[x] != own[y]:
+                        continue                                # (the white beside a border)
+                    assert near(ink) if abs(d) < 5 else near(fill) if abs(d) > 7 else all(min(s) - 12 < v < max(s) + 12 for v, *s in zip(got_, ink, fill)), (tab, chg, by, what, P["zips"][x], d, got_, ink, fill)
+                kinds[what, chg, by] += 1
+    assert {k for k, *_ in kinds} == {"one gives it up", "no one has it today", "one keeps", "what two gave up", "between what two gave up and another block", "between two blocks, two New owners"}, kinds
 
 
-def test_an_outline_is_drawn_inside_its_block_and_two_peoples_side_by_side():
-    """The picture itself, close up, at the middle of a long straight side: 3.5 px in, the colour of the one who has the ZIP today, 3.5 px out the New owner's (the neighbour is kept, so there is no border); of a block two people have, the first's 2.5 px in and the second's 6 px in."""
+def test_the_first_key_of_new_and_changes_is_the_slate_line_and_no_other_view_has_it():
+    """The key "Overlap today" is the first, after the words that say which channel the map is of, in New and in Changes, by Territory and by Sales, on each channel, WH too, where no two hold a ZIP: an edged swatch, a sample of the line, its edge slate, and the only slate one.  Current by Territory has the slate fill's, "Held by two or more"; by Sales two or more who sold there are dark, as shared is in New.  There is no key with slate on All and with a person selected.
+    Changes has one key for what someone gives up, "Outlined moves:", and the white one."""
     got = pages()
     if got is None:
         return
-    from PIL import Image
-    node, shot = page_.chromium()
-    pick = """--dump=(() => { const fs = shotMaps[0].getSource('outlines').serialize().data.features, long = (n) => fs.filter((f) => f.properties.n === n && f.properties.i === 0 && f.properties.thick > 0.006 && f.properties.c !== '#FFFFFF').flatMap((f) => f.geometry.coordinates.flatMap((l) => l.slice(1).map((q, i) => [Math.hypot(q[0] - l[i][0], q[1] - l[i][1]), l[i], q, fs.filter((g) => g.geometry.coordinates[0][0] === f.geometry.coordinates[0][0]).map((g) => g.properties.c)]))).sort((a, b) => b[0] - a[0]);
-      const edge = new Set(shotMaps[0].getSource('borders').serialize().data.geometry.coordinates.flatMap((l) => l.map(String))), out = new Map(); for (const f of fs) if (f.properties.i === 0) for (const l of f.geometry.coordinates) for (const p of l) out.set(String(p), (out.get(String(p)) || new Set()).add(f));
-      return long(%d).filter(([, a, b]) => %s).slice(0, 1).map(([, a, b, cs]) => [a, b, cs])[0]; })()"""
-    alone = "!edge.has(String(a)) && !edge.has(String(b)) && out.get(String(a)).size === 1 && out.get(String(b)).size === 1"
-    for view, n, ok, depths in (("area=CA", 1, alone, (3.5,)), ("tab=REGIONAL&area=NY NJ PA", 2, "true", (2.5, 6))):
-        (a, b, cs), = page_.in_chromium(got[1], f"--hash={view}&chg=1", pick % (n, ok))
-        mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
-        with tempfile.TemporaryDirectory() as tmp:
-            png = os.path.join(tmp, "map.png")
-            r = subprocess.run([node, shot, f"{got[1]}#{view}&chg=1", png, "--size=1366x950", f"--eval=void shotMaps[0].jumpTo({{center: {mid}, zoom: 11}})", f"--dump=[{a}, {b}, {mid}].map((p) => window.planTest.at(p))"], capture_output=True, text=True, timeout=300)
-            assert r.returncode == 0, r.stdout + r.stderr
-            (x0, y0), (x1, y1), (x, y) = json.loads(next(line[6:] for line in r.stdout.splitlines() if line.startswith("dump: ")))
-            img, size = Image.open(png).convert("RGB"), ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
-            at = lambda deep: "#%02X%02X%02X" % img.getpixel((round(x - deep * (y1 - y0) / size), round(y + deep * (x1 - x0) / size)))       # (down the screen is +y: to the right of the side is into the block)
-        near = lambda one, two: all(abs(int(one[i:i + 2], 16) - int(two[i:i + 2], 16)) < 12 for i in (1, 3, 5))
-        assert size > 20 and len(cs) == n and all(near(at(d), c) for d, c in zip(depths, cs)), (view, size, cs, [at(d) for d in depths])
-        assert n > 1 or not near(at(-3.5), cs[0]) and near(at(-3.5), at(9)), (at(-3.5), at(9), cs)
+    look = """() => [...document.querySelectorAll('#legend > span:not(.end)')].map((e) => { const s = e.querySelector('.sw'), c = s && getComputedStyle(s); return [e.textContent, e.className, !s ? '' : s.classList.contains('edged') ? 'line ' + c.borderTopColor : c.backgroundImage === 'none' ? 'fill ' + c.backgroundColor : 'hues']; })"""
+    tabs = ("NATIONAL", "WH", "REGIONAL")
+    views = [(t, m + by + more) for t in tabs for m in ("mode=plan", "chg=1") for by in ("", "&by=sales") for more in ("", "&area=CA&ca=Bprime")]
+    other = [(t, "mode=today" + by) for t in tabs for by in ("", "&by=sales")] + [("ALL", h) for h in ("mode=plan", "mode=today", "mode=plan&by=sales", "mode=today&by=sales")] + [("REGIONAL", f"{h}&sel=R161") for h in ("mode=plan", "mode=today", "chg=1", "chg=1&by=sales")]       # (the last four with no colour mode lit)
+    line, fill, scoped, both = f"line {RGB(SLATE)}", f"fill {RGB(SLATE)}", 0, 0
+    seen = each_in_chromium(got[1], [f"tab={t}&{h}" for t, h in (views + other)[:-4]], look) + page_.in_chromium(got[1], *[s for t, h in other[-4:] for s in (f"--hash=tab={t}&{h}", f"--dump=({look})()")])
+    for (t, h), keys in zip(views, seen):
+        scope = keys.pop(0) if keys[0][1] == "scope" else None
+        scoped += scope is not None
+        assert keys[0] == [OVERLAP, "key", line] and not [k for k in keys[1:] if RGB(SLATE) in k[2] or "verlap" in k[0]], (t, h, scope, keys)
+        outlined = [k[0] for k in keys[1:] if k[2].startswith("line")]
+        assert outlined == [] if "chg" not in h else [w.split(":")[0] for w in outlined] in (["Outlined moves", "White outline"], ["White outline"]), (t, h, outlined)
+        both += len(outlined) == 2
+    for (t, h), keys in zip(other, seen[len(views):]):
+        assert [k for k in keys if RGB(SLATE) in k[2]] == ([["Held by two or more", "key", fill]] if h == "mode=today" and t != "ALL" else []) and not [k for k in keys if "verlap" in k[0]], (t, h, keys)
+        assert t == "ALL" or h != "mode=today&by=sales" or [k[2] for k in keys if k[0].startswith("Two or more sold")] == [f"fill {RGB(DARK)}"], (t, h, keys)
+    assert scoped > 3 and both > 5, (scoped, both)               # a team someone joins: the channel's words come first
 
 
 def test_the_line_and_the_list_under_the_table_in_changes_by_hand():
@@ -1933,8 +2122,8 @@ def test_the_line_and_the_list_under_the_table_in_changes_by_hand():
 
 
 def test_the_legend_the_line_and_the_list_of_changes_agree_with_the_tables_total_and_with_each_other():
-    """On the page, for the suggested choices and every single option, on each channel, the country, California and NY NJ PA, by Territory and by Sales, all from the text on screen.  The legend: Kept is the Total's Kept, and the ZIPs of Kept, of Outline to someone else and of White outline are the Total's New; Outline's two parts, White outline and Lost, no one takes it are the list's rows from
-    someone to someone, to one who keeps it, from no one and to no one: the ZIPs, and the $ within the rows' rounding.  The ZIPs of Outline to another holder are Kept's too, and their $, today's, are not in the Total's Gained but in its Lost: to the cent the line's "where two or more hold it today and one keeps it", but where two people give up one ZIP or one of them has no place in the table.  By Sales the $ only, where there are any: Outline's two and White outline are what the rows as shown add up to, to the cent, Kept the Total's, and what is gained in ZIPs they keep, but for what a co-holder of the plan hands over, has what rounding leaves, 0.02 at most, so that the five add up to the Total's New as shown; with nothing gained there they can be 0.01 off it.  With ca=C, California, Regional, the one row of Outline to someone else is $22.09MM in both.  The line's Lost is the Total's Lost, its parts add up to it as shown, what those who join the team lose in the channel they leave being one of its own; and it names who has a place in the list and none in the table, and the team they are on; then the list says whose channel it is.  Where people keep ZIPs that have more $ in New than today, and only there, it has the Total's Gained too, in two parts that add up to it as shown: those $, worked out here from the engine's, and the $ of the ZIPs taken over, the list's.  By Sales it has the Total's Gained wherever there is one, in up to four parts, by from whom, that add up to it as shown; the list's are the Gained but for what comes to people in ZIPs they keep, worked out here from the engine's.  The list is closed, biggest first.
+    """On the page, for the suggested choices and every single option, on each channel, the country, California and NY NJ PA, by Territory and by Sales, all from the text on screen.  The legend: first what a slate line is, then Kept is the Total's Kept, and the ZIPs of Kept, of Outlined moves to someone else and of White outline are the Total's New; the two parts of Outlined moves, White outline and Lost, no one takes it are the list's rows from
+    someone to someone, to one who keeps it, from no one and to no one: the ZIPs, and the $ within the rows' rounding.  The ZIPs of Outlined moves to another holder are Kept's too, and their $, today's, are not in the Total's Gained but in its Lost: to the cent the line's "where two or more hold it today and one keeps it", but where two people give up one ZIP or one of them has no place in the table.  By Sales the $ only, where there are any: the two of Outlined moves and White outline are what the rows as shown add up to, to the cent, Kept the Total's, and what is gained in ZIPs they keep, but for what a co-holder of the plan hands over, has what rounding leaves, 0.02 at most; what is left over would be a part of its own, "rounding", 0.02 at most (test_some_cents_... has one): every amount on the legend, that one too, adds up to the Total's New as shown, in every view and to the cent.  With ca=C, California, Regional, the one row of Outlined moves to someone else is $22.09MM in both.  The line's Lost is the Total's Lost, its parts add up to it as shown, what those who join the team lose in the channel they leave being one of its own; and it names who has a place in the list and none in the table, and the team they are on; then the list says whose channel it is.  Where people keep ZIPs that have more $ in New than today, and only there, it has the Total's Gained too, in two parts that add up to it as shown: those $, worked out here from the engine's, and the $ of the ZIPs taken over, the list's.  By Sales it has the Total's Gained wherever there is one, in up to four parts, by from whom, that add up to it as shown; the list's are the Gained but for what comes to people in ZIPs they keep, worked out here from the engine's.  The list is closed, biggest first.
     REVIEW 3 (2026-12-30): by Territory, where the $ of the rows that say "keeps it" as shown are not what the legend says of them (California, National: $236.88MM and $149.95MM, $386.84MM), and only there, a line between the list's head and its table, in sight once it is open, has the three: the rows', the rounding and the legend's, to the cent, which is the Lost's where both are of the same people.  It is no row and not in the count; by Sales, where the rows are the legend's, there is none.
     A class with no ZIP is not in the legend; one with none drawn says so, and the ZIPs not drawn are counted from the page's data."""
     got = pages()
@@ -1953,14 +2142,15 @@ def test_the_legend_the_line_and_the_list_of_changes_agree_with_the_tables_total
       return %s.map(([t, a, c]) => { const now = E.run({...E.defaults(), ...c}), ci = P.channels.indexOf(t), {type: s, from} = S.changes(now, base, ci, a ? (z) => P.zst[z] >= 0 && a.split(' ').includes(P.states[P.zst[z]].id) : null), n = {}, still = Object.values(S.changes(now, base, ci, (z) => s.get(z) === 'kept').ownGain).reduce((x, y) => x + y, 0); let more = 0;
         for (const [z, t] of s) { for (const x of [t, ...(t === 'kept' && from.get(z).length ? ['over'] : [])]) (n[x] ||= [0, 0])[z < P.nShape ? 0 : 1]++; if (t === 'kept') more += Math.max(0, now.usd[ci][z] - base.usd[ci][z] - base.openNat[ci][z]); } return [n, more, still]; }); })()""" % json.dumps([v[1:] for v in views]), P)
     num = lambda s: (-1 if "(" in s else 1) * round(float(re.sub(r"[^\d.]", "", s)) * 100) if re.search(r"\d", s) else 0       # "$(1,234.50)" in whole cents of $MM; "–" is none
-    kinds = {"Kept": "kept", "Outline: who gives it up": "move", "White outline: gained, no one in the plan has it today": "gain", "Lost, no one takes it": "lost", "Shared, not yet split": "shared"}
+    kinds = {"Kept": "kept", "Outlined moves": "move", "White outline: gained, no one in the plan has it today": "gain", "Lost, no one takes it": "lost", "Shared, not yet split": "shared"}
     parts_, came_, away, none_drawn, n_c, from_channel, tied, noted = set(), set(), 0, 0, 0, collections.Counter(), collections.Counter(), collections.Counter()
     for (h, tab, a, c), two, (n, more, still) in zip(views, seen, types):
         switch, word = any(tab in cs for old_new in switch_of(P, c, a).values() for cs in old_new), dict(WH="WH").get(tab, tab.title())
         for sales, v in enumerate(two):
             rows, total, names = v["rows"], v["total"], set(v["names"])
+            assert v["keys"].pop(0) == OVERLAP not in v["keys"], (h, sales, v["keys"])
             keys = {k: (w[len(a):], a) for w in v["keys"] for a, k in kinds.items() if w.startswith(a)}
-            keys.update({"over" if "to another holder" in x else "move": (": " + x, "Outline") for w in [keys.pop("move", None)] if w for x in w[0][2:].split("; ")})       # (its two parts)
+            keys.update({"over" if "to another holder" in x else "move": (": " + x, "Outlined moves") for w in [keys.pop("move", None)] if w for x in w[0][2:].split("; ")})       # (its two parts)
             keeps = [r for r in rows if r[2].endswith(" (keeps it)")]
             of = {"over": keeps, "move": [r for r in rows if r[1] != "No one in the plan" and r[2] != "No one" and r not in keeps], "gain": [r for r in rows if r[1] == "No one in the plan"], "lost": [r for r in rows if r[2] == "No one"]}
             col, col_lost, usd = (5 if sales else 4), total[12 if sales else 6], {k: num(m[0]) for k, (w, _) in keys.items() for m in [re.findall(r"\$\(?[\d,.]+\)?(?=MM)", w.split(", and ")[0] if sales else w)] if m}
@@ -1976,7 +2166,7 @@ def test_the_legend_the_line_and_the_list_of_changes_agree_with_the_tables_total
                 assert "gain" not in keys or keys["gain"][1].startswith("White outline"), keys
             else:
                 more_ = sum(num(m) for m in re.findall(r"and (\S+)MM gained in ZIPs they keep", keys.get("kept", ("", ""))[0]))
-                assert v["keys"][-1] == "No sales in New" and {"move", "gain", "over"} & set(n) == {"move", "gain", "over"} & set(keys) and abs(sum(usd.values()) + more_ - num(total[13])) <= (more_ == 0) and abs(more_ + usd.get("over", 0) - round(still / 1e4)) <= 2 and "$0.00" not in "".join(v["keys"]), (h, v["keys"], total, still)
+                assert v["keys"][-1] == "No sales in New" and {"move", "gain", "over"} & set(n) == {"move", "gain", "over"} & set(keys) and all_cents(v["keys"]) == num(total[13]) and abs(more_ + usd.get("over", 0) - round(still / 1e4)) <= 2 and "$0.00" not in "".join(v["keys"]), (h, v["keys"], total, still)
                 assert all(usd.get(k, 0) == sum(num(r[5]) for r in of[k]) for k in ("move", "gain", "over")) and (h != "tab=REGIONAL&chg=1&area=CA&ca=C" or usd["move"] == num(of["move"][0][5]) == 2209), (h, usd, of)
                 n_c += h == "tab=REGIONAL&chg=1&area=CA&ca=C"
             assert all((w.endswith("(none on the map)")) == (n[k][0] == 0) for k, (w, _) in keys.items() if not sales or k in ("kept", "move", "gain", "over")), (h, sales, keys, n)
@@ -2064,7 +2254,7 @@ def test_the_hover_text_of_changes_has_who_has_the_zip_and_who_gets_it_in_one_bo
     z = P["zips"].index("07728")
     nj = page_.in_chromium(path, *[s for v in ("&chg=1&by=sales", "&by=sales") for s in (hash_({"n": "N0"}, "NATIONAL", v), f"--dump=[window.planTest.tip({z}), window.planTest.col()[0][{z}]]")])
     assert round(goes[2]["NATIONAL"][z]["REGIONAL"][1][P["keys"].index("R95")][0], 2) == 3896665.10 and "<b>Qr95z loses it, no one in National takes it</b>" in nj[0][0] and all(col == GREY and tip.endswith("<p>2025 National sales here: Qr95z $3.9MM, Qr68z $0.2MM (not in their Current), Qr100z $19K (not in their Current)</p><p>In New: Regional, Qr161z</p>") for tip, col in nj), nj
-    there = "--dump=({hash: location.hash, own: ['#why-lost', '#moves'].filter((s) => document.querySelector(s)).length, open: document.querySelector('#moves')?.open, words: ['Outline:', 'White outline', 'Lost, no one takes it', 'The colour is'].filter((w) => document.body.innerText.includes(w)).length, tip: window.planTest.tip(%d)})" % picked[0][0][0]
+    there = "--dump=({hash: location.hash, own: ['#why-lost', '#moves'].filter((s) => document.querySelector(s)).length, open: document.querySelector('#moves')?.open, words: ['Outlined moves:', 'White outline', 'Lost, no one takes it', 'The colour is'].filter((w) => document.body.innerText.includes(w)).length, tip: window.planTest.tip(%d)})" % picked[0][0][0]
     out = page_.in_chromium(path, *[s for v in ("mode=today", "", "by=sales", "chg=1&sel=R47", "tab=ALL&chg=1") for s in (f"--hash={v}", there)], "--hash=chg=1&area=CA", there, page_.CLICK("#moves summary"), page_.CLICK("#decide [data-opt=C]"), there, page_.CLICK("#moves tbody tr[data-go] button"), there)
     assert all((v["own"], v["words"]) == (0, 0) and "keeps it" not in v["tip"] and "→" not in v["tip"] for v in out[:5]), out[:5]
     changes, pressed, person = out[5:]
@@ -2100,7 +2290,8 @@ def test_the_hover_text_has_all_the_sales_that_leave_the_tab_for_another_channel
 def test_some_cents_and_a_return_of_half_a_cent_of_a_million_are_said_the_same_everywhere():
     """The page with these sales only.  REVIEW (2026-12-30): a -$5,000 return of who holds 90010 today, ca=C, California, Regional, Changes: $(0.01) in All moves and in the table, and in the legend too, which had nothing.  Current's legend, WH: of a -$5,000 return of someone who does not hold the ZIP all is "not in the table".
     Current's legend, Regional, Texas: of a person's $4,999.94 in a ZIP they hold and $5,000 in one they do not, $0.01MM in all, the $5,000, $0.01MM, is "not in the table (in ZIPs they do not hold)"; the table's Current is $0.00.
-    National, California: a transfer's label with $0.41 of sales, or a return of as much, is "under $1 sales", not $0; with none "no sales"."""
+    National, California: a transfer's label with $0.41 of sales, or a return of as much, is "under $1 sales", not $0; with none "no sales".
+    National, NY NJ PA, Changes: of a ZIP two hold, the one who keeps it sold $5,000 there and the other, who gives it up, $5,000: $0.01MM each, and $0.01MM in the table's New, so the legend says $(0.01)MM of rounding, and all of its $ add up to that New to the cent."""
     got = pages()
     if got is None:
         return
@@ -2114,7 +2305,10 @@ def test_some_cents_and_a_return_of_half_a_cent_of_a_million_are_said_the_same_e
     apart = next(x for x in range(P["nShape"]) if P["zst"][x] >= 0 and holds("WH", x) and wh not in holds("WH", x))
     texas = [x for x in range(P["nShape"]) if P["zst"][x] >= 0 and P["states"][P["zst"][x]]["id"] == "TX" and holds("REGIONAL", x)]
     seller, has, not_ = next((k, a, b) for a in texas for k in sorted(holds("REGIONAL", a) & people(P)) if ("REGIONAL", k) in roles_of(P) for b in texas if k not in holds("REGIONAL", b))
-    rows = [(holder, z, FI, -5000), (wh, apart, WHS, -5000), (seller, has, FI, 4999.94), (seller, not_, FI, 5000), *((p["from"][0], p["zs"][0], CHASE, v) for p, v in zip(pairs, (0.41, -0.41)))]
+    own = node_simple("(() => { const E = makeEngine(P); return [...E.run(E.defaults()).own[0]]; })()", P)
+    two = next(x for x in range(P["nShape"]) if P["zst"][x] >= 0 and P["states"][P["zst"][x]]["id"] in ("NY", "NJ", "PA") and own[x] in holds("NATIONAL", x) and len(holds("NATIONAL", x) & people(P)) == len(holds("NATIONAL", x)) == 2)
+    other, = holds("NATIONAL", two) - {own[two]}
+    rows = [(holder, z, FI, -5000), (wh, apart, WHS, -5000), (own[two], two, CHASE, 5000), (other, two, CHASE, 5000), (seller, has, FI, 4999.94), (seller, not_, FI, 5000), *((p["from"][0], p["zs"][0], CHASE, v) for p, v in zip(pairs, (0.41, -0.41)))]
     u = [[0] * len(P["zips"]) for _ in P["dists"]]
     for _, x, d, v in rows:
         u[d][x] += v
@@ -2125,11 +2319,12 @@ def test_some_cents_and_a_return_of_half_a_cent_of_a_million_are_said_the_same_e
             g.write(before + json.dumps({**P, "sales": dict(zip("kzdv", map(list, zip(*rows)))), "handed": {c: [] for c in "czdv"}, "zsal": {**P["zsal"], "u": u}}) + after)
         look = """--dump=({keys: [...document.querySelectorAll('#legend .key, #own-note')].map((e) => e.textContent), rows: [...document.querySelectorAll('#moves tbody tr')].map((r) => r.cells[4].textContent), total: [...document.querySelectorAll('#cmp .tscroll tr.t td')].slice(-6).map((c) => c.textContent), line: document.querySelector('#why-lost')?.textContent,
           labels: Object.fromEntries(JSON.parse(document.body.dataset.labs).map((l) => l.split('\\n')))})"""
-        ca, current, national, mixed = page_.in_chromium(path, *[s for h in ("tab=REGIONAL&area=CA&chg=1&by=sales&ca=C", "tab=WH&mode=today&by=sales", "area=CA&chg=1&by=sales", "tab=REGIONAL&area=TX&mode=today&by=sales") for s in (f"--hash={h}", look)], size="1366x950")
-    assert [r for r in ca["rows"] if r != "$0.00"] == ["$(0.01)"] and ca["total"] == ["$0.00", "$0.00", "$(0.01)", "$0.00", "$(0.01)", "$(0.01)"] and "Outline: who gives it up: $(0.01)MM sales to someone else; to another holder" in ca["keys"] and "Kept" not in "".join(ca["keys"]), ca
+        ca, current, national, mixed, east = page_.in_chromium(path, *[s for h in ("tab=REGIONAL&area=CA&chg=1&by=sales&ca=C", "tab=WH&mode=today&by=sales", "area=CA&chg=1&by=sales", "tab=REGIONAL&area=TX&mode=today&by=sales", "area=NY NJ PA&chg=1&by=sales") for s in (f"--hash={h}", look)], size="1366x950")
+    assert [r for r in ca["rows"] if r != "$0.00"] == ["$(0.01)"] and ca["total"] == ["$0.00", "$0.00", "$(0.01)", "$0.00", "$(0.01)", "$(0.01)"] and "Outlined moves: $(0.01)MM sales to someone else; to another holder" in ca["keys"] and "Kept" not in "".join(ca["keys"]), ca
     assert re.fullmatch(r"Gained \$\(0\.01\)MM of sales: \$\(0\.01\)MM handed over by people in the plan\. Qr108z \(570 ZIPs today\) is now on the National team\.", ca["line"]), ca["line"]
     assert current["keys"][-1] == "Their own 2025 sales: $(0.01)MM, in 0 ZIPs; $(0.01)MM of it not in the table (in ZIPs they do not hold)" and current["total"] == ["$0.00"] * 6, current
     assert mixed["keys"][-1] == "Their own 2025 sales in Texas: $0.01MM, in 2 ZIPs; $0.01MM of it not in the table (in ZIPs they do not hold)" and mixed["total"][0] == "$0.00", mixed
+    assert [k for k in east["keys"] if "$" in k] == ["Kept: $0.01MM sales", "Outlined moves: to someone else; $0.01MM sales to another holder", "$(0.01)MM rounding"] and east["total"] == ["$0.01", "$0.01", "$0.01", "$0.01", "$0.01", "$0.00"] and all_cents(east["keys"]) == 1, east
     name = lambda k: got[2].get(P["keys"][k], P["keys"][k]).replace("Ann ", "")
     assert [national["labels"].get(" and ".join(map(name, p["from"])) + f" → {name(p['to'])}") for p in pairs] == ["under $1 sales"] * 2 + ["no sales"], (pairs, national["labels"])
 
@@ -2191,7 +2386,7 @@ def test_the_labels_of_changes_say_the_pairs_and_every_large_one_of_an_area_has_
 
 def test_a_pairs_label_its_row_in_the_list_and_the_legend_say_the_same_zips_and_dollars():
     """All from the text on screen, California National, California Regional with ca=C and NY NJ PA Regional, by Territory and by Sales: each label of a transfer, of what another holder keeps or a gain is one row of the list, by who has the ZIPs today and who gets them, with the same ZIPs and the same $ (by Sales the same sales), as far as each is rounded; and
-    the rows' ZIPs are the legend's Outline, to someone else and to another holder, and White outline, their $ too."""
+    the rows' ZIPs are the legend's Outlined moves, to someone else and to another holder, and White outline, their $ too."""
     got = pages()
     if got is None:
         return
@@ -2217,7 +2412,7 @@ def test_a_pairs_label_its_row_in_the_list_and_the_legend_say_the_same_zips_and_
             zips, opp, own = rows[head]
             n, label = re.fullmatch(r"()(\S+) sales" if sales else r"([\d,]+) ZIPs?, (\S+)", said).groups()
             assert (sales or n == zips) and same(label, own if sales else opp), (h, head, said, rows[head])
-        for key, new, to in (("Outline: who gives it up", False, " to someone else"), ("Outline: who gives it up", False, " to another holder"), ("White outline: gained, no one in the plan has it today", True, "")):
+        for key, new, to in (("Outlined moves", False, " to someone else"), ("Outlined moves", False, " to another holder"), ("White outline: gained, no one in the plan has it today", True, "")):
             mine, said = [c for head, c in rows.items() if head.startswith("New to ") == new and not head.endswith("→ No one") and head.endswith(" keeps") == (to == " to another holder")], next((k for k in v["keys"] if k.startswith(key)), key)[len(key):]
             if to:
                 said = next((": " * (x != to[1:]) + x[:x.index(to[1:])].strip() for x in said[2:].split("; ") if to[1:] in x), "")
@@ -2529,10 +2724,10 @@ def test_about_the_numbers_has_every_dollar_and_the_caveats():
         assert v["open"] and round(v["opp"] * 100) == round(total * 100) == 4822609817041, v["opp"]
         assert v["sales"] == ("Sales are 2025 sales (MADE UP, not real sales, excluding FIXED), and each is in the channel its opportunity is in, by the rule above. Current, Kept and Lost are what the person sold. Gained is what the people who hold those ZIPs today sold there, in the plan or not, and what the person sold there without holding them. "
                               "Where no one holds a ZIP today, it is all that was sold there. In no row: sales by people who do not hold the ZIP while someone does (except the New owner's own, which are in Gained), and sales in no channel (firm type or state not known, or in Hawaii, Alaska and Puerto Rico)."), v["sales"]
-        assert not [w for w in ("whoever sold them", "Own sales", "Sales in their ZIPs", "no known firm type", f"{sum(x for *_, x in got[3]) / 1e6:,.2f}") if w in v["text"]] and "hatch" not in v["text"].lower(), v["text"]
+        assert not [w for w in ("whoever sold them", "Own sales", "Sales in their ZIPs", "no known firm type", "An outline goes round", "a line for each of them", "of them hold is dark", f"{sum(x for *_, x in got[3]) / 1e6:,.2f}") if w in v["text"]] and "hatch" not in v["text"].lower(), v["text"]
         for w in ("The $ here are opportunity; for Sales, see “Opportunity and sales” below.", "Hawaii: not on the map, in no other number$369.81", "a wirehouse dollar goes to WH only if its ZIP is inside a WH territory", "New less Current",
                   "With Colour by Territory, the text over a ZIP also has all sellers' 2025 sales there, in the tab's channel by the rule above (on All, in all three): no one person's. With Colour by Sales, and in Changes, it has who sold there in the channel, the most first, three at most, and in New and Changes whose the sales become; people not in the plan are one figure, with no names.",
-                  "Changes is New with the moves marked.", "An outline goes round each block that someone has today and gives up, to another person or to one who has it today too and keeps it, in the colour of the person who gives it up (a line for each of them when there are several); a white one round each block that no one in the plan has today and someone gets.", "The $ of a move are New's; of a ZIP that another holder keeps, today's.", "The table's Lost is in today's $, once for each person who has the ZIP today, so the two can differ; its Gained also has the $ that come from another channel in ZIPs people keep. By Sales, the colours are New's by Sales, and the $ are the sales that come with the ZIPs, or, where no one takes them, the ones given up.", "National and regional: $1.25B of opportunity each", "within 15% of the target", "CRBG estimate", "run_2026-12-08", "plans of 2026-12-08", "A ZIP held by two people counts in full for each",
+                  "Changes is New with the moves marked.", "In New and Changes, a slate outline marks ZIPs held by two or more people today. In Changes, other coloured outlines show who gives up a ZIP; a white one marks ZIPs no one in the plan holds today.", "A ZIP that two or more of them hold is slate", "The $ of a move are New's; of a ZIP that another holder keeps, today's.", "The table's Lost is in today's $, once for each person who has the ZIP today, so the two can differ; its Gained also has the $ that come from another channel in ZIPs people keep. By Sales, the colours are New's by Sales, and the $ are the sales that come with the ZIPs, or, where no one takes them, the ones given up.", "National and regional: $1.25B of opportunity each", "within 15% of the target", "CRBG estimate", "run_2026-12-08", "plans of 2026-12-08", "A ZIP held by two people counts in full for each",
                   "share it inside the company only", "Only the people in the plan under the choices on this page are on the map and in the tables; other people hold ZIPs today too", "the choices on this page change who is shown in Current, not what they hold or the $ in it", "A person who changes channelOne row, on the team they join, and one set of numbers, with all their business in the area: what they leave in the old channel is in Current and Lost, what they get in the new one in Gained and New. A ZIP they have in both counts in each, and is lost in one and gained in the other, not kept. So a team's total compares the same people before and after, not the channel.", "Gained fromOnly people in the plan are named; a line under the list says how many of the ZIPs they hold are also held today by people not in the plan.", "and in Current when no one in the plan holds it, or, with one company chosen, no one of that company in the plan.", "Colour by Sales in Current shows who sold in the ZIP in 2025, in the tab's channel, holder of the ZIP or not, among the people who hold ZIPs in the channel today: one person's colour, dark where two or more sold there, light grey where none did. In New it shows whose sales they become: dark where the ZIP is shared, not yet split, orange where someone in the plan sold there and no one takes it, light grey where New has no sales. On All, a ZIP has the colour of the one with the most, and in Current is dark where two or more of one channel sold there. A ZIP where returns are as much as sales, or more, counts as none. CRBG or EQH in Current shows that company's people only.", "open in any channel, else shared, else transition, else contested, else uncontested", "A ZIP can be in several channels, so the Total has no ZIP count", "no set of 12 reached $0.85B each", "Map library licence", "Hawaii and Puerto Rico are in no one's $ here"):
             assert w in v["text"], w
     assert "is outside the WH territories: it is with regional, or open" in compact["text"] and shut == {"open": False, "hash": "#tab=WH&tx=national&wh=compact"}, shut
