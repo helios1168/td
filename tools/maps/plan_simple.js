@@ -264,6 +264,44 @@ function makeSimple(P, E, ui) {
     return `<div class="tscroll"><table class="pdf"><thead>${thead}</thead><tbody>${body}${sum('t', !all && joins(M, ci) ? 'Team total' : 'Total', T, all ? '<td class="b"></td><td></td>' : zipCells(T))}</tbody></table></div>${NO_SALES || `<p class="notes" style="padding: 0; margin-bottom: -6px">Current, Kept and Lost are the person's own 2025 sales. Gained is what those who hold the ZIPs today sold there, and any own not in Current; where no one holds one, all sales there.</p>`}<p class="notes">${note}</p>`;
   }
 
+  // All's money check: every $ of the area (inArea(z), or null) once, by who covers it, not by who is credited: {opp, sales (null without P.zsal: all sellers' sales)}, each {current, next: [team, other, shared, unassigned], source, off, unknown} in whole signed cents, or {error}.
+  // Each ZIP's Current and New are each held against the file's own amounts, and so are the totals: nothing is put anywhere to make them agree.  What is not an amount in whole cents, missing too, is NaN, which equals nothing.
+  // off: Hawaii, Alaska and Puerto Rico, unknown: no channel or state; the country's only.  A ZIP that someone in the plan holds today with others is the team's.  (1e13: over $100B a float does not surely hold the cent)
+  function balance(now, base, inArea) {
+    const cent = (v) => { const c = Math.round(v * 100); return Number.isFinite(v) && Math.abs(c) <= 1e13 && Math.abs(v * 100 - c) < 0.01 ? c : NaN; };
+    const add = (a, b) => (Number.isSafeInteger(a + b) ? a + b : NaN), sum = (cs) => cs.reduce(add, 0);
+    const say = (c) => (Number.isNaN(c) ? 'an amount that is missing or not in whole cents' : `${c < 0 ? '-' : ''}$${(Math.abs(c) / 100).toFixed(2)}`);
+    const must = (got, want, where) => { if (got !== want) throw new Error(`${where}: ${say(got)}, not ${say(want)}`); };
+    const plan = people(now), H = P.channels.map((_, ci) => E.holdersOf('both', ci));
+    function part(what, u, known, usd, open, off, unknown) {       // known(z): the file has a state for the ZIP's $; usd, open: the engine's names of the amounts
+      if (!base[usd] || !now[usd] || [u, ...P.offMap.map((o) => o.u)].some((a) => a.length !== P.dists.length) || [P.zips, P.ust, ...u].some((a) => a.length !== NZ)) throw new Error(`${what}: the file does not have an amount for each ZIP and firm type`);
+      const current = [0, 0, 0, 0], next = [0, 0, 0, 0], inFile = (z) => sum(u.map((a) => cent(a[z])));
+      let source = 0;
+      for (let z = 0; z < NZ; z++) {
+        if (inArea && !(P.zst[z] >= 0 && inArea(z))) continue;
+        const at = `${what}, ZIP ${P.zips[z]}, `, raw = known(z) ? inFile(z) : 0;
+        if (!known(z)) unknown = add(unknown, inFile(z));
+        if (P.zst[z] < 0) { must(0, raw, at + 'in no state'); continue; }
+        const free = H.map((_, ci) => cent(base[open][ci][z])), cur = H.map((_, ci) => add(cent(base[usd][ci][z]), free[ci])), neu = now[usd].map((a) => cent(a[z]));
+        must(sum(free), cent(base[usd][3][z]), at + 'Current, open by channel');
+        must(sum(cur), raw, at + 'Current');
+        must(sum(neu), raw, at + 'New');
+        cur.forEach((c, ci) => { const h = H[ci][z] || [], i = h.some((k) => plan.has(k)) ? 0 : h.length ? 1 : 3; current[i] = add(current[i], c); });
+        neu.forEach((c, ci) => { const own = ci < 3 ? now.own[ci][z] : -2, i = own >= 0 ? 0 : own === -3 ? 2 : 3; next[i] = add(next[i], c); });       // (3: the open $, of no channel's owner)
+        source = add(source, raw);
+      }
+      must(sum(current), source, `${what}, Current`);
+      must(sum(next), source, `${what}, New`);
+      if (!Number.isSafeInteger(source + off + unknown)) throw new Error(`${what}, off the map or with no state or channel: ${say(NaN)}`);
+      return {current, next, source, off: inArea ? 0 : off, unknown: inArea ? 0 : unknown};
+    }
+    try {
+      const s = P.zsal, ids = s && new Set([...P.offMap.map((o) => o.id), ...Object.keys(s.off)]);
+      return {opp: part('Opportunity', P.u, (z) => P.ust[z] >= 0, 'usd', 'openNat', sum(P.offMap.flatMap((o) => o.u.map(cent))), 0),
+        sales: s ? part('Sales', s.u, () => true, 'sal', 'salOpen', sum([...ids].map((id) => cent(s.off[id]))), sum([cent(s.noDist), cent(s.noState)])) : null};
+    } catch (e) { return {error: String(e.message || e)}; }
+  }
+
   // The person card, the same on each of their channels' tabs (`whole`): Opportunity and Sales Impact (Opportunity, Sales, ZIPs), Gained from and Lost to (top 6, then "and N more: $X"), of someone who changes channel each with its channel, and how many ZIPs they have in both,
   // under Gained from how many of its ZIPs people not in the plan hold today too, and under the impact table `more` (the page's line, ready-made HTML) and the shared dollars, and the own sales that are not in Current, when they are not 0.
   function person(now, base, k, ci, inArea, more = '') {
@@ -288,5 +326,5 @@ function makeSimple(P, E, ui) {
     return `<div class="tscroll"><div class="pp"><div><h3>Opportunity and Sales Impact${moves ? ', all channels' : ''}</h3><table class="pdf">${head}<tbody>${tr('Opportunity', t.opp, acct)}${tr('Sales', t.own, acct)}${tr(moves ? 'ZIPs by channel' : 'ZIPs', t.zip, cnt)}</tbody></table>${both}${once}${more}${shared}${elsewhere}${NO_SALES}</div>${list(of(t.ci, 'Gained from'), t.from, also)}${moves && !t.to.length ? '' : list(of(t.ci, 'Lost to'), t.to)}${t.old.map((o) => list(of(o.ci, 'Lost to'), o.to)).join('')}</div></div>`;
   }
 
-  return {people, steps, whole, teams, left, via, movers, joins, before, changes, comes, sellers, lostOf, sold, moved, everyone, person, acct, cents, inCents, mm, cnt, zips, names};
+  return {people, steps, whole, teams, left, via, movers, joins, before, changes, comes, sellers, lostOf, sold, moved, everyone, balance, person, acct, cents, inCents, mm, cnt, zips, names};
 }
