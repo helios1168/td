@@ -2802,3 +2802,170 @@ def test_a_first_time_reader_meets_no_word_of_the_project_on_the_simple_page():
       const real = [...hits]; see('07 NEW_DIST', 'control'); return {hits: real, n, control: hits.size - real.length}; })()""" % json.dumps(page_.PROJECT_WORDS)
     r, = page_.in_chromium(got[1], scan)
     assert not r["hits"] and r["n"] > 5000 and r["control"] == 1, (r["n"], r["control"], r["hits"][:12])
+
+
+# ---------------------------------------------------------------- All: every dollar once (SIM.balance, [data-balance] and #balance)
+
+def business(P, asked):
+    """What SIM.balance has to be for each (choices, area) of `asked`, a second calculation (`units`, here over the opportunity and all sellers' sales) from the owner's page's data, in whole cents: by who covers the (ZIP, channel), [people of the plan, only others, shared, no one], today and in New."""
+    sold = P["zsal"]
+    both = {**P, "sales": {c: [] for c in "kzdv"}, "zsal": {"u": [[(cents(a) if s >= 0 else 0, cents(b)) if a or b else 0 for a, b, s in zip(*us, P["ust"])] for us in zip(P["u"], sold["u"])]}}
+    off = [sum(cents(v) for o in P["offMap"] for v in o["u"]), sum(map(cents, sold["off"].values()))]
+    unknown = [sum(cents(v) for u in P["u"] for v, s in zip(u, P["ust"]) if s < 0), cents(sold["noDist"]) + cents(sold["noState"])]
+    out = []
+    for choices, area in asked:
+        _, plan, _, all_units = units(both, choices)
+        got = [{"current": [0] * 4, "next": [0] * 4, "source": 0, "off": 0 if area else off[i], "unknown": 0 if area else unknown[i]} for i in (0, 1)]
+        for z, _, today, _, _, owner, _, usd in all_units:
+            if not area or P["states"][P["zst"][z]]["id"] in area.split():
+                for m, v in zip(got, usd):
+                    m["current"][0 if today & plan else 1 if today else 3] += v
+                    m["next"][0 if isinstance(owner, int) else 2 if owner == "shared" else 3] += v
+                    m["source"] += v
+        out.append(dict(zip(("opp", "sales"), got)))
+    return out
+
+
+BALANCE = r"""const E = makeEngine(P), S = makeSimple(P, E, {}), base = E.run(E.defaults(), true), at = (a) => a ? (z) => P.zst[z] >= 0 && a.split(' ').includes(P.states[P.zst[z]].id) : null;"""
+
+
+def test_business_balance_by_hand_has_every_dollar_once_and_a_cent_wrong_anywhere_is_an_error():
+    """The page's own engine on eleven ZIPs made by hand; a $ is a power of 2 in cents, a sale of 3, every other one a return, so a sum says what is in it.  T a person of the plan, O only others, S shared, U no one: today and in New, under two sets of choices.
+    R5 is in no plan, R4 in the first only, R6 in the second only.  ZIP 0: R2's at both companies, once; its Chase $ R5's; its wirehouse $ a seat's with no name yet in New.  1: R2's and R5's, once.  2: R5's, then open.  3: no one's.  4: open today, then shared, its Chase $ R3's.  5: R6's.  6: R3's, regional today and national elsewhere in New, and open
+    with no one in the state.  7: open today, but R4's.  8: sales only, no shape.  9: a state for its sales, none for its $.  10: no state.  Nobody's own sales are in the file: all sellers' are there all the same; without sales by ZIP they are null, never 0.
+    Then a cent more, a cent less, a cent moved from one ZIP to another, all of a ZIP's gone, no number, and a cent where there is nothing, in New, in Current and the same in both (a Net of 0), and an open $ that is in no channel: an error each time, for the country and for an area with the ZIP in it."""
+    CHASE, WHS, FI = (pdash.DISTS.index(d) for d in ("NATIONAL (CHASE)", "WH", "FI"))
+    cells = [(0, CHASE, "OT", "OT"), (0, FI, "TT", "TT"), (0, WHS, "TT", "TT"), (1, FI, "TT", "TT"), (2, FI, "OU", "OT"), (3, FI, "UU", "UT"), (4, FI, "US", "UT"), (4, CHASE, "UT", "UT"), (5, FI, "OS", "TT"), (6, FI, "TU", "TU"), (6, CHASE, "TU", "TU"), (7, FI, "TT", "OT"), (8, FI, "TT", "TT"), (9, FI, "UT", "UT")]
+    opp, sold = [0 if z > 7 else 2 ** i for i, (z, *_) in enumerate(cells)], [0 if z == 7 else (-3) ** i for i, (z, *_) in enumerate(cells)]
+    n, zst, none = 11, [0, 0, 0, 0, 1, 1, 2, 1, 0, 0, -1], [-1] * 11
+    u, zu = ([[0] * n for _ in pdash.DISTS] for _ in range(2))
+    for (z, d, *_), a, b in zip(cells, opp, sold):
+        u[d][z], zu[d][z] = a / 100, b / 100
+    u[FI][9], u[WHS][10] = 1.23, 4.56
+    no = {"CRBG": {c: none for c in pdash.CHANNELS}, "EQH": {c: none for c in pdash.CHANNELS}}
+    full = {"zips": [f"{i:05d}" for i in range(n)], "nShape": 8, "states": [{"id": s, "name": s} for s in ("CA", "NV", "TX")], "channels": list(pdash.CHANNELS), "dists": list(pdash.DISTS), "keys": ["R1", "R2", "R3", "R4", "R5", "R6", "NEW-1"], "firm": {}, "names": {},
+            "natural": [pdash.CHANNELS.index(pdash.NATURAL[d]) for d in pdash.DISTS], "rule": [pdash.rule_table()[d] for d in pdash.DISTS], "zst": zst, "ust": [*zst[:8], -1, -1, -1], "u": u, "target": 1, "band": 0.1, "whHome": 0, "pc": none, "psets": [], "pm": [0] * n,
+            "base": [[0, "NATIONAL", [0]], [1, "REGIONAL", [0]], [2, "REGIONAL", [2]]], "firms": ["CRBG", "EQH"], "sets": [*([k] for k in range(7)), [1, 4]], "held": [7, 7, 4, -1, -1, 5, 2, 3, 1, -1, -1],
+            "today": {"CRBG": {**no["CRBG"], "REGIONAL": [1, 1, -1, -1, -1, 5, 2, 3, 1, -1, -1]}, "EQH": {**no["EQH"], "REGIONAL": [1, 4, 4, *none[3:]], "NATIONAL": [4, *none[1:]]}},
+            "groups": [{"id": "r", "default": "r1", "options": [{"id": "r1", "people": [1, 3], "t": {"REGIONAL": "01~-----10-"}, "dom": [0], "replace": {"REGIONAL": [0]}, "add": {"REGIONAL": [[1, [0, 1]], [3, [0, 1]]]}}, {"id": "r2", "replace": {}, "add": {"REGIONAL": [[5, [1]]]}}]},
+                       {"id": "wh", "default": "wh", "options": [{"id": "wh", "people": [6], "t": {"WH": "0----------"}, "dom": [0], "replace": {"WH": "all"}, "add": {"WH": [[6, [0]]]}}]}, {"id": "tx", "default": "tx", "options": [{"id": "tx", "replace": {"REGIONAL": [2]}, "add": {"NATIONAL": [[2, [1]]]}}]}],
+            "offMap": [{"id": "HI", "name": "Hawaii", "zip3": ["967"], "u": [0, 0, 0, 1.01, 6], "sales": None}, {"id": "AK", "name": "Alaska", "zip3": ["995"], "u": [0, 0.5, 0, 0, 0], "sales": None}], "sales": {c: [] for c in "kzdv"}, "zsal": {"u": zu, "off": {"HI": 5.05, "AK": -9.5, "PR": 0}, "noDist": 1.11, "noState": -0.01}}
+    asked = [({"r": r}, a) for r in ("r1", "r2") for a in ("", "CA", "NV TX")]
+
+    def by_hand(usd, off, unknown, r, area):
+        mine = [(c[2 + (r == "r2")], v) for c, v in zip(cells, usd) if not area or full["states"][zst[c[0]]]["id"] in area.split()]
+        now, new = ([sum(v for of, v in mine if of[i] == b) for b in "TOSU"] for i in (0, 1))
+        return {"current": now, "next": new, "source": sum(v for _, v in mine), "off": 0 if area else off, "unknown": 0 if area else unknown}
+    want = [{"opp": by_hand(opp, 751, 579, c["r"], a), "sales": by_hand(sold, -445, 110, c["r"], a)} for c, a in asked]
+    assert business(full, asked) == want, "the second calculation of the next test is the one by hand"
+    got = node_simple("(() => {" + BALANCE + r"""
+      const asked = %s, all = (S) => asked.map(([c, a]) => S.balance(E.run({...E.defaults(), ...c}), base, at(a))), Q = {...P, zsal: null}, F = makeEngine(Q), now = E.run(E.defaults()), wrong = [];
+      const copy = (r) => ({...r, ...Object.fromEntries(['usd', 'openNat', 'sal', 'salOpen'].map((k) => [k, r[k].map((a) => a.slice())]))});
+      const broken = (f, a) => { const n = copy(now), b = copy(base); f(n, b); return S.balance(n, b, at(a)); }, cent = 0.01, reg = 2, open = 3;
+      for (const [k, by, bare] of [['usd', 'openNat', 8], ['sal', 'salOpen', 7]]) {
+        for (const [when, rs] of [['New', (n, b) => [n]], ['Current', (n, b) => [b]], ['both', (n, b) => [n, b]]]) for (const [what, areas, f] of [['a cent more', ['', 'CA'], (a) => { a[reg][0] += cent; }], ['a cent less', ['', 'CA'], (a) => { a[reg][0] -= cent; }], ['gone', ['', 'CA'], (a) => { a[reg][0] = 0; }], ['no number', ['', 'CA'], (a) => { a[reg][0] = NaN; }],
+          ['from ZIP 1 to 0', ['', 'CA'], (a) => { a[reg][0] += cent; a[reg][1] -= cent; }], ['from ZIP 5 to 0', ['', 'CA', 'NV TX'], (a) => { a[reg][0] += cent; a[reg][5] -= cent; }], ['from nothing', ['', bare === 8 ? 'CA' : 'NV TX'], (a) => { a[reg][bare] += cent; }]])
+          for (const a of areas) wrong.push([`${k}, ${when}: ${what}, ${a || 'the country'}`, broken((n, b) => rs(n, b).forEach((r) => f(r[k])), a)]);
+        for (const [what, f] of [['open in New', (n) => { n[k][open][6] += cent; }], ['open today, in no channel', (n, b) => { b[k][open][4] += cent; }], ["a channel's open today", (n, b) => { b[by][reg][4] += cent; }]]) wrong.push([`${k}: ${what}`, broken(f, '')], [`${k}: ${what}, NV TX`, broken(f, 'NV TX')]);
+      }
+      return {all: all(S), none: makeSimple(Q, F, {}).balance(F.run(F.defaults()), F.run(F.defaults(), true), null), same: broken(() => {}, ''), wrong}; })()""" % json.dumps(asked), pdash.for_sharing(full))
+    if got is None:
+        return
+    assert got["all"] == want, [(a, g, w) for a, g, w in zip(asked, got["all"], want) if g != w][:2]
+    assert got["none"] == {"opp": want[0]["opp"], "sales": None} and got["same"] == want[0], (got["none"], got["same"])
+    assert len(got["wrong"]) == 2 * (3 * 15 + 6) and not [w for w in got["wrong"] if list(w[1]) != ["error"] or not isinstance(w[1]["error"], str) or not w[1]["error"].strip()], [w for w in got["wrong"] if list(w[1]) != ["error"]][:5]
+
+
+def test_business_balance_of_all_192_choices_is_the_runs_own_dollars_by_who_covers_them():
+    """The owner's run, MADE-UP sales: every set of choices for the country, and four of them for California, Texas, NY NJ PA and Nebraska too: each bucket, to the cent, is `business`, and what it adds up to is the run's: gap_cell.csv's opportunity by state, $48,226,098,170.41 with Hawaii, Alaska and Puerto Rico, and the sales rows the page was made of.
+    A cent more in New and in Current in the ZIP with the most opportunity of all is an error."""
+    if not have_run():
+        return
+    full, P = full_page(), run_page()
+    sets = [dict(c) for c in itertools.product(*([(g["id"], o["id"]) for o in g["options"] if "off" not in o] for g in P["groups"]))]
+    asked = [(c, "") for c in sets] + [(c, a) for c in sets[::48] for a in ("CA", "TX", "NY NJ PA", "NE")]
+    z = max(range(len(P["zips"])), key=lambda z: sum(u[z] for u in P["u"]))
+    got = node_simple("(() => {" + BALANCE + r"""const cent = (r, ci) => ({...r, usd: r.usd.map((a, i) => i === ci ? a.map((v, z) => z === %d ? v + 0.01 : v) : a)}), now = E.run(E.defaults());
+      return {all: %s.map(([c, a]) => S.balance(E.run({...E.defaults(), ...c}), base, at(a))), wrong: [0, 2].map((ci) => S.balance(cent(now, ci), cent(base, ci), null))}; })()""" % (z, json.dumps(asked)), P)
+    if got is None:
+        return
+    want = business(full, asked)
+    assert len(sets) == 192 and len(got["all"]) == len(want) == 192 + 16 and got["all"] == want, [(a, g, w) for a, g, w in zip(asked, got["all"], want) if g != w][:2]
+    raw = collections.Counter()
+    for r in page_.base_cells():
+        raw["off" if page_.off(r["ZIP_CODE"]) else r["STATE"] or page_.stated().get(r["ZIP_CODE"])] += cents(float(r["MM_OPP"] or 0))
+    sales = sum(cents(v) for *_, v in pdash.dev_zip_sales(RUN, page_.made_up_sales()))
+    for (c, a), b in zip(asked, got["all"]):
+        assert all(type(v) is int for m in b.values() for v in (*m["current"], *m["next"], m["source"], m["off"], m["unknown"])) and all(sum(m["current"]) == sum(m["next"]) == m["source"] for m in b.values()), (c, a, b)
+        assert b["opp"]["source"] == sum(raw[s] for s in (a.split() or STATES)) and (a or (b["opp"]["off"], sum(b["opp"][k] for k in ("source", "off", "unknown"))) == (raw["off"], 4822609817041) and sum(b["sales"][k] for k in ("source", "off", "unknown")) == sales), (c, a, b, sales)
+    assert sum(raw.values()) == 4822609817041 and all(sum(b[f][t][i] != 0 for b in want) > 100 for f in ("opp", "sales") for t, i in (("current", 0), ("current", 1), ("current", 3), ("next", 0), ("next", 2), ("next", 3))) and len({json.dumps(b) for b in want[:192]}) > 10, "every kind is there, and the choices move it"
+    assert [list(w) for w in got["wrong"]] == [["error"]] * 2, got["wrong"]
+
+
+def balance_rows(b, area):
+    """The rows of #balance, [part, its six cells], for a `business`: added up in cents, then $MM with two decimals, a half away from 0; Hawaii's, Alaska's and Puerto Rico's, what is in no channel (where there is some) and the file's total for the country only."""
+    def usd(c):
+        n = (abs(c) + 500_000) // 1_000_000
+        return ("$(%s)" if c < 0 and n else "$%s") % f"{n / 100:,.2f}"
+    pairs = lambda m: [*zip(m["current"], m["next"]), (sum(m["current"]), sum(m["next"])), (m["off"],) * 2, (m["unknown"],) * 2, tuple(sum(m[k]) + m["off"] + m["unknown"] for k in ("current", "next"))]
+    three = lambda m: [[usd(x), usd(y), usd(y - x)] for x, y in pairs(m)] if m else [["n/a"] * 3] * 8
+    rows = [[part, *o, *s] for part, o, s in zip(("team", "other", "shared", "unassigned", "total", "off", "unknown", "file"), three(b["opp"]), three(b["sales"]))]
+    return rows[:5] if area else [r for r in rows if r[0] != "unknown" or any(m and m["unknown"] for m in b.values())]
+
+
+def test_business_balance_on_the_page_is_on_all_only_and_follows_the_view():
+    """The page, made-up names and sales.  On All, in Current and New, by Territory and Sales, for the country, a state, a region and other choices, one button in the table's card has the two Nets, and opens a dialog outside it whose rows are `balance_rows` of `business`; Close and Esc close it.  On a channel's tab, in Changes, with a person, and on plan.html there is none.
+    Pressing a choice, a tab or Current, a link and Back with the dialog open never leave the numbers of another view on screen.  It names nobody, and says whose sales these are and that what is shown is rounded.
+    A file with no sales by ZIP says n/a; one with them and no seller's has them.  A cent the engine gets wrong in Current and New alike, so a Net of 0, says "Does not balance" and no $0."""
+    got = pages()
+    if got is None:
+        return
+    look = """--dump=(() => { const on = (e) => e.getClientRects().length > 0, text = (e) => e.textContent.replace(/\\s+/g, ' ').trim(), b = [...document.querySelectorAll('[data-balance]')].filter(on), d = document.querySelector('#balance');
+      return {hash: decodeURIComponent(location.hash), mode: document.querySelector('#mode [aria-pressed=true]').textContent, button: b.map((e) => [e.tagName, !!e.closest('#cmp'), text(e)]), dialog: d && [d.tagName, !!d.closest('#cmp')], open: !!d?.open, people: document.querySelectorAll('#cmp tr[data-go]').length,
+        rows: d?.open ? [...d.querySelectorAll('tr[data-part]')].map((r) => [r.dataset.part, ...[...r.cells].slice(1).map(text)]) : [], head: d?.open ? [...d.querySelectorAll('th')].map(text) : [], text: d?.open ? text(d) : ''}; })()"""
+    press, shut, esc = "--eval=document.querySelector('[data-balance]')?.click()", "--eval=[...document.querySelectorAll('#balance button')].find((b) => b.textContent.trim() === 'Close')?.click()", "--key=Escape"
+    groups, full = [g["id"] for g in everybody()["groups"]], everybody()
+
+    def asked(v):
+        q = dict(x.split("=") for x in v["hash"][1:].replace("+", " ").split("&") if x)
+        return q.get("tab"), ({g: q[g] for g in groups if g in q}, q.get("area", ""))
+
+    def right(v, sales=True):
+        """The button of the view on screen, and the dialog, if open, with its rows."""
+        tab, at = asked(v)
+        if tab != "ALL":
+            return not v["button"] and not v["open"]
+        b = business(full, [at])[0]
+        nets = len(v["button"]) == 1 and v["button"][0][:2] == ["BUTTON", True] and (v["button"][0][2].count("$0.00"), v["button"][0][2].count("n/a")) == ((2, 0) if sales else (1, 1)) and all(w in v["button"][0][2].lower() for w in ("opportunity", "sales"))
+        return nets and v["dialog"] == ["DIALOG", False] and v["people"] > 0 and (not v["open"] or v["rows"] == balance_rows(b if sales else {**b, "sales": None}, at[1]))
+    views = ["tab=ALL", "tab=ALL&mode=today", "tab=ALL&area=CA&ca=Bprime", "tab=ALL&mode=today&area=NY NJ PA&g=G2", "tab=ALL&by=sales&tx=national&wh=compact"]
+    seen = page_.in_chromium(got[1], *[s for i, v in enumerate(views) for s in (f"--hash={v}", look, press, look, (shut, esc)[i % 2], look)])
+    for v, closed, open_, after in zip(views, seen[::3], seen[1::3], seen[2::3]):
+        assert right(closed) and right(open_) and right(after) and [x["open"] for x in (closed, open_, after)] == [False, True, False] and closed["hash"] == after["hash"] == "#" + v.replace("NY NJ PA", "NY+NJ+PA"), (v, closed, open_, after["open"])
+        heads, said = [t for t in open_["head"] if t in ("Opportunity $MM", "Sales $MM", "Current", "New", "Net")], open_["text"].lower()
+        assert heads == ["Opportunity $MM", "Sales $MM", *["Current", "New", "Net"] * 2] and "all sellers" in said and re.search("both (compan|firm)", said) and "round" in said and not re.search(r"\bQr\d+z\b|\bR\d+\b|\bOTHER-|\bNEW-", open_["text"]), (v, heads, open_["text"])
+    assert "unknown" in [r[0] for r in seen[1]["rows"]] and seen[1]["rows"] == seen[4]["rows"] != seen[13]["rows"], "the same in Current and New, not under other choices"
+    nowhere = ["tab=NATIONAL", "tab=WH&mode=today", "tab=REGIONAL&chg=1", "tab=REGIONAL&sel=R108", "tab=ALL&sel=R108"]
+    for v, x in zip(nowhere, page_.in_chromium(got[1], *[s for v in nowhere for s in (f"--hash={v}", look)])):
+        assert right(x) and (asked(x)[0] == "ALL") == v.startswith("tab=ALL"), (v, x)       # (All has no person's card: a link to one is All's table)
+    tab = lambda t: page_.CLICK(f"#tabs [data-go='tab={t}']")
+    moves = page_.in_chromium(got[1], "--hash=tab=ALL", press, look, "--hash=tab=ALL&area=CA", look, "--hash=tab=REGIONAL", look, "--eval=history.back()", look, press, look, page_.CLICK("#mode [data-go^='mode=today']"), look, tab("WH"), look, tab("ALL"), press, look, page_.CLICK("#decide [data-opt=G2]"), look, tab("ALL"), press, look, page_.CLICK("[data-reset]"), look, shut, page_.CLICK("[data-notes]"), look)
+    assert all(map(right, moves)), [(x["hash"], x["button"], x["open"], x["rows"]) for x in moves if not right(x)][:2]
+    assert [asked(x)[0] == "ALL" for x in moves] == [True, True, False, True, True, True, False, True, False, True, True, True] and [moves[i]["open"] for i in (0, 4, 7, 9)] == [True] * 4 and moves[5]["mode"] == "Current" and asked(moves[9]) == ("ALL", ({"g": "G2"}, "NY NJ PA")) and not moves[11]["open"], [(x["hash"], x["mode"], x["open"]) for x in moves]
+    html = open(got[1], encoding="utf-8").read()
+    P, line, data = page_.page_data(got[1]), "usd[t][z] += v;", re.search(r'(?<=id="data">).*?(?=</script>)', html, re.S)
+    with_ = lambda **change: html[:data.start()] + json.dumps({**P, **change}).replace("</", "<\\/") + html[data.end():]
+    z = next(z for z, v in enumerate(P["u"][4]) if v and P["states"][P["zst"][z]]["id"] == "CA")
+    assert html.count(line) == 1, "the engine's one line that puts a $ in a channel"
+    pages_ = {"no sales by ZIP": with_(zsal=None), "no seller's": with_(sales={c: [] for c in "kzdv"}), "a cent": html.replace(line, f"usd[t][z] += v + (z === {z} && d === 4 ? 0.01 : 0);")}
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, text in pages_.items():
+            path = os.path.join(tmp, "page.html")
+            pathlib.Path(path).write_text(text, encoding="utf-8")
+            for v in page_.in_chromium(path, "--hash=tab=ALL", press, look, esc, "--hash=tab=ALL&area=CA&mode=today", press, look):
+                if name != "a cent":
+                    assert v["open"] and right(v, name != "no sales by ZIP"), (name, v)
+                else:
+                    assert len(v["button"]) == 1 and "Does not balance" in v["button"][0][2] and "$0.00" not in v["button"][0][2] + v["text"] and v["rows"] == [], (name, v)
+    owners, = page_.in_chromium(got[0], "--hash=tab=ALL", look)
+    assert owners["button"] == [] and owners["dialog"] is None, owners
