@@ -76,13 +76,16 @@ body.simple .cmp table.pdf tr.t td { position: sticky; bottom: 0; }
 body.simple .pp { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr) minmax(0, 1fr); gap: 26px; align-items: start; }
 body.simple .pp h3 { color: var(--violet); font-size: 14px; margin: 0; }
 body.simple .back { border: 1px solid var(--ink); background: #fff; border-radius: 999px; padding: 3px 12px; margin-left: auto; }
-body.simple #notes { width: min(860px, 94vw); max-width: none; max-height: 88vh; overflow: auto; line-height: 1.45; }
-body.simple #notes form { display: flex; justify-content: space-between; align-items: center; position: sticky; top: -16px; background: #fff; padding: 6px 0; }
-body.simple #notes h2, body.simple #notes h3 { color: var(--violet); }
+/* All's balance button is beside the title and takes no height from the table: the words between them go on two lines where there is no room */
+body.simple [data-balance] { margin-block: -3px; white-space: nowrap; }
+body.simple .cmp header:has([data-balance]) .sub { flex: 1 1 0; min-width: 270px; align-self: center; line-height: 12px; }
+body.simple #notes, body.simple #balance { width: min(860px, 94vw); max-width: none; max-height: 88vh; overflow: auto; line-height: 1.45; }
+body.simple #notes form, body.simple #balance form { display: flex; justify-content: space-between; align-items: center; position: sticky; top: -16px; background: #fff; padding: 6px 0; }
+body.simple #notes h2, body.simple #notes h3, body.simple #balance h2 { color: var(--violet); }
 body.simple #notes h3 { font-size: 14px; margin: 16px 0 4px; }
 body.simple #notes p, body.simple #notes ul, body.simple #notes ol { margin: 4px 0; }
 body.simple #notes table.pdf { width: auto; min-width: 60%; }
-body.simple #notes table.pdf thead th { position: static; }
+body.simple #notes table.pdf thead th, body.simple #balance table.pdf thead th { position: static; }
 body.simple .notes { padding: 0 0 8px; margin-top: 6px; font-size: 12px; color: var(--ink-2); }
 body.simple .small { margin-top: 6px; font-size: 12px; color: var(--ink-2); }
 body.simple .proto { background: #FA9454; color: #20113E; border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 700; }

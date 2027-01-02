@@ -1395,7 +1395,30 @@ if (SIMPLE) {
   $('holders').className = $('by').className = 'ctl';
   document.querySelector('.find').before($('choices'), ctl('Channel', 'tabs'), ctl('View', 'mode'), $('holders'), $('by'));
   if (MADE_UP) document.querySelector('.brand').insertAdjacentHTML('beforeend', '<span class="proto">Made-up sales</span>');
-  document.body.insertAdjacentHTML('beforeend', '<dialog id="notes" aria-label="About the numbers"></dialog>');
+  document.body.insertAdjacentHTML('beforeend', '<dialog id="notes" aria-label="About the numbers"></dialog><dialog id="balance" aria-label="Every dollar once"></dialog>');
+}
+// All's own check (owner: "we're only every swaping arounds zips between a fixed pie"): the area's business, each dollar once, by who covers it and not who is credited.  BAL: SIM.balance of the view on screen, in whole cents, null on a channel's tab, and `bad`,
+// why it does not balance: Current and New, each added up here from its own rows, must both be the total in the data, to the cent; '' when they are.
+let BAL = null;
+const addUp = (a) => a.reduce((x, v) => x + v, 0), netOf = (m) => m ? ((addUp(m.next) - addUp(m.current)) / 100).toLocaleString('en-US', {style: 'currency', currency: 'USD', minimumFractionDigits: 0}) : 'n/a';
+function balanceOf(at) {
+  const M = SIM.balance(NOW, BASE, at), off = [M.opp, M.sales].some((m) => m && [m.current, m.next].some((a) => addUp(a) !== m.source));
+  return {...M, bad: M.error || (off ? 'Current or New is not the total in the data.' : '')};
+}
+function renderBalance() {
+  const {bad, opp, sales} = BAL, rows = [       // [data-part, its words, a measure's [Current, New] in cents]
+    ...[['team', 'The plan’s team'], ['other', 'Only people not in the plan'], ['shared', 'Shared, not yet split'], ['unassigned', 'No one']].map(([part, t], i) => [part, t, (m) => [m.current[i], m.next[i]]]),
+    ['total', `Total, ${areaName()}`, (m) => [addUp(m.current), addUp(m.next)]],
+    ...(S.area ? [] : [['off', OFF_NAMES, (m) => [m.off, m.off]], ...(opp?.unknown || sales?.unknown ? [['unknown', 'No state or channel on record', (m) => [m.unknown, m.unknown]]] : []),
+      ['file', 'Total in this file', (m) => [m.current, m.next].map((a) => addUp(a) + m.off + m.unknown)]])];
+  const cells = (m, f) => { const [a, b] = m ? f(m) : []; return [a, b, b - a].map((c, i) => `<td class="${['b', '', 'net'][i]}">${m ? SIM.acct(c / 100) : 'n/a'}</td>`).join(''); };
+  const six = '<th class="b">Current</th><th>New</th><th>Net</th>'.repeat(2);
+  $('balance').innerHTML = `<form method="dialog"><h2>${esc(areaName())}: every dollar once</h2><button class="plain">Close</button></form>
+    ${bad ? `<p class="warn"><b>Does not balance.</b> ${esc(bad)}</p>` : ''}<p>Each dollar counts once, by who covers its ZIP and channel: both companies, all sellers. The wholesalers’ table has each person’s own numbers, so its totals differ.</p>
+    ${opp ? `<table class="pdf"><thead><tr class="g"><th></th><th class="b" colspan="3">Opportunity $MM</th><th class="b" colspan="3">Sales $MM</th></tr><tr class="h"><th class="l">Covered by</th>${six}</tr></thead>
+    <tbody>${rows.map(([part, t, f]) => `<tr data-part="${part}"${part === 'total' || part === 'file' ? ' class="t"' : ''}><td class="l">${esc(t)}</td>${cells(opp, f)}${cells(sales, f)}</tr>`).join('')}</tbody></table>
+    <p class="small">Current: a ZIP held by several people is the team’s when one of them is in the plan. New: the team includes seats with no name yet.</p>
+    <p class="small">${sales ? `Sales are all 2025 sales${MADE_UP ? ' (made up, not real)' : ''}, whoever sold them.` : 'This file does not have all 2025 sales by ZIP: n/a is not 0.'}${bad ? '' : ' Checked to the cent; each figure is rounded by itself, so those shown may not add up.'}</p>` : ''}`;
 }
 function otherMap(k, ci) {                      // of a person who changes channel: which of their maps is on screen, what they gain in the new channel or lose in the old one, and a button to the other, the same person, area and choices
   const to = SIM.teams(NOW, k), old = SIM.left(NOW, k), name = (i) => `${CH_TAB[CHS[i]]} ${to.includes(i) ? 'gains' : 'losses'}`;
@@ -1403,8 +1426,9 @@ function otherMap(k, ci) {                      // of a person who changes chann
 }
 function renderSimple() {
   const {key} = sel(), ci = CI(), at = inArea(), M = SIM.movers(NOW, BASE, at), team = SIM.joins(M, ci), only = `<span class="scope">${CH_TAB[S.tab]} only</span>`, chg = changesOn() && (at ? SIM.changes(NOW, BASE, ci, at) : moves()), open = $('moves')?.open, name = P.keys[key], key_ = (c, t) => `<span class="key">${sw(c)}${t}</span>`, where = S.area ? esc(areaName()) : '', edged = (c, words) => `<span class="key"><i class="sw edged" style="border-color:${c}"></i>${words}</span>`;
+  BAL = ci < 0 && key === undefined ? balanceOf(at) : null;
   $('cmp').innerHTML = key === undefined
-    ? `<header><h2>${where && where + ': '}${team && ci >= 0 ? `New ${CH_TAB[S.tab]} team` : `${S.tab === 'WH' ? 'Wirehouse (WH)' : CH_TAB[S.tab]} wholesalers`}</h2><span class="sub">${chg ? `Fill: ${S.by ? 'new owner’s sales' : 'new owner'}. Slate outline: overlap today. Other coloured outlines: who gives up the ZIP. ` : isPlan() ? '' : 'Both companies. '}${team ? `Each row compares the same person across channels.${ci < 0 ? '' : ` The map shows ${CH_TAB[S.tab]} only.`}` : chg ? '' : 'Click a name to see what they keep, gain and lose'}</span></header>${SIM.everyone(NOW, BASE, ci, at, chg ? 'changes' : S.mode)}${chg ? SIM.moved(chg, NOW, ci, S.by !== '', M) : ''}`
+    ? `<header><h2>${where && where + ': '}${team && ci >= 0 ? `New ${CH_TAB[S.tab]} team` : `${S.tab === 'WH' ? 'Wirehouse (WH)' : CH_TAB[S.tab]} wholesalers`}</h2><span class="sub">${chg ? `Fill: ${S.by ? 'new owner’s sales' : 'new owner'}. Slate outline: overlap today. Other coloured outlines: who gives up the ZIP. ` : isPlan() ? '' : 'Both companies. '}${team ? `Each row compares the same person across channels.${ci < 0 ? '' : ` The map shows ${CH_TAB[S.tab]} only.`}` : chg ? '' : 'Click a name to see what they keep, gain and lose'}</span>${BAL ? `<button type="button" class="back${BAL.bad ? ' out' : ''}" aria-haspopup="dialog" data-balance>${BAL.bad ? 'Does not balance' : `Area net: Opportunity ${netOf(BAL.opp)} · Sales ${netOf(BAL.sales)}`} ›</button>` : ''}</header>${SIM.everyone(NOW, BASE, ci, at, chg ? 'changes' : S.mode)}${chg ? SIM.moved(chg, NOW, ci, S.by !== '', M) : ''}`
     : `<header><h2>${esc(label(key))}</h2><span class="sub">${[SIM.via(NOW, key) || CH_TAB[S.tab], esc(P.firm[name] || (/^NEW/.test(name) ? 'a seat with no name yet' : '')), where && where + ' only'].filter(Boolean).join(' · ')}</span><button type="button" class="back" data-go="sel=">Back to everyone</button></header>${SIM.person(NOW, BASE, key, ci, at, otherMap(key, ci))}`;
   if (open && $('moves')) $('moves').open = true;       // the list stays open while the reader compares options
   const t = key === undefined ? null : SIM.steps(NOW, BASE, key, ci, at), {zips} = SIM, ALL_HUES = 'linear-gradient(90deg,#4F00CA,#42ACF6,#008368)';
@@ -1485,6 +1509,7 @@ function render() {
   document.title = `WIFI Scenarios: ${CH_TAB[S.tab]}, ${SIMPLE ? MODES.find(([m, , c]) => m === S.mode && c === S.chg)[1].toLowerCase() : S.mode}`;
   for (const v of VIEWS) if (v.map) hover(v, null);       // what is on screen of the view before goes: its hover text and highlight until the pointer moves, an open About's figures, and Find's message (one about this change is said after this)
   if ($('notes')?.open) { renderNotes(); $('notes').querySelector('button').focus({preventScroll: true}); }       // (its Close keeps the focus, and the reader their place)
+  if ($('balance')?.open) { if (BAL) { renderBalance(); $('balance').querySelector('button').focus({preventScroll: true}); } else $('balance').close(); }
   say('');
   paintAll(true);
 }
@@ -1550,6 +1575,7 @@ document.addEventListener('click', (e) => {
   else if (e.target.closest('[data-whole]')) whole();
   else if (e.target.id === 'licence-open') { $('licence-text').textContent = $('licence').textContent; $('licence-box').showModal(); }
   else if (e.target.closest('[data-notes]')) { renderNotes(); $('notes').showModal(); }
+  else if (e.target.closest('[data-balance]')) { renderBalance(); $('balance').showModal(); }
   else if (e.target.closest('[data-reset]')) go(Object.fromEntries(P.groups.map((g) => [g.id, g.default])));
   else if (el && !el.disabled) go(Object.fromEntries(new URLSearchParams(el.dataset.go)), el.closest('#decide') !== null);
 });
