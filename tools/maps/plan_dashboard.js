@@ -1400,7 +1400,7 @@ if (SIMPLE) {
 // All's own check (owner: "we're only every swaping arounds zips between a fixed pie"): the area's business, each dollar once, by who covers it and not who is credited.  BAL: SIM.balance of the view on screen, in whole cents, null on a channel's tab, and `bad`,
 // why it does not balance: Current and New, each added up here from its own rows, must both be the total in the data, to the cent; '' when they are.
 let BAL = null;
-const addUp = (a) => a.reduce((x, v) => x + v, 0), netOf = (m) => m ? ((addUp(m.next) - addUp(m.current)) / 100).toLocaleString('en-US', {style: 'currency', currency: 'USD', minimumFractionDigits: 0}) : 'n/a';
+const addUp = (a) => a.reduce((x, v) => x + v, 0), netOf = (m) => m ? ((addUp(m.next) - addUp(m.current)) / 100).toLocaleString('en-US', {style: 'currency', currency: 'USD'}) : 'n/a';
 function balanceOf(at) {
   const M = SIM.balance(NOW, BASE, at), off = [M.opp, M.sales].some((m) => m && [m.current, m.next].some((a) => addUp(a) !== m.source));
   return {...M, bad: M.error || (off ? 'Current or New is not the total in the data.' : '')};
